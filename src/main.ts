@@ -1819,7 +1819,7 @@ async function singleShot(
   }
 
   if (!prompt) {
-    Logger.error("gro: no prompt provided");
+    Logger.error("kaldera: no prompt provided");
     usage();
     process.exit(1);
   }
@@ -2070,7 +2070,7 @@ async function interactive(
 
   const toolCount = mcp.getToolDefinitions().length;
   if (Logger.isVerbose()) {
-    Logger.info(C.gray(`gro interactive — ${cfg.provider}/${cfg.model} [${sessionId}]`));
+    Logger.info(C.gray(`kaldera — ${cfg.provider}/${cfg.model} [${sessionId}]`));
     if (cfg.summarizerModel) Logger.info(C.gray(`summarizer: ${cfg.summarizerModel}`));
     if (toolCount > 0) Logger.info(C.gray(`${toolCount} MCP tool(s) available`));
   }
@@ -2242,7 +2242,7 @@ export async function main() {
   if (Logger.isVerbose()) {
     Logger.info(`Runtime: ${C.cyan("kaldera")} ${C.gray(VERSION)}  Model: ${C.gray(cfg.model)} ${C.gray(`(${cfg.provider})`)}`);
   } else {
-    Logger.info(C.gray(`gro ${VERSION} — ${cfg.model} (${cfg.provider})`));
+    Logger.info(C.gray(`kaldera ${VERSION} — ${cfg.model} (${cfg.provider})`));
   }
 
   // Validate --providers API keys
@@ -2272,7 +2272,7 @@ export async function main() {
     if (cfg.resumeSession === "latest") {
       const latest = findLatestSession();
       if (!latest) {
-        Logger.error("gro: no session to resume");
+        Logger.error("kaldera: no session to resume");
         process.exit(1);
       }
       sessionId = latest;

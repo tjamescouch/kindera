@@ -36,35 +36,35 @@ export function createDriverForModel(
   switch (provider) {
     case "anthropic":
       if (!apiKey && baseUrl === "https://api.anthropic.com") {
-        Logger.error(`gro: no API key for anthropic — run: gro --set-key anthropic`);
+        Logger.error(`kaldera: no API key for anthropic — run: kaldera --set-key anthropic`);
         process.exit(1);
       }
       return makeAnthropicDriver({ apiKey: apiKey || "proxy-managed", model, baseUrl, maxTokens, enablePromptCaching });
 
     case "openai":
       if (!apiKey && baseUrl === "https://api.openai.com") {
-        Logger.error(`gro: no API key for openai — run: gro --set-key openai`);
+        Logger.error(`kaldera: no API key for openai — run: kaldera --set-key openai`);
         process.exit(1);
       }
       return makeStreamingOpenAiDriver({ baseUrl, model, apiKey: apiKey || undefined });
 
     case "groq":
       if (!apiKey) {
-        Logger.error(`gro: no API key for groq — run: gro --set-key groq`);
+        Logger.error(`kaldera: no API key for groq — run: kaldera --set-key groq`);
         process.exit(1);
       }
       return makeStreamingOpenAiDriver({ baseUrl, model, apiKey });
 
     case "google":
       if (!apiKey && baseUrl === "https://generativelanguage.googleapis.com") {
-        Logger.error(`gro: no API key for google — run: gro --set-key google`);
+        Logger.error(`kaldera: no API key for google — run: kaldera --set-key google`);
         process.exit(1);
       }
       return makeGoogleDriver({ baseUrl: baseUrl.replace(/\/v1beta\/openai\/?$/, ""), model, apiKey: apiKey || undefined });
 
     case "xai":
       if (!apiKey && baseUrl === "https://api.x.ai") {
-        Logger.error(`gro: no API key for xai — run: gro --set-key xai`);
+        Logger.error(`kaldera: no API key for xai — run: kaldera --set-key xai`);
         process.exit(1);
       }
       return makeStreamingOpenAiDriver({ baseUrl, model, apiKey: apiKey || undefined });
@@ -73,7 +73,7 @@ export function createDriverForModel(
       return makeStreamingOpenAiDriver({ baseUrl, model });
 
     default:
-      Logger.error(`gro: unknown provider "${provider}"`);
+      Logger.error(`kaldera: unknown provider "${provider}"`);
       process.exit(1);
   }
 }
