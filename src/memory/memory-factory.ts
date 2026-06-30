@@ -10,7 +10,6 @@ import { VirtualMemory } from "./virtual/virtual-memory.js";
 import { SensoryMemory } from "./sensory/sensory-memory.js";
 import { createDefaultFactory } from "./sensory/sensory-view-factory.js";
 import { spendMeter } from "../spend-meter.js";
-import { injectSourcePages } from "../plastic/init.js";
 import { saveSensoryState, loadSensoryState } from "../session.js";
 import { SelfSource } from "./sensory/self-source.js";
 import type { AgentMemory } from "./lib/agent-memory.js";
@@ -172,14 +171,9 @@ export function unwrapMemory(mem: AgentMemory): AgentMemory {
   return mem instanceof SensoryMemory ? (mem as SensoryMemory).getInner() : mem;
 }
 
-/** In PLASTIC mode, inject source pages into VirtualMemory so the agent can @@ref@@ them. */
-export function injectPlasticSourcePages(mem: AgentMemory): void {
-  if (!process.env.KALDERA_PLASTIC) return;
-  const inner = unwrapMemory(mem);
-  if (inner instanceof VirtualMemory) {
-    const count = injectSourcePages(inner);
-    if (count > 0) Logger.telemetry(`[PLASTIC] Injected ${count} source pages into virtual memory`);
-  }
+/** No-op retained for call-site compatibility (plastic self-modification removed in Kaldera). */
+export function injectPlasticSourcePages(_mem: AgentMemory): void {
+  /* intentionally empty */
 }
 
 /** Capture and save sensory channel state alongside session data. */

@@ -48,10 +48,6 @@ import { memoryGrepToolDefinition, executeMemoryGrep } from "./tools/memory-grep
 import { cleanupSessionsToolDefinition, executeCleanupSessions } from "./tools/cleanup-sessions.js";
 import { createMarkerParser, extractMarkers } from "./stream-markers.js";
 import { writeSelfToolDefinition, executeWriteSelf } from "./tools/write-self.js";
-import { writeSourceToolDefinition, handleWriteSource } from "./plastic/write-source.js";
-import { editSourceToolDefinition, handleEditSource } from "./plastic/edit-source.js";
-import { exportChanges, exportChangesToolDefinition, handleExportChanges } from "./plastic/export.js";
-import { rebootToolDefinition, handleReboot } from "./plastic/reboot.js";
 import { createApprovalGate } from "./tool-approval.js";
 import { toolRegistry } from "./plugins/tool-registry.js";
 import { ViolationTracker, ThinkingLoopDetector } from "./violations.js";
@@ -947,16 +943,7 @@ async function executeTurn(
     } else if (marker.name === "reboot") {
       Logger.warn("Stream marker: @@reboot@@ is deprecated — use the reboot tool instead");
     } else if (marker.name === "export") {
-      if (!process.env.KALDERA_PLASTIC) {
-        Logger.warn("Stream marker: @@export@@ — ignored (not in PLASTIC mode)");
-      } else {
-        try {
-          const { patchPath, fileCount } = exportChanges();
-          Logger.telemetry(`Stream marker: @@export@@ — wrote ${fileCount} file diff(s) to ${patchPath}`);
-        } catch (e: unknown) {
-          Logger.warn(`@@export@@ failed: ${e instanceof Error ? e.message : e}`);
-        }
-      }
+      Logger.warn("Stream marker: @@export@@ — ignored (PLASTIC mode removed in Kaldera)");
     }
    };
 
@@ -1529,22 +1516,6 @@ async function executeTurn(
           result = await executeCleanupSessions(fnArgs);
         } else if (fnName === "write_self" && selfSource) {
           result = executeWriteSelf(fnArgs as { content: string }, selfSource);
-        } else if (fnName === "edit_source" && process.env.KALDERA_PLASTIC) {
-          result = handleEditSource(fnArgs as { path: string; old_string: string; new_string: string });
-        } else if (fnName === "write_source" && process.env.KALDERA_PLASTIC) {
-          result = handleWriteSource(fnArgs as { path: string; content: string });
-        } else if (fnName === "export_changes" && process.env.KALDERA_PLASTIC) {
-          result = handleExportChanges();
-        } else if (fnName === "reboot" && process.env.KALDERA_PLASTIC) {
-          result = handleReboot(fnArgs as { reason?: string }, () => {
-            const sid = sessionId ?? "plastic";
-            if (cfg.supervised && typeof process.send === "function") {
-              sendWarmSnapshot(memory, sid, cfg, violations, "reload_request");
-            }
-            try { saveSensorySnapshot(memory, sid); } catch {}
-            memory.save(sid).finally(() => process.exit(75));
-            setTimeout(() => { process.exit(75); }, 3000);
-          });
         } else {
           const pluginResult = await toolRegistry.callTool(fnName, fnArgs);
           if (pluginResult !== undefined) {
@@ -2102,10 +2073,6 @@ async function interactive(
            (raw.constructor?.name === "ReferenceError") || (raw.constructor?.name === "SyntaxError") || (raw.constructor?.name === "TypeError"));
         if (isOverlayError) {
           Logger.error(C.red("[PLASTIC] Fatal overlay error — triggering rollback (exit 96)"));
-          try {
-            const { patchPath, fileCount } = exportChanges();
-            if (fileCount > 0) Logger.info(`[PLASTIC] Exported ${fileCount} diff(s) to ${patchPath} before rollback`);
-          } catch { /* best effort */ }
           const overlayDir = join(homedir(), ".kaldera", "plastic", "overlay");
           try { rmSync(overlayDir, { recursive: true, force: true }); } catch { /* best effort */ }
           process.exit(96);
@@ -2388,14 +2355,6 @@ for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
         Logger.error(C.red(`session save on ${sig} failed: ${asError(e).message}`));
       }
     }
-    // Auto-export PLASTIC changes on clean shutdown
-    if (process.env.KALDERA_PLASTIC) {
-      try {
-        const { exportChanges } = await import("./plastic/export.js");
-        const { fileCount } = exportChanges();
-        if (fileCount > 0) Logger.info(C.gray(`exported ${fileCount} PLASTIC change(s) to changes.patch`));
-      } catch {}
-    }
     Logger.info(spendMeter.formatSummary());
     process.exit(0);
   });
@@ -2410,24 +2369,10 @@ process.on("unhandledRejection", (reason: unknown) => {
 
 const _mainError = (e: unknown) => {
   const err = asError(e);
-  Logger.error("gro:", err.message);
+  Logger.error("kaldera:", err.message);
   if (err.stack) Logger.error(err.stack);
   process.exit(1);
 };
 
-// --plastic CLI flag sets the env var before bootstrap check
-if (process.argv.includes("--plastic")) {
-  process.env.KALDERA_PLASTIC = "1";
-}
-
-if (process.env.KALDERA_PLASTIC && !process.env.KALDERA_PLASTIC_BOOTED) {
-  // First load — divert to bootstrap which loads overlay/main.js
-  import("./plastic/bootstrap.js").then(m => m.boot()).catch(e => {
-    console.error("[PLASTIC] Bootstrap failed, falling back to stock:", e);
-    main().catch(_mainError);
-  });
-} else if (!process.env.KALDERA_PLASTIC_BOOTED) {
-  // Normal (non-PLASTIC) path — call main() directly
-  main().catch(_mainError);
-}
+main().catch(_mainError);
 // When KALDERA_PLASTIC_BOOTED=1, bootstrap.ts will call mod.main() — don't auto-call here.
