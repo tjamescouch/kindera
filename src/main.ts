@@ -2254,12 +2254,17 @@ export async function main() {
   let sessionId: string;
   if (cfg.continueSession) {
     const latest = findLatestSession();
-    if (!latest) {
-      Logger.error("gro: no session to continue");
-      process.exit(1);
+    if (latest) {
+      sessionId = latest;
+      Logger.debug(`Continuing session: ${sessionId}`);
+    } else {
+      // No prior session (e.g. first-ever launch) — start fresh rather than erroring.
+      // Continuity is the default for a companion; the absence of history just means
+      // this is the first conversation.
+      sessionId = newSessionId();
+      if (cfg.sessionPersistence) ensureGroDir();
+      Logger.debug(`No prior session to continue — starting fresh: ${sessionId}`);
     }
-    sessionId = latest;
-    Logger.debug(`Continuing session: ${sessionId}`);
   } else if (cfg.resumeSession) {
     if (cfg.resumeSession === "latest") {
       const latest = findLatestSession();

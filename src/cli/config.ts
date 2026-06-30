@@ -127,6 +127,7 @@ export function loadConfig(): GroConfig {
     else if (arg === "-i" || arg === "--interactive") { flags.interactive = "true"; }
     else if (arg === "-p" || arg === "--print") { flags.print = "true"; }
     else if (arg === "-c" || arg === "--continue") { flags.continue = "true"; }
+    else if (arg === "--new" || arg === "--fresh") { flags.new = "true"; }
     else if (arg === "-r" || arg === "--resume") {
       // --resume can have optional value
       if (i + 1 < args.length && !args[i + 1].startsWith("-")) {
@@ -250,7 +251,9 @@ export function loadConfig(): GroConfig {
     lfs: flags.lfs || process.env.KALDERA_LFS || null,
     summarizerModel: flags.summarizerModel || process.env.AGENT_SUMMARIZER_MODEL || null,
     outputFormat: (flags.outputFormat as GroConfig["outputFormat"]) || "text",
-    continueSession: flags.continue === "true",
+    // Companion default: continue the latest session unless --new/--fresh is given,
+    // or a specific --resume target is named. (Explicit -c/--continue is now the default.)
+    continueSession: flags.new !== "true" && !flags.resume,
     resumeSession: flags.resume || null,
     sessionPersistence: flags.noSessionPersistence !== "true",
     verbose: flags.verbose === "true",
@@ -310,7 +313,8 @@ options:
   --no-mcp               disable MCP server connections
   --no-session-persistence  don't save sessions to .kaldera/
   -p, --print            print response and exit (non-interactive)
-  -c, --continue         continue most recent session
+  -c, --continue         continue most recent session (now the default)
+      --new, --fresh     start a fresh session instead of continuing
   -r, --resume [id]      resume a session by ID
   -i, --interactive      interactive conversation mode
   --plastic              PLASTIC mode: self-modifying agent (training only)
