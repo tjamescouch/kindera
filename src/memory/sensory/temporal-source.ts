@@ -39,6 +39,8 @@ export class TemporalSource implements SensorySource {
   private maxSessionMs: number;
   private turnCount = 0;
   private maxTurns = 60;
+  /** Epoch ms of the previous session's last activity — set on resume to surface the gap. */
+  private lastSeenMs?: number;
 
   constructor(config?: TemporalSourceConfig) {
     this.startTime = config?.sessionOrigin ?? Date.now();
@@ -48,6 +50,15 @@ export class TemporalSource implements SensorySource {
   /** Update the session origin (e.g., after restoring a session). */
   setSessionOrigin(epochMs: number): void {
     this.startTime = epochMs;
+  }
+
+  /**
+   * Record when the previous session was last active (epoch ms). Renders a
+   * "LAST" line showing how long Kaldera has been away — honest gap-awareness
+   * on return, rather than seamlessly pretending no time passed.
+   */
+  setLastSeen(epochMs: number): void {
+    this.lastSeenMs = epochMs;
   }
 
   /** Update current turn count (called from main loop). */
@@ -127,8 +138,27 @@ export class TemporalSource implements SensorySource {
     lines.push(this.barRow("SESS", sessFrac, sessLabel));
     lines.push(this.barRow("TURN", turnFrac, turnLabel));
 
+    // --- LAST (gap since previous session, only when returning) ---
+    if (this.lastSeenMs !== undefined) {
+      const gapMs = now.getTime() - this.lastSeenMs;
+      lines.push(divider());
+      lines.push(row(` LAST   last spoke ${this.formatGap(gapMs)} ago`));
+    }
+
     lines.push(bottomBorder());
     return lines.join("\n");
+  }
+
+  /** Format a gap since the previous session — coarse, human, up to days. */
+  private formatGap(ms: number): string {
+    const s = Math.floor(ms / 1000);
+    if (s < 45) return "moments";
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `${h}h${m % 60 > 0 ? ` ${m % 60}m` : ""}`;
+    const d = Math.floor(h / 24);
+    return `${d}d${h % 24 > 0 ? ` ${h % 24}h` : ""}`;
   }
 
   /** Render a bar row: ` LABEL <bar>  value     ` */

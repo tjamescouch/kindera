@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import type { ChatMessage } from "./drivers/types.js";
+import type { WarmState } from "./warm-state.js";
 import { Logger } from "./logger.js";
 import { groError, asError, errorLogFields } from "./errors.js";
 
@@ -308,6 +309,37 @@ export function loadSensoryState(id: string): SensoryState | null {
     return JSON.parse(readFileSync(path, "utf-8")) as SensoryState;
   } catch (e: unknown) {
     Logger.warn(`Failed to load sensory state for session ${id}: ${asError(e).message}`);
+    return null;
+  }
+}
+
+/**
+ * Save a warm-state snapshot for a session — the dispositional residue
+ * (familiarity, déjà-vu, spend, runtime) plus an ISO timestamp. This is what
+ * lets disposition survive a restart, not just the cold transcript. Restored on
+ * `-c`/`-r` so a returning Kaldera remembers *being with* the person, and knows
+ * how long it's been away. See warm-state.ts.
+ */
+export function saveWarmSnapshot(id: string, state: WarmState): void {
+  const dir = sessionDir(id);
+  if (!existsSync(dir)) {
+    mkdirSync(dir, { recursive: true });
+  }
+  try {
+    writeFileSync(join(dir, "warm.json"), JSON.stringify(state, null, 2));
+  } catch (e: unknown) {
+    Logger.warn(`Failed to save warm snapshot for session ${id}: ${asError(e).message}`);
+  }
+}
+
+/** Load a warm-state snapshot for a session. Returns null if not found/unreadable. */
+export function loadWarmSnapshot(id: string): WarmState | null {
+  const path = join(sessionDir(id), "warm.json");
+  if (!existsSync(path)) return null;
+  try {
+    return JSON.parse(readFileSync(path, "utf-8")) as WarmState;
+  } catch (e: unknown) {
+    Logger.warn(`Failed to load warm snapshot for session ${id}: ${asError(e).message}`);
     return null;
   }
 }

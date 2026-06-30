@@ -20,7 +20,7 @@ import { AdvancedMemory } from "./memory/experimental/advanced-memory.js";
 import { VirtualMemory } from "./memory/virtual/virtual-memory.js";
 import { FragmentationMemory } from "./memory/experimental/fragmentation-memory.js";
 import { McpManager } from "./mcp/index.js";
-import { newSessionId, findLatestSession, loadSession, ensureGroDir } from "./session.js";
+import { newSessionId, findLatestSession, loadSession, ensureGroDir, saveWarmSnapshot, loadWarmSnapshot } from "./session.js";
 // Register all memory types in the registry (side-effect import)
 import "./memory/register-memory-types.js";
 import { groError, asError, isGroError, errorLogFields } from "./errors.js";
@@ -167,6 +167,47 @@ function captureWarmState(
     lastChatSendTarget: _lastChatSendTarget,
     mcpConfigs: cfg.mcpServers,
   };
+}
+
+/**
+ * Persist warm state (disposition) to disk alongside the cold session save, so a
+ * restart can restore not just the transcript but the standing disposition —
+ * familiarity, déjà-vu, spend — and know how long it's been away.
+ */
+function persistWarmSnapshot(mem: AgentMemory, sid: string, cfg: GroConfig, violations?: ViolationTracker): void {
+  if (!cfg.sessionPersistence || !sid) return;
+  try {
+    saveWarmSnapshot(sid, captureWarmState(mem, sid, cfg, violations));
+  } catch (e: unknown) {
+    Logger.warn(`Failed to persist warm snapshot: ${asError(e).message}`);
+  }
+}
+
+/**
+ * Restore disposition from disk on resume (`-c`/`-r`) and surface the gap. The
+ * cold transcript is restored elsewhere; this brings back the *warm* residue so
+ * a returning Kaldera remembers being with the person — and feeds the temporal
+ * source how long it's been away (honest gap-awareness, not faked seamlessness).
+ */
+function restoreWarmSnapshot(mem: AgentMemory, sid: string): void {
+  const ws = loadWarmSnapshot(sid);
+  if (!ws) return;
+  try {
+    spendMeter.restore(ws.spend);
+    familiarityTracker.restore(ws.familiarity);
+    dejaVuTracker.restore(ws.dejaVu);
+    _lastChatSendTarget = ws.lastChatSendTarget;
+    if (mem instanceof SensoryMemory && ws.timestamp) {
+      const ts = mem.getChannelSource("time");
+      const lastSeen = new Date(ws.timestamp).getTime();
+      if (ts && "setLastSeen" in ts && lastSeen > 0) {
+        (ts as TemporalSource).setLastSeen(lastSeen);
+      }
+    }
+    Logger.telemetry(`Restored warm state — disposition + gap since ${ws.timestamp}`);
+  } catch (e: unknown) {
+    Logger.warn(`Failed to restore warm snapshot: ${asError(e).message}`);
+  }
 }
 
 /** Send a warm state snapshot to the supervisor via IPC. */
@@ -1648,6 +1689,7 @@ async function executeTurn(
       try {
         await memory.save(sessionId);
         saveSensorySnapshot(memory, sessionId);
+        persistWarmSnapshot(memory, sessionId, cfg);
         Logger.debug(`Auto-saved session ${sessionId} at round ${round}`);
       } catch (e: unknown) {
         Logger.warn(`Auto-save failed at round ${round}: ${asError(e).message}`);
@@ -1816,6 +1858,7 @@ async function singleShot(
       }
     }
     surfaceResumeState(memory, sess?.meta.createdAt);
+    restoreWarmSnapshot(memory, sessionId);
     if (sessionId) restoreSensorySnapshot(memory, sessionId);
   }
 
@@ -1855,6 +1898,7 @@ async function singleShot(
     try {
       await memory.save(sessionId);
       saveSensorySnapshot(memory, sessionId);
+      persistWarmSnapshot(memory, sessionId, cfg);
     } catch (e: unknown) {
       Logger.error(C.red(`session save failed: ${asError(e).message}`));
     }
@@ -2006,6 +2050,7 @@ async function interactive(
       }
     }
     surfaceResumeState(memory, sess?.meta.createdAt);
+    restoreWarmSnapshot(memory, sessionId);
     if (sessionId) restoreSensorySnapshot(memory, sessionId);
   }
 
@@ -2083,6 +2128,7 @@ async function interactive(
       try {
         await memory.save(sessionId);
         saveSensorySnapshot(memory, sessionId);
+        persistWarmSnapshot(memory, sessionId, cfg);
       } catch (e: unknown) {
         Logger.error(C.red(`session save failed: ${asError(e).message}`));
       }
@@ -2129,6 +2175,7 @@ async function interactive(
       try {
         await memory.save(sessionId);
         saveSensorySnapshot(memory, sessionId);
+        persistWarmSnapshot(memory, sessionId, cfg);
       } catch (e: unknown) {
         Logger.error(C.red(`session save failed: ${asError(e).message}`));
       }
