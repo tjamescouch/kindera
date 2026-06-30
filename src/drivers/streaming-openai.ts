@@ -192,7 +192,11 @@ export function makeStreamingOpenAiDriver(cfg: OpenAiDriverConfig): ChatDriver {
       wireMessages.push(msg);
     }
 
-    const payload: any = { model, messages: wireMessages, stream: true };
+    // Request token usage in the streamed response. Without this, OpenAI-compatible
+    // providers (xAI, OpenAI, groq) omit usage from streaming responses, so the spend
+    // meter records $0 and --max-budget-usd never triggers. Servers that don't support
+    // it ignore the field harmlessly.
+    const payload: any = { model, messages: wireMessages, stream: true, stream_options: { include_usage: true } };
 
     if (tools) {
       payload.tools = tools.map((t: any) => ({
