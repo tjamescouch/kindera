@@ -1225,8 +1225,11 @@ async function executeTurn(
     if (output.usage) {
       turnTokensIn += output.usage.inputTokens;
       turnTokensOut += output.usage.outputTokens;
-      // Cumulative usage on its own faint line so it doesn't crowd the reply.
-      process.stderr.write("\n" + C.faint(`"input_tokens": ${turnTokensIn}, "output_tokens": ${turnTokensOut}`) + "\n");
+      // Cumulative usage on its own faint line — only in --verbose mode, so it
+      // doesn't crowd the conversation by default.
+      if (cfg.verbose) {
+        process.stderr.write("\n" + C.faint(`"input_tokens": ${turnTokensIn}, "output_tokens": ${turnTokensOut}`) + "\n");
+      }
       spendMeter.setModel(activeModel);
       runtimeState.recordTurnUsage(output.usage.inputTokens, output.usage.outputTokens);
       Logger.telemetry(spendMeter.format());
