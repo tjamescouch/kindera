@@ -455,7 +455,7 @@ export class ContextMapSource implements SensorySource {
     // Strip code fences — summarizer often wraps output in ```...```
     s = s.replace(/^```\w*\s*/gm, "");
     s = s.replace(/```\s*$/gm, "");
-    s = s.replace(/^STATUS:\s*/i, "");
+    s = s.replace(/^(STATE|STATUS):\s*/i, "");
     s = s.trim();
     if (!s || s.length < 3) {
       s = label.replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z?\s*-?\s*/g, "").trim();

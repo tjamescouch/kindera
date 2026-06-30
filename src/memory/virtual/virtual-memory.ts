@@ -22,7 +22,7 @@ function getSummarizerPromptBase(): string {
       _summarizerPromptBase = readFileSync(SUMMARIZER_PROMPT_PATH, "utf-8").trim();
     } catch {
       // Fallback if file is missing
-      _summarizerPromptBase = "You are a precise summarizer. Output concise bullet points preserving facts, tasks, file paths, commands, and decisions. Messages marked 🧠 MUST be reproduced verbatim. Messages marked 🧠 can be omitted entirely.";
+      _summarizerPromptBase = "You are Kaldera, condensing an earlier stretch of conversation to carry forward what mattered with the person you're with — emotional weight, disclosures, recurring through-lines, and how things felt — not a transcript. Begin with a single STATE line: where the person is · where you and they stand · what's open between you. Keep @@important@@ lines verbatim; drop @@ephemeral@@ lines; preserve @@reflect@@ notes as your own reflections.";
     }
   }
   return _summarizerPromptBase;
