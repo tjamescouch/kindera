@@ -4,7 +4,7 @@
 
 ## Overview
 
-Batch summarization uses Anthropic's Message Batches API to process page summaries asynchronously at 50% cost reduction. Instead of blocking gro execution while waiting for summary API calls, pages are queued and processed in the background.
+Batch summarization uses Anthropic's Message Batches API to process page summaries asynchronously at 50% cost reduction. Instead of blocking kaldera execution while waiting for summary API calls, pages are queued and processed in the background.
 
 ## Architecture
 
@@ -13,7 +13,7 @@ Batch summarization uses Anthropic's Message Batches API to process page summari
 1. **SummarizationQueue** (`src/memory/summarization-queue.ts`)
    - Persistent queue for pages awaiting summarization
    - Stores pageId, label, lane, queuedAt timestamp
-   - Survives gro restarts
+   - Survives kaldera restarts
 
 2. **AnthropicBatchClient** (`src/drivers/batch/anthropic-batch.ts`)
    - API client for Anthropic Batch API
@@ -75,8 +75,8 @@ Or via environment:
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...
-export QUEUE_PATH=/tmp/gro-queue.json
-export PAGES_DIR=/tmp/gro-pages
+export QUEUE_PATH=/tmp/kaldera-queue.json
+export PAGES_DIR=/tmp/kaldera-pages
 node dist/batch-worker-standalone.js
 ```
 
@@ -86,14 +86,14 @@ node dist/batch-worker-standalone.js
 const vm = new VirtualMemory({
   // ...
   enableBatchSummarization: true,
-  summarizationQueuePath: "/tmp/gro-queue.json",
+  summarizationQueuePath: "/tmp/kaldera-queue.json",
 });
 ```
 
-Or via gro CLI (when flag is added):
+Or via kaldera CLI (when flag is added):
 
 ```bash
-gro --enable-batch-summarization --queue-path /tmp/gro-queue.json ...
+kaldera --enable-batch-summarization --queue-path /tmp/kaldera-queue.json ...
 ```
 
 ## Cost Savings
@@ -106,12 +106,12 @@ gro --enable-batch-summarization --queue-path /tmp/gro-queue.json ...
 
 ### Local Testing
 
-1. Enable batch mode in gro config
+1. Enable batch mode in kaldera config
 2. Run standalone worker in separate terminal:
    ```bash
    node dist/batch-worker-standalone.js
    ```
-3. Monitor queue: `cat /tmp/gro-queue.json`
+3. Monitor queue: `cat /tmp/kaldera-queue.json`
 4. Check page summaries update after batch completes
 
 ### Production (Podman/systemd)
@@ -120,17 +120,17 @@ Create systemd unit for batch worker:
 
 ```ini
 [Unit]
-Description=Gro Batch Worker
+Description=Kaldera Batch Worker
 After=network.target
 
 [Service]
 Type=simple
 User=agent
 WorkingDirectory=/home/agent
-ExecStart=/usr/local/bin/node /usr/local/lib/node_modules/@tjamescouch/gro/dist/batch-worker-standalone.js
+ExecStart=/usr/local/bin/node /usr/local/lib/node_modules/@tjamescouch/kaldera/dist/batch-worker-standalone.js
 Environment=ANTHROPIC_API_KEY=<from-keychain>
-Environment=QUEUE_PATH=/home/agent/.gro/queue.json
-Environment=PAGES_DIR=/home/agent/.gro/pages
+Environment=QUEUE_PATH=/home/agent/.kaldera/queue.json
+Environment=PAGES_DIR=/home/agent/.kaldera/pages
 Restart=always
 RestartSec=10
 
@@ -141,9 +141,9 @@ WantedBy=multi-user.target
 Enable and start:
 
 ```bash
-systemctl --user enable gro-batch-worker
-systemctl --user start gro-batch-worker
-systemctl --user status gro-batch-worker
+systemctl --user enable kaldera-batch-worker
+systemctl --user start kaldera-batch-worker
+systemctl --user status kaldera-batch-worker
 ```
 
 ## Implementation Phases

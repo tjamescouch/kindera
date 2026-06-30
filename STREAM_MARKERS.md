@@ -1,6 +1,6 @@
 # Stream Markers Reference
 
-Stream markers are inline directives embedded in model output (text, tool messages, etc.) that control gro runtime behavior during execution. They are parsed and interpreted by the stream marker handler, allowing models to dynamically adjust their behavior without waiting for a response from the agent.
+Stream markers are inline directives embedded in model output (text, tool messages, etc.) that control kaldera runtime behavior during execution. They are parsed and interpreted by the stream marker handler, allowing models to dynamically adjust their behavior without waiting for a response from the agent.
 
 ## Syntax
 
@@ -112,11 +112,11 @@ Example:
 
 **Startup configuration (env var):**
 ```bash
-GRO_MEMORY=virtual gro -i        # default
-GRO_MEMORY=perfect gro -i        # full recall, no compaction
-GRO_MEMORY=fragmentation gro -i  # zero-cost paging
-GRO_MEMORY=hnsw gro -i           # semantic retrieval
-GRO_MEMORY=simple gro -i         # unbounded buffer
+KALDERA_MEMORY=virtual kaldera -i        # default
+KALDERA_MEMORY=perfect kaldera -i        # full recall, no compaction
+KALDERA_MEMORY=fragmentation kaldera -i  # zero-cost paging
+KALDERA_MEMORY=hnsw kaldera -i           # semantic retrieval
+KALDERA_MEMORY=simple kaldera -i         # unbounded buffer
 ```
 
 **Memory mode details:**
@@ -205,7 +205,7 @@ Example:
 
 #### ``
 
-Fire a named callback in the gro runtime.
+Fire a named callback in the kaldera runtime.
 
 Allows the model to trigger custom handlers. The runtime must have the callback registered.
 
@@ -382,10 +382,10 @@ Let me do deeper analysis here...
 
 ### Check if markers are being parsed
 
-Run gro in verbose mode:
+Run kaldera in verbose mode:
 ```bash
-export GRO_DEBUG=stream-markers
-gro "your prompt"
+export KALDERA_DEBUG=stream-markers
+kaldera "your prompt"
 ```
 
 Look for: `[marker] name=... value=...`

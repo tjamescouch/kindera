@@ -21,8 +21,7 @@
     "kaldera",
     "providers/",
     "models.json",
-    "_base.md",
-    "owl"
+    "_base.md"
   ],
   "type": "module",
   "scripts": {

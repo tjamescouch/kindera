@@ -3,7 +3,7 @@
  */
 
 import { Logger } from "../logger.js";
-import { resolveKey, resolveProxy } from "../keychain.js";
+import { resolveKey } from "../keychain.js";
 import { makeAnthropicDriver } from "./anthropic.js";
 import { makeStreamingOpenAiDriver } from "./streaming-openai.js";
 import { makeGoogleDriver } from "./streaming-google.js";
@@ -33,19 +33,6 @@ export function createDriverForModel(
   maxTokens?: number,
   enablePromptCaching?: boolean,
 ): ChatDriver {
-  // Prefer agentauth proxy when available
-  if (provider !== "local") {
-    const isDefaultBaseUrl = baseUrl === defaultBaseUrl(provider);
-    if (isDefaultBaseUrl) {
-      const proxy = resolveProxy(provider);
-      if (proxy) {
-        Logger.telemetry(`Using agentauth proxy for ${provider} at ${proxy.baseUrl}`);
-        apiKey = proxy.apiKey;
-        baseUrl = proxy.baseUrl;
-      }
-    }
-  }
-
   switch (provider) {
     case "anthropic":
       if (!apiKey && baseUrl === "https://api.anthropic.com") {
