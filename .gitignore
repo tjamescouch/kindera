@@ -1,0 +1,11 @@
+node_modules/
+.org/
+.gro
+.owl
+*.tgz
+.claude
+.agentchat
+*.bak*
+dist/
+.DS_Store
+.kaldera/

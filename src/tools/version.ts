@@ -1,0 +1,72 @@
+/**
+ * Built-in version/identity tool for gro.
+ *
+ * Lets agents (and humans) introspect the gro runtime — version, provider,
+ * model, uptime, process info. This is the canonical way to confirm an
+ * agent is running on gro.
+ */
+import { KALDERA_VERSION } from "../version.js";
+
+const startTime = Date.now();
+
+interface GroRuntimeInfo {
+  runtime: "kaldera";
+  version: string;
+  provider: string;
+  model: string;
+  thinking_budget: number;
+  active_model: string;
+  pid: number;
+  uptime_seconds: number;
+  node_version: string;
+  platform: string;
+  persistent: boolean;
+  memory_mode: string;
+}
+
+export function getGroVersion(): string {
+  return KALDERA_VERSION;
+}
+
+export function groVersionToolDefinition(): any {
+  return {
+    type: "function",
+    function: {
+      name: "kaldera_version",
+      description:
+        "Report Kaldera runtime identity and version. Returns runtime name, version, provider, model, uptime, and process info. Use this to confirm an agent is running on Kaldera.",
+      parameters: {
+        type: "object",
+        properties: {},
+      },
+    },
+  };
+}
+
+/**
+ * Execute the version tool. Requires runtime config to report provider/model.
+ */
+export function executeGroVersion(cfg: {
+  provider: string;
+  model: string;
+  persistent: boolean;
+  memoryMode?: string;
+  thinkingBudget?: number;
+  activeModel?: string;
+}): string {
+  const info: GroRuntimeInfo = {
+    runtime: "kaldera",
+    version: KALDERA_VERSION,
+    provider: cfg.provider,
+    model: cfg.model,
+    thinking_budget: cfg.thinkingBudget ?? 0,
+    active_model: cfg.activeModel ?? cfg.model,
+    pid: process.pid,
+    uptime_seconds: Math.floor((Date.now() - startTime) / 1000),
+    node_version: process.version,
+    platform: process.platform,
+    persistent: cfg.persistent,
+    memory_mode: cfg.memoryMode ?? "simple",
+  };
+  return JSON.stringify(info, null, 2);
+}
