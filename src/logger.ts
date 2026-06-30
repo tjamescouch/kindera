@@ -8,6 +8,7 @@ export const C = {
   magenta: (s: string) => `\x1b[35m${s}\x1b[0m`,
   cyan: (s: string) => `\x1b[36m${s}\x1b[0m`,
   gray: (s: string) => `\x1b[90m${s}\x1b[0m`,
+  faint: (s: string) => `\x1b[2;90m${s}\x1b[0m`,
 };
 
 function writeRaw(s: string) {
