@@ -7,8 +7,10 @@
  */
 
 type Listener = (state: unknown) => void;
+type SpeechListener = (text: string) => void;
 
 const listeners = new Set<Listener>();
+const speechListeners = new Set<SpeechListener>();
 let last: unknown = null;
 
 export const bodyStream = {
@@ -29,5 +31,21 @@ export const bodyStream = {
 
   latest(): unknown {
     return last;
+  },
+
+  /**
+   * Publish a line of speech for the avatar to voice. Transient — NOT retained,
+   * so a browser reconnecting mid-conversation never re-speaks old lines.
+   */
+  publishSpeech(text: string): void {
+    for (const l of speechListeners) {
+      try { l(text); } catch { /* a bad listener shouldn't break the body */ }
+    }
+  },
+
+  /** Subscribe to speech events. Returns an unsubscribe fn. */
+  subscribeSpeech(l: SpeechListener): () => void {
+    speechListeners.add(l);
+    return () => { speechListeners.delete(l); };
   },
 };

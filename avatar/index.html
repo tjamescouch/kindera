@@ -12,6 +12,11 @@
     pointer-events: none; text-shadow: 0 0 8px #0a1f1e;
   }
   #hud b { color: #6fdccb; font-weight: 600; }
+  #unlock {
+    position: fixed; right: 14px; top: 12px; color: #6fdccb;
+    font: 12px/1.4 ui-monospace, Menlo, monospace; opacity: .8; letter-spacing: .04em;
+    text-shadow: 0 0 8px #0a1f1e; cursor: pointer;
+  }
 </style>
 <script type="importmap">
 { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
@@ -19,6 +24,7 @@
 </head>
 <body>
 <div id="hud">kaldera · <span id="hud-state">…</span></div>
+<div id="unlock">🔊 click to enable her voice</div>
 <script type="module">
 import * as THREE from "three";
 
@@ -154,7 +160,67 @@ function applyState(s) {
 let testing = false;
 const es = new EventSource("/stream");
 es.onmessage = (e) => { if (testing) return; try { lastRecvMs = performance.now(); eventCount++; applyState(JSON.parse(e.data)); } catch {} };
+es.addEventListener("speak", (e) => { try { const { text } = JSON.parse(e.data); speak(text); } catch {} });
 // EventSource auto-reconnects on drop; nothing else to do.
+
+// --- voice (Web Speech) + lip-sync ---------------------------------------
+// She types in the terminal; the browser voices her reply and moves the mouth.
+let speaking = false, mouthDrive = 0;
+
+let voice = null;
+function pickVoice() {
+  const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+  if (!vs.length) return null;
+  const en = vs.filter(v => /^en/i.test(v.lang));
+  return en.find(v => /premium|enhanced/i.test(v.name))
+      || en.find(v => /samantha|ava|zoe|allison|serena|karen|moira/i.test(v.name))
+      || en[0] || vs[0];
+}
+voice = pickVoice();
+if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { voice = pickVoice(); };
+
+// Prosody deltas per emotion: [rate, pitch]. The voice inherits the SAME affect
+// vector as the face — she sounds the way she looks.
+const PROS = {
+  joy:[0.05,0.10], affection:[0.00,0.06], excitement:[0.15,0.12], confidence:[0.03,-0.02],
+  calm:[-0.08,-0.02], reverence:[-0.10,-0.04], curiosity:[0.05,0.06], surprise:[0.10,0.15],
+  fear:[0.15,0.12], uncertainty:[-0.03,0.02], confusion:[-0.03,0.03], sadness:[-0.15,-0.10],
+  anger:[0.12,-0.10], urgency:[0.18,-0.05],
+};
+function prosody() {
+  let rate = 1, pitch = 1;
+  for (const k in lastAffect) { const p = PROS[k]; if (!p) continue; const v = lastAffect[k]; rate += v*p[0]; pitch += v*p[1]; }
+  return { rate: clamp(rate, 0.7, 1.4), pitch: clamp(pitch, 0.6, 1.5) };
+}
+function speak(text) {
+  if (!window.speechSynthesis) return;
+  const clean = String(text).replace(/[*_`~#>]/g, "").replace(/\s+/g, " ").trim();
+  if (!clean) return;
+  speechSynthesis.cancel();                       // drop any stale line
+  const sentences = clean.match(/[^.!?]+[.!?]*/g) || [clean];
+  const { rate, pitch } = prosody();
+  let pending = sentences.length;
+  speaking = true;
+  const done = () => { if (--pending <= 0) { speaking = false; mouthDrive = 0; } };
+  for (const s of sentences) {
+    const u = new SpeechSynthesisUtterance(s.trim());
+    if (voice) u.voice = voice;
+    u.rate = rate; u.pitch = pitch;
+    u.onboundary = () => { mouthDrive = 0.7 + Math.random() * 0.3; }; // per-word emphasis
+    u.onend = done; u.onerror = done;
+    speechSynthesis.speak(u);
+  }
+}
+
+// Browsers gate speech behind a user gesture — unlock on first interaction.
+let voiceUnlocked = false;
+function unlockVoice() {
+  if (voiceUnlocked || !window.speechSynthesis) return;
+  voiceUnlocked = true;
+  try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch {}
+  document.getElementById("unlock")?.remove();
+}
+addEventListener("pointerdown", unlockVoice); addEventListener("keydown", unlockVoice);
 
 // --- debug: force emotions from the keyboard to test the rendering ---------
 const TESTS = { j:"joy", c:"calm", a:"anger", s:"sadness", f:"fear", u:"surprise",
@@ -200,9 +266,13 @@ function frame() {
   browL.rotation.z =  cur.brow * 0.5;  browR.rotation.z = -cur.brow * 0.5;
   browL.position.y = browR.position.y = 0.38 + cur.wide*0.06 - Math.max(0,cur.brow)*0.04;
 
-  // mouth
-  rebuildMouth(cur.smile, 1 + cur.open*0.3);
-  openMouth.scale.set(0.9 + cur.open*0.4, 0.01 + cur.open*0.9, 0.6);
+  // mouth — affect sets the shape (smile); speech drives openness while talking.
+  // While speaking, a time-based flutter keeps the mouth moving even if the voice
+  // fires no word-boundary events; boundary pulses add per-word emphasis on top.
+  if (speaking) mouthDrive = Math.max(mouthDrive * 0.82, 0.26 + 0.20 * Math.abs(Math.sin(t * 15)));
+  const mo = speaking ? Math.max(cur.open, clamp(mouthDrive, 0, 1)) : cur.open;
+  rebuildMouth(cur.smile, 1 + mo*0.3);
+  openMouth.scale.set(0.9 + mo*0.4, 0.01 + mo*0.9, 0.6);
 
   // head pose + breath + idle float + twitch
   const breathe = Math.sin(t * (2*Math.PI*1000 / cur.breath)) * 0.022;
@@ -226,7 +296,7 @@ function frame() {
   const mode = testing
     ? `<span style="color:#c9a227">⏸ TEST — press space for live</span>`
     : `event ${evt} · <span style="color:${ageCol}">${ageStr}</span> · #${eventCount}`;
-  hudState.innerHTML = `<b>${dominant}</b> · gaze ${gaze}`
+  hudState.innerHTML = `<b>${dominant}</b> · gaze ${gaze}${speaking ? ' · <span style="color:#6fdccb">🔊 speaking</span>' : ''}`
     + `<br><span style="opacity:.7">${mode}</span>`
     + `<br><span style="opacity:.7">in: ${aff}</span>`
     + `<br><span style="opacity:.55">face: smile ${cur.smile.toFixed(2)} · brow ${cur.brow.toFixed(2)} · wide ${cur.wide.toFixed(2)} · open ${cur.open.toFixed(2)}</span>`

@@ -56,6 +56,7 @@ import { setMoodToolDefinition, executeSetMood } from "./tools/set-mood.js";
 import { expressToolDefinition, executeExpress } from "./tools/express.js";
 import { inferAffect } from "./tools/affect-infer.js";
 import { startBodyServer } from "./body-http.js";
+import { bodyStream } from "./body-stream.js";
 import { createApprovalGate } from "./tool-approval.js";
 import { toolRegistry } from "./plugins/tool-registry.js";
 import { ViolationTracker, ThinkingLoopDetector } from "./violations.js";
@@ -1835,6 +1836,13 @@ async function executeTurn(
   // Persist semantic index on turn completion
   if (semanticRetrieval) {
     semanticRetrieval.saveIndex();
+  }
+
+  // Give her a voice: push her spoken line to the avatar, which voices it (Web
+  // Speech) and lip-syncs. Transient event — never retained, so a reconnecting
+  // browser won't re-speak it. Gated on embodiment being active.
+  if (bodySource && finalText.trim()) {
+    try { bodyStream.publishSpeech(finalText.trim()); } catch { /* speech is best-effort */ }
   }
 
   _turnActive = false;

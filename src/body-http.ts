@@ -54,10 +54,14 @@ export function startBodyServer(port: number): void {
       const send = (state: unknown) => {
         try { res.write(`data: ${JSON.stringify(state)}\n\n`); } catch { /* client gone */ }
       };
+      const sendSpeech = (text: string) => {
+        try { res.write(`event: speak\ndata: ${JSON.stringify({ text })}\n\n`); } catch { /* client gone */ }
+      };
       const unsubscribe = bodyStream.subscribe(send);
+      const unsubscribeSpeech = bodyStream.subscribeSpeech(sendSpeech);
       const heartbeat = setInterval(() => { try { res.write(": ping\n\n"); } catch { /* ignore */ } }, 15000);
       heartbeat.unref?.();
-      req.on("close", () => { clearInterval(heartbeat); unsubscribe(); });
+      req.on("close", () => { clearInterval(heartbeat); unsubscribe(); unsubscribeSpeech(); });
       return;
     }
 
