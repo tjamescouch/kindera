@@ -527,7 +527,8 @@ async function executeTurn(
 
   let brokeCleanly = false;
   let sleepRequested = false;  // @@sleep@@/@@listening@@ → yield to user
-  let midTaskNudged = false;   // One-shot continuation nudge after context resize
+  let lastToolSignature = "";  // Signature of the previous round's tool calls (repeat circuit-breaker)
+  let repeatBroke = false;     // Loop was cut short because the model repeated an identical tool call
   let idleNudges = 0;
   let consecutiveFailedRounds = 0;
   let pendingNarration = "";  // Buffer for plain text emitted between tool calls
@@ -1289,6 +1290,20 @@ async function executeTurn(
       }
     }
 
+    // Circuit breaker: a model that re-issues the SAME tool call with identical
+    // args round after round is stuck — the action already succeeded and it isn't
+    // recognizing completion (common on small models, especially with idempotent
+    // tools like `express`). Detect it BEFORE persisting/executing this round's
+    // calls, so memory ends cleanly on the prior round's results, and force a
+    // no-tool closing reply.
+    const toolSignature = output.toolCalls.map(tc => `${tc.function.name}(${tc.function.arguments})`).join("|");
+    if (output.toolCalls.length > 0 && toolSignature === lastToolSignature) {
+      Logger.debug(`Repeated identical tool call — breaking loop: ${toolSignature}`);
+      repeatBroke = true;
+      break;
+    }
+    lastToolSignature = output.toolCalls.length > 0 ? toolSignature : "";
+
     // Accumulate clean text (markers stripped) for the return value
     const cleanText = markerParser.getCleanText();
     if (cleanText) finalText += cleanText;
@@ -1355,18 +1370,10 @@ async function executeTurn(
     // No tool calls — either we're done, or we need to nudge the model
     if (output.toolCalls.length === 0) {
       if (!cfg.persistent || tools.length === 0) {
-        // If we used tools earlier this turn (round > 0) and haven't already
-        // nudged, give the model one chance to continue before stopping.
-        if (round > 0 && !midTaskNudged) {
-          midTaskNudged = true;
-          Logger.debug(`Model stopped mid-task at round ${round} — injecting continuation nudge`);
-          await memory.add({
-            role: "system",
-            from: "System",
-            content: "[SYSTEM] You stopped mid-task without explanation. Either continue working now, or tell the user exactly why you're stopping — context pressure, decision ambiguity, unexpected tool output, scope larger than expected, or capability boundary. State what's blocking you and what you need to continue.",
-          });
-          continue;
-        }
+        // Companion mode: emitting no tool calls means she's handed the floor
+        // back to the user. That's the correct end of a turn, not an abandoned
+        // task — so break cleanly instead of nudging her to "keep working" (a
+        // coding-agent prior that produced expression loops here).
         brokeCleanly = true;
         break;
       }
@@ -1775,7 +1782,9 @@ async function executeTurn(
     await memory.add({
       role: "system",
       from: "System",
-      content: "[SYSTEM] You've reached the maximum tool rounds for this turn. Tools are now unavailable. Tell the user: what you completed, what remains unfinished, and what's needed to continue (if anything). Be direct — no apologies, just a status report.",
+      content: repeatBroke
+        ? "[SYSTEM] That tool call already succeeded — calling it again changes nothing. It's done. Now just reply to the user in words; don't call any more tools."
+        : "[SYSTEM] You've reached the maximum tool rounds for this turn. Tools are now unavailable. Tell the user: what you completed, what remains unfinished, and what's needed to continue (if anything). Be direct — no apologies, just a status report.",
     });
     const finalOutput: ChatOutput = await withConnectionRecovery(
       () => activeDriver.chat(memory.messages(), {
