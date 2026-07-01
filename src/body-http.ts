@@ -31,6 +31,21 @@ function avatarHtml(): string {
   return "<!doctype html><body style='background:#060a0f;color:#3f7d7a;font-family:monospace;padding:2em'>avatar/index.html not found</body>";
 }
 
+/** Avatar model assets (e.g. VRM head), served from avatar/models/. */
+function avatarModel(filename: string): Buffer | null {
+  const candidates = [
+    join(__dirname_resolved, "..", "avatar", "models", filename), // dist/ → repo/avatar/models
+    join(process.cwd(), "avatar", "models", filename),
+    join(__dirname_resolved, "avatar", "models", filename),
+  ];
+  for (const p of candidates) {
+    if (existsSync(p)) {
+      try { return readFileSync(p); } catch { /* try next */ }
+    }
+  }
+  return null;
+}
+
 export function startBodyServer(port: number): void {
   if (!port || port < 1) return;
 
@@ -40,6 +55,24 @@ export function startBodyServer(port: number): void {
     if (url === "/" || url === "/index.html") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
       res.end(avatarHtml());
+      return;
+    }
+
+    if (url.startsWith("/models/")) {
+      const filename = url.slice("/models/".length);
+      if (!/^[A-Za-z0-9._-]+\.(vrm|glb)$/.test(filename)) {
+        res.writeHead(400, { "Content-Type": "text/plain" });
+        res.end("bad model filename");
+        return;
+      }
+      const data = avatarModel(filename);
+      if (!data) {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("model not found");
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "model/gltf-binary", "Cache-Control": "public, max-age=3600" });
+      res.end(data);
       return;
     }
 

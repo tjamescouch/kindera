@@ -48,7 +48,7 @@ import { memoryTuneToolDefinition, executeMemoryTune } from "./tools/memory-tune
 import { compactContextToolDefinition, executeCompactContext } from "./tools/compact-context.js";
 import { memoryGrepToolDefinition, executeMemoryGrep } from "./tools/memory-grep.js";
 import { cleanupSessionsToolDefinition, executeCleanupSessions } from "./tools/cleanup-sessions.js";
-import { createMarkerParser, extractMarkers } from "./stream-markers.js";
+import { createMarkerParser, extractMarkers, type MicroExpression } from "./stream-markers.js";
 import { writeSelfToolDefinition, executeWriteSelf } from "./tools/write-self.js";
 import { writePersonToolDefinition, executeWritePerson } from "./tools/write-person.js";
 import { recallToolDefinition, executeRecall } from "./tools/recall.js";
@@ -443,6 +443,10 @@ async function executeTurn(
   memory.clearProtectedMessages();
 
   let finalText = "";
+  // \e[...] micro-expression tags stripped from finalText, with their offset INTO
+  // finalText — re-inserted into the speech-channel text (not the displayed/stored
+  // text) so the avatar can time them to actual playback. See stream-markers.ts.
+  let finalMicroExpr: MicroExpression[] = [];
   let turnTokensIn = 0;
   let turnTokensOut = 0;
 
@@ -1190,6 +1194,10 @@ async function executeTurn(
         Logger.telemetry("[Interrupt] Generation aborted by user");
         markerParser.flush();
         const partial = markerParser.getCleanText?.() || "";
+        const partialMicroBase = finalText.length;
+        for (const me of markerParser.getMicroExpressions?.() || []) {
+          finalMicroExpr.push({ offset: partialMicroBase + me.offset, raw: me.raw });
+        }
         if (partial) finalText += partial;
         await memory.add({ role: "system", from: "System", content: "[Turn interrupted by user (ESC). Stop and wait for new instructions.]" });
         brokeCleanly = true;
@@ -1307,6 +1315,13 @@ async function executeTurn(
 
     // Accumulate clean text (markers stripped) for the return value
     const cleanText = markerParser.getCleanText();
+    // Micro-expression offsets are relative to THIS round's cleanText — rebase them
+    // onto finalText's running length before appending, so they stay valid once
+    // merged across rounds (and before finalText grows below).
+    const microBase = finalText.length;
+    for (const me of markerParser.getMicroExpressions()) {
+      finalMicroExpr.push({ offset: microBase + me.offset, raw: me.raw });
+    }
     if (cleanText) finalText += cleanText;
 
     // Parse and execute runtime directives (@@learn, @@ctrl:memory=X, @@thinking, etc.)
@@ -1842,7 +1857,16 @@ async function executeTurn(
   // Speech) and lip-syncs. Transient event — never retained, so a reconnecting
   // browser won't re-speak it. Gated on embodiment being active.
   if (bodySource && finalText.trim()) {
-    try { bodyStream.publishSpeech(finalText.trim()); } catch { /* speech is best-effort */ }
+    // Re-insert \e[...] micro-expression tags into the SPEECH text (only) — the
+    // displayed/stored finalText stays clean, but the browser needs the tags back
+    // to time face flickers to actual word-boundary playback. Insert highest
+    // offset first so earlier offsets aren't shifted by the splice.
+    let speechText = finalText;
+    const byOffsetDesc = [...finalMicroExpr].sort((a, b) => b.offset - a.offset);
+    for (const me of byOffsetDesc) {
+      speechText = speechText.slice(0, me.offset) + me.raw + speechText.slice(me.offset);
+    }
+    try { bodyStream.publishSpeech(speechText.trim()); } catch { /* speech is best-effort */ }
   }
 
   _turnActive = false;

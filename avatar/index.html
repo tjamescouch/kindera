@@ -19,7 +19,11 @@
   }
 </style>
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+  "@pixiv/three-vrm": "https://unpkg.com/@pixiv/three-vrm@3.5.4/lib/three-vrm.module.js"
+} }
 </script>
 </head>
 <body>
@@ -27,13 +31,13 @@
 <div id="unlock">🔊 click to enable her voice</div>
 <script type="module">
 import * as THREE from "three";
-
-const TEAL = 0x14b8a6, TEAL_DEEP = 0x0b6b64, DARK = 0x08161a;
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 
 // --- scene ---------------------------------------------------------------
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 100);
-camera.position.set(0, 0, 4.2);
+const camera = new THREE.PerspectiveCamera(28, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 1.35, 1.15); // reframed to her head/bust once the VRM loads
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
@@ -44,109 +48,131 @@ addEventListener("resize", () => {
 });
 
 // --- lights --------------------------------------------------------------
-scene.add(new THREE.AmbientLight(0x0a2b2a, 1.4));
-const key = new THREE.PointLight(0x7fffe8, 1.6, 20); key.position.set(2, 2.5, 3.5); scene.add(key);
-const rim = new THREE.PointLight(0x0e7c7b, 1.1, 20); rim.position.set(-3, -1, -2); scene.add(rim);
+scene.add(new THREE.AmbientLight(0xfff2e6, 0.9));
+const key = new THREE.DirectionalLight(0xfff6ea, 1.4); key.position.set(1.2, 2, 2); scene.add(key);
+const rim = new THREE.DirectionalLight(0x8fd9ff, 0.7); rim.position.set(-1.5, 1, -1.5); scene.add(rim);
 
-// --- the face ------------------------------------------------------------
-const head = new THREE.Group(); scene.add(head);
+// --- the face (VRM avatar — placeholder asset, see avatar/models/README) -
+// Loaded async; `vrm`/`headBone` stay null until it resolves. Everything below
+// tolerates that (guards on `vrm &&`) so the SSE/voice/HUD plumbing works
+// immediately and the face just pops in a beat later.
+let vrm = null, headBone = null;
+const gazeTargetObj = new THREE.Object3D();
+const gazeBase = new THREE.Vector3(0, 1.4, 2); // reset to her actual head pos once loaded
+scene.add(gazeTargetObj);
 
-const headMat = new THREE.MeshStandardMaterial({
-  color: TEAL_DEEP, roughness: 0.42, metalness: 0.08,
-  emissive: TEAL, emissiveIntensity: 0.28,
-});
-const skull = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 64), headMat);
-skull.scale.set(1, 0.96, 0.9); head.add(skull);
+// No avatar asset configured. The prior placeholder ("Alicia Solid") was pulled
+// 2026-07-01 and found unsuitable — don't restore it or substitute another
+// found-asset without the same care: see avatar/models/README.md.
+const AVATAR_MODEL_PATH = null;
 
-// soft halo
-const halo = new THREE.Mesh(
-  new THREE.SphereGeometry(1.15, 48, 48),
-  new THREE.MeshBasicMaterial({ color: TEAL, transparent: true, opacity: 0.05, side: THREE.BackSide })
+const gltfLoader = new GLTFLoader();
+gltfLoader.register((parser) => new VRMLoaderPlugin(parser));
+if (AVATAR_MODEL_PATH) gltfLoader.load(
+  AVATAR_MODEL_PATH,
+  (gltf) => {
+    const v = gltf.userData.vrm;
+    VRMUtils.removeUnnecessaryVertices(gltf.scene);
+    VRMUtils.combineSkeletons(gltf.scene);
+    v.scene.traverse((o) => { o.frustumCulled = false; });
+    scene.add(v.scene);
+    vrm = v;
+
+    // This placeholder (a VRM0 avatar) faces -Z in three-vrm's scene frame, so the
+    // camera has to sit on the -Z side of her head to see her face, not +Z (confirmed
+    // empirically — she loaded facing away with FACING=+1). If a future avatar swap
+    // loads backwards again, flip this sign.
+    const FACING = -1;
+
+    headBone = vrm.humanoid?.getNormalizedBoneNode("head") || null;
+    if (headBone) {
+      const headPos = new THREE.Vector3();
+      headBone.getWorldPosition(headPos);
+      camera.position.set(0, headPos.y - 0.15, headPos.z + FACING * 1.8);
+      camera.lookAt(0, headPos.y - 0.15, headPos.z);
+      gazeBase.set(0, headPos.y, headPos.z + FACING * 2);
+      gazeTargetObj.position.copy(gazeBase);
+    }
+    if (vrm.lookAt) vrm.lookAt.target = gazeTargetObj;
+
+    // She loads in the raw T-pose bind (no idle animation driving her arms) — drop
+    // them to a relaxed A-pose at the sides so she doesn't look like a mannequin.
+    const restArm = (name, z) => {
+      const bone = vrm.humanoid?.getNormalizedBoneNode(name);
+      if (bone) bone.rotation.z = z;
+    };
+    restArm("leftUpperArm", 65 * Math.PI / 180);
+    restArm("rightUpperArm", -65 * Math.PI / 180);
+    restArm("leftLowerArm", 5 * Math.PI / 180);
+    restArm("rightLowerArm", -5 * Math.PI / 180);
+  },
+  undefined,
+  (err) => console.error("VRM load failed:", err),
 );
-head.add(halo);
 
-const eyeMat = new THREE.MeshStandardMaterial({ color: 0x04120f, roughness: 0.3, emissive: 0x06201c, emissiveIntensity: 0.4 });
-const glintMat = new THREE.MeshBasicMaterial({ color: 0xd8fff5 });
-function makeEye(sx) {
-  const g = new THREE.Group();
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.135, 32, 32), eyeMat);
-  const glint = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 12), glintMat);
-  glint.position.set(0.04, 0.05, 0.12);
-  g.add(ball); g.add(glint);
-  g.position.set(sx, 0.16, 0.9);
-  head.add(g);
-  return { g, ball };
-}
-const eyeL = makeEye(-0.34), eyeR = makeEye(0.34);
-
-const browMat = new THREE.MeshStandardMaterial({ color: TEAL_DEEP, roughness: 0.5, emissive: TEAL, emissiveIntensity: 0.15 });
-function makeBrow(sx) {
-  const b = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.035, 0.05), browMat);
-  b.position.set(sx, 0.38, 0.9); head.add(b); return b;
-}
-const browL = makeBrow(-0.34), browR = makeBrow(0.34);
-
-// mouth — a tube along a curve we rebuild each frame from `smile`
-const mouthMat = new THREE.MeshStandardMaterial({ color: 0x04120f, roughness: 0.35, emissive: 0x06201c, emissiveIntensity: 0.35 });
-let mouth = new THREE.Mesh(new THREE.BufferGeometry(), mouthMat); head.add(mouth);
-const openMouth = new THREE.Mesh(new THREE.SphereGeometry(0.12, 24, 24), mouthMat);
-openMouth.position.set(0, -0.34, 0.92); openMouth.scale.set(1, 0.01, 0.6); head.add(openMouth);
-
-function rebuildMouth(smile, width) {
-  const y = -0.34, z = 0.94, w = 0.26 * width;
-  // Smile = corners up, middle dips DOWN (‿). Control point below the corners for
-  // positive smile; above for a frown.
-  const curve = new THREE.QuadraticBezierCurve3(
-    new THREE.Vector3(-w, y + Math.max(0, smile) * 0.14, z),
-    new THREE.Vector3(0, y - smile * 0.22, z + 0.02),
-    new THREE.Vector3(w, y + Math.max(0, smile) * 0.14, z)
-  );
-  const geo = new THREE.TubeGeometry(curve, 24, 0.045, 8, false);
-  mouth.geometry.dispose(); mouth.geometry = geo;
-}
+// Per-emotion contribution to VRM's standard expression presets (happy/angry/
+// sad/relaxed/surprised) — same "degree-weighted sum over active emotions"
+// blend as before, just targeting VRM expression names instead of primitive
+// transforms. three-vrm normalizes VRM0 preset names (joy/fun/sorrow) to
+// these VRM1 names transparently, and setValue() on a preset the loaded
+// avatar doesn't define is a safe no-op.
+const EXPR = {
+  joy:        { happy: 1.00 },
+  affection:  { happy: 0.70, relaxed: 0.30 },
+  excitement: { happy: 0.60, surprised: 0.30 },
+  confidence: { happy: 0.30, relaxed: 0.30 },
+  calm:       { relaxed: 0.80 },
+  reverence:  { relaxed: 0.50, happy: 0.10 },
+  curiosity:  { surprised: 0.30, happy: 0.10 },
+  surprise:   { surprised: 1.00 },
+  fear:       { surprised: 0.50, sad: 0.20 },
+  uncertainty:{ sad: 0.20, surprised: 0.15 },
+  confusion:  { surprised: 0.20, sad: 0.10 },
+  sadness:    { sad: 1.00 },
+  anger:      { angry: 1.00 },
+  urgency:    { angry: 0.30, surprised: 0.30 },
+};
 
 // --- state (smoothed toward targets from body.json) ----------------------
-const cur = { smile: 0, squint: 0, wide: 0, brow: 0, pos: 0, open: 0, pitch: 0, roll: 0,
-              gazeX: 0, gazeY: 0, breath: 4000, jitter: 0 };
+const cur = { pitch: 0, roll: 0, breath: 4000, jitter: 0 };
 const tgt = { ...cur };
 let dominant = "—", gaze = "adrift";
 let lastAffect = {}, lastEventT = null, lastRecvMs = 0, eventCount = 0;
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// Smoothed VRM expression weights, keyed by preset name (happy/angry/sad/relaxed/surprised).
+const curExpr = { happy: 0, angry: 0, sad: 0, relaxed: 0, surprised: 0 };
+const EXPR_NAMES = Object.keys(curExpr);
 
-// Per-emotion facial signature: [smile, squint, wide, brow(+lower/-raise), open, valence].
-// The face is the degree-weighted SUM of these over every active emotion — a real
-// blend, not one dominant expression.
-const SIG = {
-  joy:        [ 1.00, 0.50, 0.00, -0.10, 0.05,  1.00],
-  affection:  [ 0.70, 0.35, 0.00,  0.00, 0.00,  0.80],
-  excitement: [ 0.50, 0.00, 0.40, -0.20, 0.35,  0.80],
-  confidence: [ 0.30, 0.10, 0.00,  0.00, 0.00,  0.50],
-  calm:       [ 0.15, 0.35, 0.00,  0.00, 0.00,  0.40],
-  reverence:  [ 0.10, 0.25, 0.00, -0.10, 0.00,  0.30],
-  curiosity:  [ 0.10, 0.00, 0.35, -0.40, 0.05,  0.30],
-  surprise:   [ 0.00, 0.00, 1.00, -0.80, 0.70,  0.00],
-  fear:       [-0.30, 0.00, 0.80, -0.30, 0.35, -0.60],
-  uncertainty:[-0.10, 0.00, 0.20, -0.20, 0.05, -0.20],
-  confusion:  [-0.10, 0.00, 0.25,  0.30, 0.10, -0.10],
-  sadness:    [-1.00, 0.20, 0.00,  0.15, 0.00, -1.00],
-  anger:      [-0.50, 0.30, 0.00,  1.00, 0.10, -0.80],
-  urgency:    [-0.10, 0.00, 0.30,  0.40, 0.20, -0.20],
-};
+// --- blinking (affect-modulated) + saccades (micro gaze darts) -----------
+let nextBlinkT = 1.5, blinkStartT = -1;
+const BLINK_DUR = 0.14; // close+open, seconds
+let nextSaccadeT = 0, saccadeTX = 0, saccadeTY = 0, gazeMicroX = 0, gazeMicroY = 0;
+
+function scheduleBlink(t) {
+  // calm/reverence -> slower, regular cadence. fear/surprise -> rarer + wider (startled stare).
+  const calmness = clamp((lastAffect.calm || 0) + (lastAffect.reverence || 0), 0, 1);
+  const startle = clamp((lastAffect.fear || 0) + (lastAffect.surprise || 0), 0, 1);
+  const baseMs = 4000 * (1 + 0.5 * calmness) * (1 + 0.9 * startle);
+  const varianceFrac = calmness > 0.3 ? 0.15 : 0.35;
+  nextBlinkT = t + (baseMs / 1000) * (1 + (Math.random() * 2 - 1) * varianceFrac);
+}
+
+/** 0 (open) -> 1 (fully closed, mid-blink) -> 0 (open). */
+function blinkEnvelope(t) {
+  if (blinkStartT < 0) return 0;
+  const p = (t - blinkStartT) / BLINK_DUR;
+  if (p >= 1) { blinkStartT = -1; return 0; }
+  return p < 0.35 ? p / 0.35 : 1 - (p - 0.35) / 0.65;
+}
 
 function applyState(s) {
   if (!s || s.idle) {
-    Object.assign(tgt, { smile: 0.05, squint: 0.2, wide: 0, brow: 0, pos: 0, open: 0, pitch: 0, roll: 0, gazeX: 0, gazeY: 0.02, breath: 5200, jitter: 0 });
+    Object.assign(tgt, { pitch: 0, roll: 0, breath: 5200, jitter: 0 });
     dominant = "resting"; gaze = "adrift"; lastAffect = {}; lastEventT = s && s.t || null; return;
   }
-  const a = s.affect || {};
-  lastAffect = a; lastEventT = s.t || null;
-  // Degree-weighted sum of every active emotion's facial signature — a real blend.
-  let sm=0, sq=0, wd=0, br=0, op=0, po=0;
-  for (const k in a) { const sig = SIG[k]; if (!sig) continue; const v = a[k];
-    sm += v*sig[0]; sq += v*sig[1]; wd += v*sig[2]; br += v*sig[3]; op += v*sig[4]; po += v*sig[5]; }
-  tgt.smile = clamp(sm, -1, 1); tgt.squint = clamp(sq, 0, 1); tgt.wide = clamp(wd, 0, 1);
-  tgt.brow = clamp(br, -1, 1);  tgt.open = clamp(op, 0, 1);  tgt.pos = clamp(po, -1, 1);
+  lastAffect = s.affect || {};
+  lastEventT = s.t || null;
   const h = s.head || { tilt: "level", degrees: 0 }, deg = (h.degrees || 0) * Math.PI / 180;
   tgt.pitch = (h.tilt === "lifted" ? deg : h.tilt === "bowed" ? deg : deg * 0.4);
   tgt.roll  = (h.tilt === "tilted" || h.tilt === "unsettled") ? deg : 0;
@@ -192,9 +218,51 @@ function prosody() {
   for (const k in lastAffect) { const p = PROS[k]; if (!p) continue; const v = lastAffect[k]; rate += v*p[0]; pitch += v*p[1]; }
   return { rate: clamp(rate, 0.7, 1.4), pitch: clamp(pitch, 0.6, 1.5) };
 }
+// --- L1 micro-expression tags: \e[joy7,cur3] -------------------------------
+// Dense inline face flickers, timed to actual speech playback (not generation
+// time — she thinks far faster than she talks). Kept in sync with the identical
+// table in src/stream-markers.ts (no shared module between server/browser here).
+const MICRO_EXPR_DIMS = {
+  joy: "joy", sad: "sadness", ang: "anger", fea: "fear", sur: "surprise",
+  cfd: "confidence", unc: "uncertainty", exc: "excitement", cal: "calm",
+  urg: "urgency", rev: "reverence", cur: "curiosity", aff: "affection", cfu: "confusion",
+};
+
+/** Strip \e[...] tags out of text (non-streaming — we already have the whole line),
+ *  returning the clean text plus each tag's character OFFSET INTO THAT CLEAN TEXT. */
+function stripMicroExpr(text) {
+  const marks = [];
+  let out = "", last = 0, m;
+  const re = /\\e\[([^\]]{0,40})\]/g;
+  while ((m = re.exec(text))) {
+    out += text.slice(last, m.index);
+    const pulses = [];
+    for (const pair of m[1].match(/[a-zA-Z]{3}[0-9]/g) || []) {
+      const dim = MICRO_EXPR_DIMS[pair.slice(0, 3).toLowerCase()];
+      if (dim) pulses.push({ dim, intensity: parseInt(pair[3], 10) / 9 });
+    }
+    if (pulses.length) marks.push({ offset: out.length, pulses });
+    last = m.index + m[0].length;
+  }
+  out += text.slice(last);
+  return { text: out, marks };
+}
+
+/** A fast spike-and-fade layered on top of the standing expression blend in frame(). */
+let pulses = [];
+function pulseExpr(dim, intensity) {
+  const contrib = EXPR[dim];
+  if (!contrib) return;
+  const now = clock.getElapsedTime();
+  for (const name in contrib) {
+    pulses.push({ name, startT: now, dur: 0.5, peak: clamp(contrib[name] * intensity, 0, 1) });
+  }
+}
+
 function speak(text) {
   if (!window.speechSynthesis) return;
-  const clean = String(text).replace(/[*_`~#>]/g, "").replace(/\s+/g, " ").trim();
+  const rawClean = String(text).replace(/[*_`~#>]/g, "").replace(/\s+/g, " ").trim();
+  const { text: clean, marks } = stripMicroExpr(rawClean);
   if (!clean) return;
   speechSynthesis.cancel();                       // drop any stale line
   const sentences = clean.match(/[^.!?]+[.!?]*/g) || [clean];
@@ -202,11 +270,30 @@ function speak(text) {
   let pending = sentences.length;
   speaking = true;
   const done = () => { if (--pending <= 0) { speaking = false; mouthDrive = 0; } };
+  let cursor = 0;
   for (const s of sentences) {
-    const u = new SpeechSynthesisUtterance(s.trim());
+    const sentStart = cursor;
+    cursor += s.length;
+    const trimmed = s.trim();
+    const leadTrim = s.length - s.trimStart().length;
+    // Marks landing inside this sentence, offset relative to `trimmed` (what
+    // onboundary's charIndex is actually measured against).
+    const localMarks = marks
+      .map((mk) => ({ ...mk, local: mk.offset - sentStart - leadTrim }))
+      .filter((mk) => mk.local >= 0 && mk.local <= trimmed.length)
+      .sort((a, b) => a.local - b.local);
+
+    const u = new SpeechSynthesisUtterance(trimmed);
     if (voice) u.voice = voice;
     u.rate = rate; u.pitch = pitch;
-    u.onboundary = () => { mouthDrive = 0.7 + Math.random() * 0.3; }; // per-word emphasis
+    let firedIdx = 0;
+    u.onboundary = (e) => {
+      mouthDrive = 0.7 + Math.random() * 0.3; // per-word emphasis
+      while (firedIdx < localMarks.length && e.charIndex >= localMarks[firedIdx].local) {
+        for (const p of localMarks[firedIdx].pulses) pulseExpr(p.dim, p.intensity);
+        firedIdx++;
+      }
+    };
     u.onend = done; u.onerror = done;
     speechSynthesis.speak(u);
   }
@@ -253,40 +340,67 @@ function frame() {
   if (gaze === "you") { gx = 0; gy = 0.02; }
   else if (gaze === "inward") { gx = 0; gy = -0.16; }
   else { gx = Math.sin(t * 0.5) * 0.12; gy = 0.05 + Math.cos(t * 0.37) * 0.06; } // adrift
-  cur.gazeX = lerp(cur.gazeX, gx, k*0.6); cur.gazeY = lerp(cur.gazeY, gy, k*0.6);
 
-  // eyes: shape (squint/wide) + look
-  const eyeSY = clamp(1 + cur.wide*0.5 - cur.squint*0.62, 0.25, 1.6);
-  for (const e of [eyeL, eyeR]) {
-    e.ball.scale.set(1, eyeSY, 1);
-    e.g.position.x = (e === eyeL ? -0.34 : 0.34) + cur.gazeX;
-    e.g.position.y = 0.16 + cur.gazeY;
+  // saccades: tiny fast gaze darts layered on the smooth drift above (eyes only, not head)
+  if (t > nextSaccadeT) {
+    nextSaccadeT = t + 0.4 + Math.random() * 1.8;
+    saccadeTX = (Math.random() * 2 - 1) * 0.05;
+    saccadeTY = (Math.random() * 2 - 1) * 0.035;
   }
-  // brows
-  browL.rotation.z =  cur.brow * 0.5;  browR.rotation.z = -cur.brow * 0.5;
-  browL.position.y = browR.position.y = 0.38 + cur.wide*0.06 - Math.max(0,cur.brow)*0.04;
+  gazeMicroX = lerp(gazeMicroX, saccadeTX, Math.min(1, dt * 14));
+  gazeMicroY = lerp(gazeMicroY, saccadeTY, Math.min(1, dt * 14));
 
-  // mouth — affect sets the shape (smile); speech drives openness while talking.
-  // While speaking, a time-based flutter keeps the mouth moving even if the voice
-  // fires no word-boundary events; boundary pulses add per-word emphasis on top.
-  if (speaking) mouthDrive = Math.max(mouthDrive * 0.82, 0.26 + 0.20 * Math.abs(Math.sin(t * 15)));
-  const mo = speaking ? Math.max(cur.open, clamp(mouthDrive, 0, 1)) : cur.open;
-  rebuildMouth(cur.smile, 1 + mo*0.3);
-  openMouth.scale.set(0.9 + mo*0.4, 0.01 + mo*0.9, 0.6);
+  // blinking: periodic, affect-modulated cadence (see scheduleBlink)
+  if (t > nextBlinkT && blinkStartT < 0) { blinkStartT = t; scheduleBlink(t); }
+  const blink = blinkEnvelope(t);
 
-  // head pose + breath + idle float + twitch
-  const breathe = Math.sin(t * (2*Math.PI*1000 / cur.breath)) * 0.022;
-  head.scale.setScalar(1 + breathe);
-  const twitch = cur.jitter * (Math.random() - 0.5) * 0.04;
-  head.rotation.x = lerp(head.rotation.x, -cur.pitch + Math.sin(t*0.4)*0.03, 0.2) + twitch*0.5;
-  head.rotation.z = lerp(head.rotation.z,  cur.roll  + Math.sin(t*0.3)*0.02, 0.2) + twitch;
-  head.rotation.y = Math.sin(t * 0.25) * 0.10 + cur.gazeX * 0.3;
-  head.position.y = Math.sin(t * 0.5) * 0.03;
+  if (vrm) {
+    // expressions: degree-weighted sum of every active emotion's VRM-preset contribution.
+    const w = { happy: 0, angry: 0, sad: 0, relaxed: 0, surprised: 0 };
+    for (const kk in lastAffect) {
+      const contrib = EXPR[kk]; if (!contrib) continue;
+      const v = lastAffect[kk];
+      for (const name in contrib) w[name] += v * contrib[name];
+    }
+    // L1 micro-expression pulses: fast spike-and-fade layered on top of the
+    // standing blend above, triggered by speak()'s word-boundary timing.
+    pulses = pulses.filter((p) => t - p.startT < p.dur);
+    for (const p of pulses) {
+      const age = t - p.startT;
+      const env = age < p.dur * 0.25 ? age / (p.dur * 0.25) : 1 - (age - p.dur * 0.25) / (p.dur * 0.75);
+      w[p.name] = clamp(w[p.name] + p.peak * env, 0, 1);
+    }
+    for (const name of EXPR_NAMES) {
+      curExpr[name] = lerp(curExpr[name], clamp(w[name], 0, 1), k);
+      vrm.expressionManager?.setValue(name, curExpr[name]);
+    }
 
-  // colour warms/brightens with positive affect
-  headMat.emissiveIntensity = 0.22 + Math.max(0, cur.pos) * 0.30;
-  headMat.emissive.setHSL(0.47 - cur.pos*0.06, 0.7, 0.42 + Math.max(0,cur.pos)*0.08);
-  key.intensity = 1.4 + Math.max(0, cur.pos) * 0.8;
+    // mouth — a light baseline openness from surprise/joy, speech drives the rest while talking.
+    if (speaking) mouthDrive = Math.max(mouthDrive * 0.82, 0.26 + 0.20 * Math.abs(Math.sin(t * 15)));
+    const baseOpen = clamp(0.15 * curExpr.surprised + 0.08 * curExpr.happy, 0, 1);
+    const mo = speaking ? Math.max(baseOpen, clamp(mouthDrive, 0, 1)) : baseOpen;
+    vrm.expressionManager?.setValue("aa", mo);
+    vrm.expressionManager?.setValue("blink", blink);
+
+    // gaze — move the lookAt target in world space around her head (drift + saccades)
+    gazeTargetObj.position.x = gazeBase.x + (gx + gazeMicroX) * 1.3;
+    gazeTargetObj.position.y = gazeBase.y + (gy + gazeMicroY) * 1.3;
+
+    // head pose (tilt only — gaze is handled by lookAt above, not head yaw)
+    if (headBone) {
+      headBone.rotation.x = lerp(headBone.rotation.x, -cur.pitch + Math.sin(t * 0.4) * 0.02, 0.2);
+      headBone.rotation.z = lerp(headBone.rotation.z, cur.roll + Math.sin(t * 0.3) * 0.015, 0.2);
+    }
+
+    // breath + idle float + twitch, on the whole avatar root
+    const breathe = Math.sin(t * (2 * Math.PI * 1000 / cur.breath)) * 0.01;
+    vrm.scene.scale.setScalar(1 + breathe);
+    const twitch = cur.jitter * (Math.random() - 0.5) * 0.02;
+    vrm.scene.position.y = Math.sin(t * 0.5) * 0.01 + twitch * 0.3;
+
+    key.intensity = 1.4 + Math.max(0, curExpr.happy) * 0.5;
+    vrm.update(dt);
+  }
 
   const ageS = lastRecvMs ? (performance.now() - lastRecvMs) / 1000 : Infinity;
   const ageStr = ageS === Infinity ? "no events yet" : ageS.toFixed(1) + "s ago";
@@ -299,7 +413,7 @@ function frame() {
   hudState.innerHTML = `<b>${dominant}</b> · gaze ${gaze}${speaking ? ' · <span style="color:#6fdccb">🔊 speaking</span>' : ''}`
     + `<br><span style="opacity:.7">${mode}</span>`
     + `<br><span style="opacity:.7">in: ${aff}</span>`
-    + `<br><span style="opacity:.55">face: smile ${cur.smile.toFixed(2)} · brow ${cur.brow.toFixed(2)} · wide ${cur.wide.toFixed(2)} · open ${cur.open.toFixed(2)}</span>`
+    + `<br><span style="opacity:.55">expr: ${EXPR_NAMES.map(n => `${n} ${curExpr[n].toFixed(2)}`).join(" · ")}${vrm ? "" : (AVATAR_MODEL_PATH ? " (loading…)" : " (no avatar configured)")}</span>`
     + `<br><span style="opacity:.4">keys j c a s f u x d r v z · space=live</span>`;
   renderer.render(scene, camera);
 }

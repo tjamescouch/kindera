@@ -25,6 +25,16 @@
  *
  * Avatar markers (@@[...]@@):
  *   @@[face excited:1.0,full cheerful:0.8]@@  — animate avatar clips with weights
+ *
+ * L1 micro-expression markers (\e[...]):
+ *   \e[joy7,cur3]  — dense inline face flicker: 3-letter dim abbrev + intensity 0-9,
+ *   comma-separated. Unlike @@dim@@ (an immediate, standing BodySource update), these
+ *   are NOT applied server-side at all — they're stripped from clean text and recorded
+ *   with their character offset (see getMicroExpressions()), then re-inserted into the
+ *   text sent to the avatar's speech channel so the BROWSER can time the flicker to the
+ *   actual word being spoken (word-boundary events), not to generation time. Malformed
+ *   pairs are silently dropped (greedy salvage on `[a-z]{3}[0-9]`) — a garbled tag costs
+ *   nothing, same philosophy as the other markers.
  */
 
 import { Logger } from "./logger.js";
@@ -41,6 +51,25 @@ export interface StreamMarker {
 export interface MarkerHandler {
   (marker: StreamMarker): void;
 }
+
+/** A stripped \e[...] tag, recorded with its offset into the parser's cleanText. */
+export interface MicroExpression {
+  /** Character offset into cleanText where this tag occurred (for re-insertion). */
+  offset: number;
+  /** Raw matched text, e.g. "\e[joy7,cur3]" */
+  raw: string;
+}
+
+/**
+ * 3-letter abbreviation -> full emotion dimension name, for \e[...] tags. Kept in sync
+ * with the identical table in avatar/index.html (no shared module between server/browser
+ * for this plain-script-tag setup) and with the syntax taught in boot/runtime.md.
+ */
+export const MICRO_EXPR_DIMS: Record<string, string> = {
+  joy: "joy", sad: "sadness", ang: "anger", fea: "fear", sur: "surprise",
+  cfd: "confidence", unc: "uncertainty", exc: "excitement", cal: "calm",
+  urg: "urgency", rev: "reverence", cur: "curiosity", aff: "affection", cfu: "confusion",
+};
 
 /** Parsed avatar animation command: clip name → weight (0.0–1.0). */
 export type AvatarMarkerHandler = (clips: Record<string, number>) => void;
@@ -125,6 +154,8 @@ export interface MarkerParser {
   getCleanText: () => string;
   /** Get all markers detected so far */
   getMarkers: () => StreamMarker[];
+  /** Get all \e[...] micro-expression tags detected so far, with offsets into cleanText */
+  getMicroExpressions: () => MicroExpression[];
   /** Flush any buffered partial content (call at end of stream) */
   flush: () => void;
   /** Reset parser state for reuse */
@@ -293,6 +324,7 @@ export class StreamMarkerParser implements MarkerParser {
   private buffer = "";
   private cleanText = "";
   private markers: StreamMarker[] = [];
+  private microExpressions: MicroExpression[] = [];
   private opts: MarkerParserOptions;
 
   constructor(opts: MarkerParserOptions) {
@@ -310,11 +342,13 @@ export class StreamMarkerParser implements MarkerParser {
 
   getCleanText = (): string => this.cleanText;
   getMarkers = (): StreamMarker[] => [...this.markers];
+  getMicroExpressions = (): MicroExpression[] => [...this.microExpressions];
 
   reset = (): void => {
     this.buffer = "";
     this.cleanText = "";
     this.markers = [];
+    this.microExpressions = [];
   };
 
   private emitText(text: string): void {
@@ -355,11 +389,15 @@ export class StreamMarkerParser implements MarkerParser {
 
   /**
    * Mask markers inside backtick code spans/fences so they aren't parsed.
-   * Replaces @@ with \@@ inside `...` and ```...``` regions.
+   * Replaces @@ with \@@ inside `...` and ```...``` regions. Also breaks \e[ (the
+   * ANSI escape prefix — likely to show up verbatim in terminal-color code examples)
+   * with a zero-width space so it doesn't get mistaken for a micro-expression tag;
+   * invisible in rendered output, harmless if copy-pasted as raw source.
    */
   private maskCodeSpans(text: string): string {
-    let result = text.replace(/```[\s\S]*?```/g, (m) => m.replace(/@@/g, "\\@@"));
-    result = result.replace(/`[^`]+`/g, (m) => m.replace(/@@/g, "\\@@"));
+    const breakEscape = (m: string) => m.replace(/@@/g, "\\@@").replace(/\\e\[/g, "\\​e[");
+    let result = text.replace(/```[\s\S]*?```/g, breakEscape);
+    result = result.replace(/`[^`]+`/g, breakEscape);
     return result;
   }
 
@@ -445,6 +483,42 @@ export class StreamMarkerParser implements MarkerParser {
     const end = i + 2;
     const raw = s.slice(atIdx, end);
     return { kind: "marker", name, arg, raw, end };
+  }
+
+  /**
+   * precondition: s[atIdx] === '\\'
+   * Payload is capped at MICRO_EXPR_MAX_PAYLOAD chars — a real tag is short (a
+   * handful of "abc9" pairs), so an unclosed "]" past that length means this was
+   * never a tag at all (stray "\e[" in prose, or a truly malformed one). Without
+   * this cap, waiting indefinitely for "]" would swallow all subsequent text as
+   * "partial" clear to the end of the stream.
+   */
+  private tryParseMicroExprAt(s: string, atIdx: number, isFinal: boolean):
+    | { kind: "partial" }
+    | { kind: "no" }
+    | { kind: "found"; raw: string; payload: string; end: number } {
+    const MICRO_EXPR_MAX_PAYLOAD = 32;
+    // On the final flush there's no more buffer coming — "partial" is meaningless
+    // (either "]" is in what's left, or it never arrives), so treat any unclosed
+    // tag as ordinary text rather than swallowing the rest of the message.
+    if (!isFinal && atIdx + 1 >= s.length) return { kind: "partial" };
+    if (atIdx + 1 >= s.length || s[atIdx + 1] !== "e") return { kind: "no" };
+    if (!isFinal && atIdx + 2 >= s.length) return { kind: "partial" };
+    if (atIdx + 2 >= s.length || s[atIdx + 2] !== "[") return { kind: "no" };
+    const searchEnd = Math.min(s.length, atIdx + 3 + MICRO_EXPR_MAX_PAYLOAD);
+    const endBracket = this.readUntilUnescaped(s.slice(0, searchEnd), atIdx + 3, "]");
+    if (endBracket === -1) {
+      if (isFinal || searchEnd - (atIdx + 3) >= MICRO_EXPR_MAX_PAYLOAD) return { kind: "no" };
+      return { kind: "partial" };
+    }
+    const raw = s.slice(atIdx, endBracket + 1);
+    const payload = s.slice(atIdx + 3, endBracket);
+    return { kind: "found", raw, payload, end: endBracket + 1 };
+  }
+
+  /** Greedy salvage: pull every [a-z]{3}[0-9] run out of the payload, ignore the rest. */
+  private parseMicroExprPairs(payload: string): string[] {
+    return payload.match(/[a-zA-Z]{3}[0-9]/g) || [];
   }
 
   private processBuffer(isFinal: boolean): void {
@@ -557,11 +631,51 @@ export class StreamMarkerParser implements MarkerParser {
         continue;
       }
 
+      // L1 micro-expression tags: \e[joy7,cur3]
+      if (s[i] === "\\" && i + 1 < s.length && s[i + 1] === "e") {
+        const parsed = this.tryParseMicroExprAt(s, i, isFinal);
+
+        if (parsed.kind === "found") {
+          flushTextUpTo(i);
+          const pairs = this.parseMicroExprPairs(parsed.payload);
+          if (pairs.length > 0) {
+            this.microExpressions.push({ offset: this.cleanText.length, raw: parsed.raw });
+            Logger.debug(`Micro-expression tag: ${parsed.raw}`);
+          }
+          // Stripped cleanly either way — no visible artifact left behind, even on
+          // total garble (same "costs nothing" philosophy as the rest of the codec).
+          i = parsed.end;
+          lastTextStart = i;
+          continue;
+        }
+
+        if (parsed.kind === "partial") {
+          flushTextUpTo(i);
+          if (isFinal) {
+            this.buffer = ""; // unterminated tail at end of stream — drop silently
+          } else {
+            this.buffer = s.slice(i);
+          }
+          return;
+        }
+
+        // kind === "no": not a micro-expression tag (e.g. "\eh" or a bare "\").
+        // Leave it alone — falls through to plain-text scanning below.
+      }
+
       // If '@' is at the very end of a non-final buffer, it might be the
       // start of '@@'. Hold it back for the next chunk.
       if (!isFinal && s[i] === "@" && i === s.length - 1) {
         flushTextUpTo(i);
         this.buffer = "@";
+        return;
+      }
+
+      // If '\' is at the very end of a non-final buffer, it might be the start of
+      // '\e[...]'. Hold it back for the next chunk.
+      if (!isFinal && s[i] === "\\" && i === s.length - 1) {
+        flushTextUpTo(i);
+        this.buffer = "\\";
         return;
       }
 
