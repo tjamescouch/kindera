@@ -446,15 +446,26 @@ function speak(text) {
   }
 }
 
-// Browsers gate speech behind a user gesture — unlock on first interaction.
+// Browsers gate speech behind a user gesture per page load — that policy can't be
+// disabled from page code. What we CAN do: remember that voice was wanted
+// (localStorage) and probe on load; if the browser allows it (e.g. Chrome launched
+// with --autoplay-policy=no-user-gesture-required, or a lenient browser), the chip
+// never appears. Otherwise it shows until the first click/keypress, as before.
 let voiceUnlocked = false;
 function unlockVoice() {
   if (voiceUnlocked || !window.speechSynthesis) return;
   voiceUnlocked = true;
+  localStorage.setItem("kaldera-voice", "on");
   try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch {}
   document.getElementById("unlock")?.remove();
 }
 addEventListener("pointerdown", unlockVoice); addEventListener("keydown", unlockVoice);
+if (localStorage.getItem("kaldera-voice") === "on" && window.speechSynthesis) {
+  const probe = new SpeechSynthesisUtterance(" ");
+  probe.volume = 0;
+  probe.onstart = () => { voiceUnlocked = true; document.getElementById("unlock")?.remove(); };
+  try { speechSynthesis.speak(probe); } catch {}
+}
 
 // --- debug: force emotions from the keyboard to test the rendering ---------
 const TESTS = { j:"joy", c:"calm", a:"anger", s:"sadness", f:"fear", u:"surprise",
