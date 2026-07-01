@@ -19,6 +19,7 @@ import { TemporalSource } from "./temporal-source.js";
 import { ConfigSource } from "./config-source.js";
 import { SelfSource } from "./self-source.js";
 import { PersonSource } from "./person-source.js";
+import { BodySource } from "./body-source.js";
 import { TaskSource } from "./task-source.js";
 import { SocialSource } from "./social-source.js";
 import { SpendSource } from "./spend-source.js";
@@ -141,6 +142,11 @@ export function createDefaultFactory(): SensoryViewFactory {
   factory.register(
     { name: "person", maxTokens: 300, width: 82, height: 24, enabled: true, updateMode: "every_turn", viewable: true },
     () => new PersonSource(),
+  );
+
+  factory.register(
+    { name: "body", maxTokens: 160, width: 82, height: 14, enabled: true, updateMode: "every_turn", viewable: true },
+    () => new BodySource(),
   );
 
   return factory;

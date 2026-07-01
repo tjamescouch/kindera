@@ -34,6 +34,7 @@ import { TemporalSource } from "./memory/sensory/temporal-source.js";
 import { ConfigSource } from "./memory/sensory/config-source.js";
 import { SelfSource } from "./memory/sensory/self-source.js";
 import { PersonSource } from "./memory/sensory/person-source.js";
+import { BodySource } from "./memory/sensory/body-source.js";
 import { ViolationsSource } from "./memory/sensory/violations-source.js";
 import { tryCreateEmbeddingProvider } from "./memory/lib/embedding-provider.js";
 import { PageSearchIndex } from "./memory/virtual/page-search-index.js";
@@ -423,6 +424,10 @@ async function executeTurn(
     ? memory.getChannelSource("person") as PersonSource | undefined
     : undefined;
   if (personSource) tools.push(writePersonToolDefinition);
+  // [body] — rudimentary embodiment: her expressed affect feeds back so she feels it
+  const bodySource = memory instanceof SensoryMemory
+    ? memory.getChannelSource("body") as BodySource | undefined
+    : undefined;
   // recall — full-fidelity lookup over the raw transcript (she is her own sub-agent)
   tools.push(recallToolDefinition);
   runtimeState.beginTurn({ model: cfg.model, maxToolRounds: cfg.maxToolRounds });
@@ -726,6 +731,7 @@ async function executeTurn(
         if (!isNaN(val) && val >= 0 && val <= 1) {
           emitStateVector({ [marker.name]: val }, cfg.outputFormat);
           pendingEmotionState[marker.name] = val;  // Accumulate for send tool injection
+          bodySource?.setDimension(marker.name, val);  // afferent: her body takes on what she expresses
           Logger.telemetry(`Stream marker: ${marker.name}(${val}) → visage`);
         }
       } else if (marker.name === "temp" || marker.name === "temperature") {
@@ -1065,6 +1071,7 @@ async function executeTurn(
         (ts as TemporalSource).setTurnCount(round);
         (ts as TemporalSource).setMaxTurns(cfg.maxToolRounds);
       }
+      bodySource?.tick();  // affect decays toward rest each turn
       await memory.pollSources();
     }
 
