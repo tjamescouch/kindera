@@ -15,7 +15,7 @@ import { Logger } from "../../logger.js";
 // ---------------------------------------------------------------------------
 
 export interface EmbeddingProviderConfig {
-  provider: "openai" | "google";
+  provider: "openai" | "google" | "local";
   apiKey: string;
   model?: string;
   baseUrl?: string;
@@ -43,6 +43,13 @@ const OPENAI_DEFAULTS = {
 const GOOGLE_DEFAULTS = {
   model: "text-embedding-004",
   baseUrl: "https://generativelanguage.googleapis.com",
+  dimension: 768,
+};
+
+// Local Ollama (OpenAI-compatible /v1/embeddings). Free — nomic-embed-text.
+const LOCAL_DEFAULTS = {
+  model: "nomic-embed-text",
+  baseUrl: "http://localhost:11434",
   dimension: 768,
 };
 
@@ -190,14 +197,44 @@ export function createEmbeddingProvider(config: EmbeddingProviderConfig): Embedd
     };
   }
 
+  if (provider === "local") {
+    // Ollama and other OpenAI-compatible local servers expose /v1/embeddings.
+    const model = config.model ?? LOCAL_DEFAULTS.model;
+    const baseUrl = config.baseUrl ?? LOCAL_DEFAULTS.baseUrl;
+    const dimension = config.dimension ?? LOCAL_DEFAULTS.dimension;
+    const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+    return {
+      embed: (texts) => embedOpenAI(texts, model, baseUrl, apiKey || "ollama", timeoutMs),
+      dimension,
+      model,
+      provider: "local",
+    };
+  }
+
   throw new Error(`[Embedding] Unsupported provider: ${provider}`);
 }
 
+/** Quick reachability probe so a down local server doesn't cause 30s embed hangs. */
+async function isLocalEmbedReachable(baseUrl: string): Promise<boolean> {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 1500);
+    const res = await fetch(`${baseUrl}/api/tags`, { signal: ctrl.signal });
+    clearTimeout(t);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Auto-detect an embedding provider from available API keys (Keychain or env
- * vars). Probes OpenAI first, then Google. Returns null if no key is available.
+ * Auto-detect an embedding provider. Cloud keys (OpenAI, then Google) take
+ * priority; otherwise fall back to a local Ollama server (free, nomic-embed-text)
+ * if one is reachable. Returns null if nothing is available — semantic recall
+ * (page auto-fill Phase 2) is simply disabled in that case.
  */
-export function tryCreateEmbeddingProvider(): EmbeddingProvider | null {
+export async function tryCreateEmbeddingProvider(): Promise<EmbeddingProvider | null> {
   const openaiKey = resolveKey("openai");
   if (openaiKey && !openaiKey.toLowerCase().includes("proxy")) {
     return createEmbeddingProvider({ provider: "openai", apiKey: openaiKey });
@@ -206,6 +243,13 @@ export function tryCreateEmbeddingProvider(): EmbeddingProvider | null {
   const googleKey = resolveKey("google");
   if (googleKey) {
     return createEmbeddingProvider({ provider: "google", apiKey: googleKey });
+  }
+
+  const localUrl = process.env.KALDERA_EMBED_URL || LOCAL_DEFAULTS.baseUrl;
+  const localModel = process.env.KALDERA_EMBED_MODEL || LOCAL_DEFAULTS.model;
+  if (await isLocalEmbedReachable(localUrl)) {
+    Logger.telemetry(`[Embedding] Using local Ollama embeddings (${localModel}) at ${localUrl}`);
+    return createEmbeddingProvider({ provider: "local", apiKey: "ollama", baseUrl: localUrl, model: localModel, dimension: 768 });
   }
 
   return null;

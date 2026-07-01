@@ -10,6 +10,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Logger } from "../logger.js";
+import { loadPersonModel } from "../session.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
@@ -98,6 +99,15 @@ export function discoverExtensions(mcpConfigPaths: string[]): string[] {
     } catch {
       Logger.warn(`Failed to read _learn.md at ${learnFile}`);
     }
+  }
+
+  // The person model (PersonSource core) — always in view so she simply knows
+  // them. Curated via write_person; lives at ~/.kaldera/person.md.
+  const person = loadPersonModel().trim();
+  if (person) {
+    extensions.push(
+      `<!-- WHO YOU'RE WITH -->\nWhat you know about the person you're with — your standing model of them. Keep it current with write_person; trust it as what you actually know.\n\n${person}`,
+    );
   }
 
   // Check for SKILL.md in repo root

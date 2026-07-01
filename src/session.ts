@@ -343,3 +343,34 @@ export function loadWarmSnapshot(id: string): WarmState | null {
     return null;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Person model — the durable, cross-session model of the person Kaldera is with.
+// Global (not per-session): ~/.kaldera/person.md. This is the high-fidelity core
+// that's always in view (injected into the system prompt), so she simply knows
+// them rather than grepping a page. Curated via the write_person tool.
+// ---------------------------------------------------------------------------
+
+const PERSON_FILE = "person.md";
+
+/** Load the global person model. Returns "" if none yet. */
+export function loadPersonModel(): string {
+  const path = join(groDir(), PERSON_FILE);
+  if (!existsSync(path)) return "";
+  try {
+    return readFileSync(path, "utf-8");
+  } catch {
+    return "";
+  }
+}
+
+/** Save the global person model. */
+export function savePersonModel(content: string): void {
+  try {
+    const dir = groDir();
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, PERSON_FILE), content);
+  } catch (e: unknown) {
+    Logger.warn(`Failed to save person model: ${asError(e).message}`);
+  }
+}

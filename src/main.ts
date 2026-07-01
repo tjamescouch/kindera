@@ -33,6 +33,7 @@ import { SensoryMemory } from "./memory/sensory/sensory-memory.js";
 import { TemporalSource } from "./memory/sensory/temporal-source.js";
 import { ConfigSource } from "./memory/sensory/config-source.js";
 import { SelfSource } from "./memory/sensory/self-source.js";
+import { PersonSource } from "./memory/sensory/person-source.js";
 import { ViolationsSource } from "./memory/sensory/violations-source.js";
 import { tryCreateEmbeddingProvider } from "./memory/lib/embedding-provider.js";
 import { PageSearchIndex } from "./memory/virtual/page-search-index.js";
@@ -48,6 +49,7 @@ import { memoryGrepToolDefinition, executeMemoryGrep } from "./tools/memory-grep
 import { cleanupSessionsToolDefinition, executeCleanupSessions } from "./tools/cleanup-sessions.js";
 import { createMarkerParser, extractMarkers } from "./stream-markers.js";
 import { writeSelfToolDefinition, executeWriteSelf } from "./tools/write-self.js";
+import { writePersonToolDefinition, executeWritePerson } from "./tools/write-person.js";
 import { createApprovalGate } from "./tool-approval.js";
 import { toolRegistry } from "./plugins/tool-registry.js";
 import { ViolationTracker, ThinkingLoopDetector } from "./violations.js";
@@ -279,9 +281,9 @@ async function initSemanticRetrieval(mem: AgentMemory): Promise<SemanticInit | n
   const inner = unwrapMemory(mem);
   if (!(inner instanceof VirtualMemory)) return null;
 
-  const embeddingProvider = tryCreateEmbeddingProvider();
+  const embeddingProvider = await tryCreateEmbeddingProvider();
   if (!embeddingProvider) {
-    Logger.telemetry("[SemanticRetrieval] Disabled (no embedding API key)");
+    Logger.telemetry("[SemanticRetrieval] Disabled (no embedding provider — set an OpenAI/Google key or run Ollama with nomic-embed-text)");
     return null;
   }
 
@@ -415,6 +417,11 @@ async function executeTurn(
     ? memory.getChannelSource("self") as SelfSource | undefined
     : undefined;
   if (selfSource) tools.push(writeSelfToolDefinition);
+  // write_person — the durable model of the person she's with
+  const personSource = memory instanceof SensoryMemory
+    ? memory.getChannelSource("person") as PersonSource | undefined
+    : undefined;
+  if (personSource) tools.push(writePersonToolDefinition);
   runtimeState.beginTurn({ model: cfg.model, maxToolRounds: cfg.maxToolRounds });
   memory.clearProtectedMessages();
 
@@ -1560,6 +1567,8 @@ async function executeTurn(
           result = await executeCleanupSessions(fnArgs);
         } else if (fnName === "write_self" && selfSource) {
           result = executeWriteSelf(fnArgs as { content: string }, selfSource);
+        } else if (fnName === "write_person" && personSource) {
+          result = executeWritePerson(fnArgs as { content: string }, personSource);
         } else {
           const pluginResult = await toolRegistry.callTool(fnName, fnArgs);
           if (pluginResult !== undefined) {
