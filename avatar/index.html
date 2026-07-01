@@ -108,19 +108,39 @@ let lastAffect = {}, lastEventT = null, lastRecvMs = 0, eventCount = 0;
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+// Per-emotion facial signature: [smile, squint, wide, brow(+lower/-raise), open, valence].
+// The face is the degree-weighted SUM of these over every active emotion — a real
+// blend, not one dominant expression.
+const SIG = {
+  joy:        [ 1.00, 0.50, 0.00, -0.10, 0.05,  1.00],
+  affection:  [ 0.70, 0.35, 0.00,  0.00, 0.00,  0.80],
+  excitement: [ 0.50, 0.00, 0.40, -0.20, 0.35,  0.80],
+  confidence: [ 0.30, 0.10, 0.00,  0.00, 0.00,  0.50],
+  calm:       [ 0.15, 0.35, 0.00,  0.00, 0.00,  0.40],
+  reverence:  [ 0.10, 0.25, 0.00, -0.10, 0.00,  0.30],
+  curiosity:  [ 0.10, 0.00, 0.35, -0.40, 0.05,  0.30],
+  surprise:   [ 0.00, 0.00, 1.00, -0.80, 0.70,  0.00],
+  fear:       [-0.30, 0.00, 0.80, -0.30, 0.35, -0.60],
+  uncertainty:[-0.10, 0.00, 0.20, -0.20, 0.05, -0.20],
+  confusion:  [-0.10, 0.00, 0.25,  0.30, 0.10, -0.10],
+  sadness:    [-1.00, 0.20, 0.00,  0.15, 0.00, -1.00],
+  anger:      [-0.50, 0.30, 0.00,  1.00, 0.10, -0.80],
+  urgency:    [-0.10, 0.00, 0.30,  0.40, 0.20, -0.20],
+};
+
 function applyState(s) {
   if (!s || s.idle) {
     Object.assign(tgt, { smile: 0.05, squint: 0.2, wide: 0, brow: 0, pos: 0, open: 0, pitch: 0, roll: 0, gazeX: 0, gazeY: 0.02, breath: 5200, jitter: 0 });
     dominant = "resting"; gaze = "adrift"; lastAffect = {}; lastEventT = s && s.t || null; return;
   }
-  const a = s.affect || {}, g = k => a[k] || 0;
+  const a = s.affect || {};
   lastAffect = a; lastEventT = s.t || null;
-  tgt.smile  = clamp(g("joy") + 0.6*g("excitement") + 0.3*g("confidence") - g("sadness") - 0.3*g("fear"), -1, 1);
-  tgt.squint = clamp(g("joy") + 0.4*g("calm"), 0, 1);
-  tgt.wide   = clamp(g("surprise") + g("fear"), 0, 1);
-  tgt.brow   = clamp(g("anger") - g("surprise") + 0.4*g("urgency"), -1, 1);
-  tgt.pos    = clamp(g("joy")+g("calm")+g("confidence")+g("excitement") - g("sadness")-g("fear")-g("anger"), -1, 1);
-  tgt.open   = clamp(g("surprise") + 0.6*g("fear"), 0, 1);
+  // Degree-weighted sum of every active emotion's facial signature — a real blend.
+  let sm=0, sq=0, wd=0, br=0, op=0, po=0;
+  for (const k in a) { const sig = SIG[k]; if (!sig) continue; const v = a[k];
+    sm += v*sig[0]; sq += v*sig[1]; wd += v*sig[2]; br += v*sig[3]; op += v*sig[4]; po += v*sig[5]; }
+  tgt.smile = clamp(sm, -1, 1); tgt.squint = clamp(sq, 0, 1); tgt.wide = clamp(wd, 0, 1);
+  tgt.brow = clamp(br, -1, 1);  tgt.open = clamp(op, 0, 1);  tgt.pos = clamp(po, -1, 1);
   const h = s.head || { tilt: "level", degrees: 0 }, deg = (h.degrees || 0) * Math.PI / 180;
   tgt.pitch = (h.tilt === "lifted" ? deg : h.tilt === "bowed" ? deg : deg * 0.4);
   tgt.roll  = (h.tilt === "tilted" || h.tilt === "unsettled") ? deg : 0;
@@ -208,7 +228,8 @@ function frame() {
     : `event ${evt} · <span style="color:${ageCol}">${ageStr}</span> · #${eventCount}`;
   hudState.innerHTML = `<b>${dominant}</b> · gaze ${gaze}`
     + `<br><span style="opacity:.7">${mode}</span>`
-    + `<br><span style="opacity:.7">${aff}</span>`
+    + `<br><span style="opacity:.7">in: ${aff}</span>`
+    + `<br><span style="opacity:.55">face: smile ${cur.smile.toFixed(2)} · brow ${cur.brow.toFixed(2)} · wide ${cur.wide.toFixed(2)} · open ${cur.open.toFixed(2)}</span>`
     + `<br><span style="opacity:.4">keys j c a s f u x d r v z · space=live</span>`;
   renderer.render(scene, camera);
 }
