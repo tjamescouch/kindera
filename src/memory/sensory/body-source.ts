@@ -98,9 +98,13 @@ export class BodySource implements SensorySource {
     for (const k of this.allDims()) { const v = this.g(k); if (v > bestV) { bestV = v; best = k; } }
     return best;
   }
-  /** Effective intensity: standing baseline (0–100 → 0–1) plus the transient spike. */
+  /**
+   * Effective intensity: the transient spike plus a *gentle* share of the standing
+   * baseline. Baseline is a resting tone, not a wall — weighted down so a real
+   * momentary emotion can show through a strong standing mood.
+   */
   private g(k: string): number {
-    return Math.max(0, Math.min(1, (this.baseline[k] ?? 0) / 100 + (this.dims[k] ?? 0)));
+    return Math.max(0, Math.min(1, (this.baseline[k] ?? 0) / 100 * 0.4 + (this.dims[k] ?? 0)));
   }
 
   private headState(): { tilt: string; degrees: number } {

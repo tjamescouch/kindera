@@ -129,9 +129,25 @@ function applyState(s) {
 }
 
 // --- stream her body (SSE, real-time push from Kaldera) ------------------
+let testing = false;
 const es = new EventSource("/stream");
-es.onmessage = (e) => { try { lastRecvMs = performance.now(); eventCount++; applyState(JSON.parse(e.data)); } catch {} };
+es.onmessage = (e) => { if (testing) return; try { lastRecvMs = performance.now(); eventCount++; applyState(JSON.parse(e.data)); } catch {} };
 // EventSource auto-reconnects on drop; nothing else to do.
+
+// --- debug: force emotions from the keyboard to test the rendering ---------
+const TESTS = { j:"joy", c:"calm", a:"anger", s:"sadness", f:"fear", u:"surprise",
+                x:"excitement", d:"confidence", r:"curiosity", v:"affection", z:"confusion" };
+addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (k === " " || k === "l") { testing = false; return; }          // back to live
+  const dim = TESTS[k];
+  if (!dim) return;
+  testing = true;
+  const tilt = dim === "sadness" ? "bowed" : (dim === "joy" || dim === "excitement") ? "lifted"
+             : (dim === "surprise" || dim === "curiosity" || dim === "confusion") ? "tilted" : "level";
+  applyState({ affect: { [dim]: 0.9 }, dominant: dim + " (test)",
+    head: { tilt, degrees: 12 }, gaze: "you", breath: { periodMs: 3200 } });
+});
 
 // --- animate -------------------------------------------------------------
 const hudState = document.getElementById("hud-state");
@@ -185,9 +201,13 @@ function frame() {
   const ageCol = ageS > 4 ? "#c0564e" : "#3f7d7a";
   const evt = lastEventT ? new Date(lastEventT).toLocaleTimeString() : "—";
   const aff = Object.entries(lastAffect).sort((a,b)=>b[1]-a[1]).map(([k,v]) => `${k} ${(+v).toFixed(2)}`).join(", ") || "(none)";
+  const mode = testing
+    ? `<span style="color:#c9a227">⏸ TEST — press space for live</span>`
+    : `event ${evt} · <span style="color:${ageCol}">${ageStr}</span> · #${eventCount}`;
   hudState.innerHTML = `<b>${dominant}</b> · gaze ${gaze}`
-    + `<br><span style="opacity:.7">event ${evt} · <span style="color:${ageCol}">${ageStr}</span> · #${eventCount}</span>`
-    + `<br><span style="opacity:.7">${aff}</span>`;
+    + `<br><span style="opacity:.7">${mode}</span>`
+    + `<br><span style="opacity:.7">${aff}</span>`
+    + `<br><span style="opacity:.4">keys j c a s f u x d r v z · space=live</span>`;
   renderer.render(scene, camera);
 }
 frame();
