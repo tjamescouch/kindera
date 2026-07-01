@@ -230,8 +230,9 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
       primitiveFace.setVisible(false);
 
       // Some VRM0 avatars face -Z in three-vrm's scene frame instead of +Z — if a
-      // newly dropped-in mesh loads facing away, flip this sign.
-      const FACING = -1;
+      // newly dropped-in mesh loads facing away, flip this sign. (+1 suits a
+      // spec-conventional VRM1 mesh like models/kaldera.vrm.)
+      const FACING = 1;
 
       headBone = vrm.humanoid?.getNormalizedBoneNode("head") || null;
       if (headBone) {
@@ -241,6 +242,20 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
         camera.lookAt(0, headPos.y - 0.15, headPos.z);
         gazeBase.set(0, headPos.y, headPos.z + FACING * 2);
         gazeTargetObj.position.copy(gazeBase);
+
+        // The scene's teal point lights are tuned for the built-in emissive face;
+        // a textured PBR mesh needs real illumination. Added only when a mesh loads
+        // so the primitive face keeps its own look.
+        const hemi = new THREE.HemisphereLight(0xe8f4f2, 0x141a1e, 1.0);
+        scene.add(hemi);
+        const meshKey = new THREE.DirectionalLight(0xfff1e0, 2.2);
+        meshKey.position.set(0.7, headPos.y + 0.5, headPos.z + FACING * 1.4);
+        meshKey.target.position.set(0, headPos.y - 0.2, headPos.z);
+        scene.add(meshKey, meshKey.target);
+        const meshFill = new THREE.DirectionalLight(0xbfe8e2, 0.7);
+        meshFill.position.set(-0.9, headPos.y + 0.1, headPos.z + FACING * 1.2);
+        meshFill.target.position.set(0, headPos.y - 0.2, headPos.z);
+        scene.add(meshFill, meshFill.target);
       }
       if (vrm.lookAt) vrm.lookAt.target = gazeTargetObj;
 
@@ -250,10 +265,12 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
         const bone = vrm.humanoid?.getNormalizedBoneNode(name);
         if (bone) bone.rotation.z = z;
       };
-      restArm("leftUpperArm", 65 * Math.PI / 180);
-      restArm("rightUpperArm", -65 * Math.PI / 180);
-      restArm("leftLowerArm", 5 * Math.PI / 180);
-      restArm("rightLowerArm", -5 * Math.PI / 180);
+      // Sign convention follows the mesh's facing: for a +Z-facing VRM1 mesh the
+      // left arm lies along +X, so negative Z-rotation drops it to the side.
+      restArm("leftUpperArm", -FACING * 65 * Math.PI / 180);
+      restArm("rightUpperArm", FACING * 65 * Math.PI / 180);
+      restArm("leftLowerArm", -FACING * 5 * Math.PI / 180);
+      restArm("rightLowerArm", FACING * 5 * Math.PI / 180);
     },
     undefined,
     (err) => console.error("VRM load failed, staying on the built-in face:", err),
