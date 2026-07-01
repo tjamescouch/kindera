@@ -53,6 +53,7 @@ import { writeSelfToolDefinition, executeWriteSelf } from "./tools/write-self.js
 import { writePersonToolDefinition, executeWritePerson } from "./tools/write-person.js";
 import { recallToolDefinition, executeRecall } from "./tools/recall.js";
 import { setMoodToolDefinition, executeSetMood } from "./tools/set-mood.js";
+import { expressToolDefinition, executeExpress } from "./tools/express.js";
 import { inferAffect } from "./tools/affect-infer.js";
 import { startBodyServer } from "./body-http.js";
 import { createApprovalGate } from "./tool-approval.js";
@@ -435,6 +436,8 @@ async function executeTurn(
   tools.push(recallToolDefinition);
   // set_mood — she maintains her own standing emotional baseline
   tools.push(setMoodToolDefinition);
+  // express — reliable way to move her face (tool call, not fragile inline markers)
+  if (bodySource) tools.push(expressToolDefinition);
   runtimeState.beginTurn({ model: cfg.model, maxToolRounds: cfg.maxToolRounds });
   memory.clearProtectedMessages();
 
@@ -1610,6 +1613,8 @@ async function executeTurn(
           result = await executeRecall(fnArgs as { question: string }, { driver, sessionId, model: cfg.model });
         } else if (fnName === "set_mood") {
           result = executeSetMood(fnArgs as { mood: Record<string, number> });
+        } else if (fnName === "express" && bodySource) {
+          result = executeExpress(fnArgs as { feeling: Record<string, number> }, bodySource);
         } else {
           const pluginResult = await toolRegistry.callTool(fnName, fnArgs);
           if (pluginResult !== undefined) {
