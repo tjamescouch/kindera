@@ -214,5 +214,11 @@ export function restoreSensorySnapshot(mem: AgentMemory, sessionId: string): voi
       if (ch) sensory.setSlot(i as 0 | 1 | 2, ch);
     });
   }
+  // Body is always on. A session saved before the body existed (or that dropped
+  // it) would otherwise hide it forever via stale slots — force it back into view.
+  const slots = [sensory.getSlot(0), sensory.getSlot(1), sensory.getSlot(2)];
+  if (!slots.includes("body")) {
+    sensory.setSlot(2, "body");
+  }
   Logger.debug(`Restored sensory state for session ${sessionId}`);
 }
