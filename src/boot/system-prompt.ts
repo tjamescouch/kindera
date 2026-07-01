@@ -10,7 +10,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Logger } from "../logger.js";
-import { loadPersonModel } from "../session.js";
+import { loadPersonModel, learnFilePath } from "../session.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
@@ -88,8 +88,10 @@ export function discoverExtensions(mcpConfigPaths: string[]): string[] {
     }
   }
 
-  // Check for _learn.md (persistent learned facts)
-  const learnFile = join(process.cwd(), "_learn.md");
+  // Check for _learn.md (persistent learned facts) — global, ~/.kaldera/_learn.md,
+  // NOT process.cwd(). Must match config-manager.ts's save path (learnFilePath()) or
+  // facts learned in past sessions silently never reappear.
+  const learnFile = learnFilePath();
   if (existsSync(learnFile)) {
     try {
       const learned = readFileSync(learnFile, "utf-8").trim();

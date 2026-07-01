@@ -18,6 +18,7 @@ import { Logger } from "../logger.js";
 import { memoryRegistry } from "../memory/lib/memory-registry.js";
 import type { AgentMemory } from "../memory/lib/agent-memory.js";
 import type { ChatDriver } from "../drivers/types.js";
+import { learnFilePath } from "../session.js";
 
 export interface RuntimeConfig {
   memoryType: string;
@@ -42,7 +43,9 @@ export class RuntimeConfigurationManager {
       model: "claude-sonnet-4-5",
       provider: "anthropic",
       thinkingLevel: 0.5,
-      learnFilePath: join(groDir, "_learn.md"),
+      // Single source of truth (session.ts) — must match boot/system-prompt.ts's
+      // read path, or learned facts silently never reappear in a new session.
+      learnFilePath: learnFilePath(),
       pagesDir: join(groDir, "pages"),
       ...initialConfig,
     };

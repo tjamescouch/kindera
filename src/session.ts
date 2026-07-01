@@ -376,6 +376,22 @@ export function savePersonModel(content: string): void {
 }
 
 // ---------------------------------------------------------------------------
+// Learned facts — global, cross-session, ~/.kaldera/_learn.md. The single source
+// of truth for this path: config-manager.ts's @@learn appends here, and
+// boot/system-prompt.ts reads from here to inject them into the system prompt.
+// Both MUST use this function rather than constructing the path themselves — a
+// prior version had them disagree (save: ~/.kaldera/_learn.md, load:
+// process.cwd()/_learn.md), silently breaking the round-trip.
+// ---------------------------------------------------------------------------
+
+const LEARN_FILE = "_learn.md";
+
+/** The one true path for the learned-facts file. */
+export function learnFilePath(): string {
+  return join(groDir(), LEARN_FILE);
+}
+
+// ---------------------------------------------------------------------------
 // Body state — the live pose, synchronized to ~/.kaldera/body.json each update so
 // an external front-end (a 3D avatar, a face, anything) can poll and render it.
 // Written atomically (tmp + rename) so a poller never reads a half-written file.

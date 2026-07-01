@@ -35,7 +35,9 @@ describe("createMarkerParser", () => {
       parser.onToken("before @@model-change('haiku')@@ after");
       parser.flush();
 
-      assert.equal(tokens.join(""), "before \u{1F500} after");
+      // Markers strip to nothing (no emoji artifact — see markerEmoji()'s comment:
+      // emoji echoes were causing the model to mimic them as literal text).
+      assert.equal(tokens.join(""), "before  after");
       assert.equal(markers.length, 1);
       assert.equal(markers[0].name, "model-change");
       assert.equal(markers[0].arg, "haiku");
@@ -44,7 +46,7 @@ describe("createMarkerParser", () => {
     }
   });
 
-  it("emits marker emojis to onToken to match cleanText", () => {
+  it("forwards marker removal to onToken so streamed output matches cleanText", () => {
     Logger.setVerbose(false);
     const tokens: string[] = [];
     const markers: StreamMarker[] = [];
@@ -56,9 +58,8 @@ describe("createMarkerParser", () => {
     parser.onToken("before @@model-change('haiku')@@ after");
     parser.flush();
 
-    // Emojis are always forwarded to onToken so streamed output matches cleanText
-    assert.equal(tokens.join(""), "before \u{1F500} after");
-    assert.equal(parser.getCleanText(), "before \u{1F500} after");
+    assert.equal(tokens.join(""), "before  after");
+    assert.equal(parser.getCleanText(), "before  after");
     assert.equal(markers.length, 1);
   });
 
@@ -75,7 +76,7 @@ describe("createMarkerParser", () => {
     parser.onToken("net')@@ more text");
     parser.flush();
 
-    assert.equal(parser.getCleanText(), "text \u{1F500} more text");
+    assert.equal(parser.getCleanText(), "text  more text");
     assert.equal(markers.length, 1);
     assert.equal(markers[0].name, "model-change");
     assert.equal(markers[0].arg, "sonnet");
@@ -125,8 +126,7 @@ describe("createMarkerParser", () => {
     assert.equal(markers[1].arg, "opus");
     assert.equal(markers[2].name, "emotion");
     assert.equal(markers[2].arg, "eureka");
-    // emotion → 🧠 (reserved, not in EMOTION_DIMS), model-change → 🔀
-    assert.equal(parser.getCleanText(), "\u{1F9E0} Let me think... \u{1F500} deep thought \u{1F9E0}");
+    assert.equal(parser.getCleanText(), " Let me think...  deep thought ");
   });
 
   it("buffers partial markers at end of chunk", () => {
@@ -146,7 +146,7 @@ describe("createMarkerParser", () => {
     parser.onToken("tion('sad')@@ bye");
     parser.flush();
 
-    assert.equal(parser.getCleanText(), "hello \u{1F9E0} bye"); // emotion → 🧠 fallback (not in EMOTION_DIMS)
+    assert.equal(parser.getCleanText(), "hello  bye");
     assert.equal(markers.length, 1);
     assert.equal(markers[0].arg, "sad");
   });
@@ -166,7 +166,7 @@ describe("createMarkerParser", () => {
     assert.ok(parser.getCleanText().includes("\u{2753}"));
   });
 
-  it("handles no-arg markers like @@think@@ with 🦉 emoji", () => {
+  it("handles no-arg markers like @@think@@, stripped cleanly", () => {
     const markers: StreamMarker[] = [];
     const parser = createMarkerParser({
       onMarker: (m) => markers.push(m),
@@ -178,11 +178,10 @@ describe("createMarkerParser", () => {
     assert.equal(markers.length, 1);
     assert.equal(markers[0].name, "think");
     assert.equal(markers[0].arg, "");
-    // think is a thinking marker → 🦉
-    assert.equal(parser.getCleanText(), "Let me \u{1F989} about this");
+    assert.equal(parser.getCleanText(), "Let me  about this");
   });
 
-  it("handles no-arg markers like @@relax@@ with 🦉 emoji", () => {
+  it("handles no-arg markers like @@relax@@, stripped cleanly", () => {
     const markers: StreamMarker[] = [];
     const parser = createMarkerParser({
       onMarker: (m) => markers.push(m),
@@ -194,11 +193,10 @@ describe("createMarkerParser", () => {
     assert.equal(markers.length, 1);
     assert.equal(markers[0].name, "relax");
     assert.equal(markers[0].arg, "");
-    // relax is a thinking marker → 🦉
-    assert.equal(parser.getCleanText(), "Done \u{1F989} now");
+    assert.equal(parser.getCleanText(), "Done  now");
   });
 
-  it("handles mixed no-arg and arg markers with correct emoji", () => {
+  it("handles mixed no-arg and arg markers, all stripped cleanly", () => {
     const markers: StreamMarker[] = [];
     const parser = createMarkerParser({
       onMarker: (m) => markers.push(m),
@@ -214,8 +212,7 @@ describe("createMarkerParser", () => {
     assert.equal(markers[1].arg, "opus");
     assert.equal(markers[2].name, "relax");
     assert.equal(markers[2].arg, "");
-    // think/relax → 🦉, model-change → 🔀
-    assert.equal(parser.getCleanText(), "\u{1F989} Let me think... \u{1F500} \u{1F989} done");
+    assert.equal(parser.getCleanText(), " Let me think...   done");
   });
 
   it("handles no-arg marker split across chunks", () => {
@@ -231,10 +228,10 @@ describe("createMarkerParser", () => {
     assert.equal(markers.length, 1);
     assert.equal(markers[0].name, "think");
     assert.equal(markers[0].arg, "");
-    assert.equal(parser.getCleanText(), "text \u{1F989} more");
+    assert.equal(parser.getCleanText(), "text  more");
   });
 
-  it("@@thinking(0.8)@@ gets 🦉 emoji", () => {
+  it("@@thinking(0.8)@@ strips cleanly", () => {
     const markers: StreamMarker[] = [];
     const parser = createMarkerParser({
       onMarker: (m) => markers.push(m),
@@ -246,10 +243,10 @@ describe("createMarkerParser", () => {
     assert.equal(markers.length, 1);
     assert.equal(markers[0].name, "thinking");
     assert.equal(markers[0].arg, "0.8");
-    assert.equal(parser.getCleanText(), "\u{1F989} deep work");
+    assert.equal(parser.getCleanText(), " deep work");
   });
 
-  it("@@importance('0.9')@@ gets ⚖️ emoji", () => {
+  it("@@importance('0.9')@@ strips cleanly", () => {
     const markers: StreamMarker[] = [];
     const parser = createMarkerParser({
       onMarker: (m) => markers.push(m),
@@ -261,10 +258,10 @@ describe("createMarkerParser", () => {
     assert.equal(markers.length, 1);
     assert.equal(markers[0].name, "importance");
     assert.equal(markers[0].arg, "0.9");
-    assert.equal(parser.getCleanText(), "\u{2696}\u{FE0F} critical info");
+    assert.equal(parser.getCleanText(), " critical info");
   });
 
-  it("@@max-context('200k')@@ gets 📐 emoji", () => {
+  it("@@max-context('200k')@@ strips cleanly", () => {
     const markers: StreamMarker[] = [];
     const parser = createMarkerParser({
       onMarker: (m) => markers.push(m),
@@ -276,10 +273,10 @@ describe("createMarkerParser", () => {
     assert.equal(markers.length, 1);
     assert.equal(markers[0].name, "max-context");
     assert.equal(markers[0].arg, "200k");
-    assert.equal(parser.getCleanText(), "\u{1F4D0} expanded");
+    assert.equal(parser.getCleanText(), " expanded");
   });
 
-  it("@@max-context('1mb')@@ gets 📐 emoji", () => {
+  it("@@max-context('1mb')@@ strips cleanly", () => {
     const markers: StreamMarker[] = [];
     const parser = createMarkerParser({
       onMarker: (m) => markers.push(m),
@@ -291,7 +288,7 @@ describe("createMarkerParser", () => {
     assert.equal(markers.length, 1);
     assert.equal(markers[0].name, "max-context");
     assert.equal(markers[0].arg, "1mb");
-    assert.equal(parser.getCleanText(), "\u{1F4D0} full context");
+    assert.equal(parser.getCleanText(), " full context");
   });
 });
 
@@ -310,8 +307,7 @@ describe("colon format basics", () => {
     assert.equal(markers.length, 1);
     assert.equal(markers[0].name, "confidence");
     assert.equal(markers[0].arg, "0.9");
-    // confidence is an emotion dim → 😊
-    assert.equal(parser.getCleanText(), "\u{1F60A}");
+    assert.equal(parser.getCleanText(), "");
   });
 
   it("@@joy:0.5,confidence:0.8@@ — multi-value fires handler twice", () => {
@@ -720,11 +716,8 @@ describe("edge cases", () => {
     parser.flush();
 
     assert.equal(markers.length, 2);
-    // Clean text should only be emojis
-    assert.ok(parser.getCleanText().length > 0);
-    // No plain text chars
-    const text = parser.getCleanText().replace(/[^\x20-\x7E]/g, "");
-    assert.equal(text, "");
+    // Both markers strip to nothing — no text, no emoji artifact left behind.
+    assert.equal(parser.getCleanText(), "");
   });
 
   it("very long marker arg", () => {
@@ -739,5 +732,110 @@ describe("edge cases", () => {
 
     assert.equal(markers.length, 1);
     assert.equal(markers[0].arg, longArg);
+  });
+});
+
+// L1 micro-expression tags: \e[joy7,cur3]. Server-side, these are stripped from
+// cleanText and recorded with their offset (for later re-insertion into the speech-
+// only text — see main.ts) — they never fire onMarker, unlike @@dim@@.
+describe("micro-expression tags", () => {
+  function run(chunks: string[]) {
+    const parser = createMarkerParser({ onToken: () => {}, onMarker: () => {} });
+    for (const c of chunks) parser.onToken(c);
+    parser.flush();
+    return { clean: parser.getCleanText(), marks: parser.getMicroExpressions() };
+  }
+
+  it("strips a single tag and records its offset into cleanText", () => {
+    const { clean, marks } = run(["Hello \\e[joy7] there, friend."]);
+    assert.equal(clean, "Hello  there, friend.");
+    assert.equal(marks.length, 1);
+    assert.equal(marks[0].offset, 6);
+    assert.equal(marks[0].raw, "\\e[joy7]");
+  });
+
+  it("handles multiple comma-separated pairs in one tag", () => {
+    const { clean, marks } = run(["I feel \\e[joy7,cur3] about this."]);
+    assert.equal(clean, "I feel  about this.");
+    assert.equal(marks.length, 1);
+  });
+
+  it("detects a tag split across streaming chunks", () => {
+    const { clean, marks } = run(["Hello \\e[jo", "y7] there"]);
+    assert.equal(clean, "Hello  there");
+    assert.equal(marks.length, 1);
+    assert.equal(marks[0].raw, "\\e[joy7]");
+  });
+
+  it("records multiple tags at correct, independent offsets", () => {
+    const { clean, marks } = run(["A\\e[joy5]B\\e[sad3]C"]);
+    assert.equal(clean, "ABC");
+    assert.equal(marks.length, 2);
+    assert.equal(marks[0].offset, 1);
+    assert.equal(marks[1].offset, 2);
+  });
+
+  it("total garbage payload (no valid [a-z]{3}[0-9] pairs) strips silently, no mark", () => {
+    const { clean, marks } = run(["Odd \\e[xyz,,,] tag."]);
+    assert.equal(clean, "Odd  tag.");
+    assert.equal(marks.length, 0);
+  });
+
+  it("well-formed but unrecognized abbreviation still records server-side (dimension" +
+     " validity is a client-side concern, not the server's)", () => {
+    const { marks } = run(["Odd \\e[xyz9] tag."]);
+    assert.equal(marks.length, 1);
+  });
+
+  it("regression: an unterminated tag at end-of-stream does NOT swallow the rest of " +
+     "the message (bug found during manual testing — was silently dropping trailing text)", () => {
+    const { clean, marks } = run(["Wow \\e[joy7 no closer, just text."]);
+    assert.equal(clean, "Wow \\e[joy7 no closer, just text.");
+    assert.equal(marks.length, 0);
+  });
+
+  it("an unterminated tag mid-stream (more chunks still coming) waits for more buffer", () => {
+    const parser = createMarkerParser({ onToken: () => {}, onMarker: () => {} });
+    parser.onToken("Wow \\e[wai");
+    // Not flushed yet — should not have emitted the tail as text, it's still buffered
+    // (short payload, well under the length cap — genuinely still "might be a tag").
+    assert.equal(parser.getCleanText(), "Wow ");
+    parser.onToken("t here] done.");
+    parser.flush();
+    assert.equal(parser.getCleanText(), "Wow  done.");
+    assert.equal(parser.getMicroExpressions().length, 0); // payload has no valid pairs
+  });
+
+  it("does not mistake an unrelated backslash sequence for a tag", () => {
+    const { clean, marks } = run(["path is C:\\end\\of\\road"]);
+    assert.equal(clean, "path is C:\\end\\of\\road");
+    assert.equal(marks.length, 0);
+  });
+
+  it("masks \\e[ inside fenced code blocks (ANSI escape collision) but still parses a " +
+     "real tag elsewhere in the same message", () => {
+    const { clean, marks } = run(["```\n\\e[31mRED\\e[0m\n```\nplain \\e[joy5] after."]);
+    // maskCodeSpans inserts an invisible zero-width space (​) between \ and e[
+    // inside code regions specifically so it ISN'T parsed as a tag — visually identical,
+    // byte-for-byte different. Strip it before comparing, matching how a reader sees it.
+    assert.ok(
+      clean.replace(/​/g, "").includes("\\e[31mRED"),
+      "ANSI code inside the fence must read correctly once the invisible break is stripped",
+    );
+    assert.equal(marks.length, 1, "only the real tag outside the fence should be recognized");
+  });
+
+  it("empty stream has no marks", () => {
+    const { marks } = run([]);
+    assert.equal(marks.length, 0);
+  });
+
+  it("reset() clears accumulated micro-expressions", () => {
+    const parser = createMarkerParser({ onToken: () => {}, onMarker: () => {} });
+    parser.onToken("\\e[joy7]");
+    parser.flush();
+    assert.equal(parser.getMicroExpressions().length, 1);
+    parser.reset();
+    assert.equal(parser.getMicroExpressions().length, 0);
   });
 });
