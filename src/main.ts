@@ -50,6 +50,7 @@ import { cleanupSessionsToolDefinition, executeCleanupSessions } from "./tools/c
 import { createMarkerParser, extractMarkers } from "./stream-markers.js";
 import { writeSelfToolDefinition, executeWriteSelf } from "./tools/write-self.js";
 import { writePersonToolDefinition, executeWritePerson } from "./tools/write-person.js";
+import { recallToolDefinition, executeRecall } from "./tools/recall.js";
 import { createApprovalGate } from "./tool-approval.js";
 import { toolRegistry } from "./plugins/tool-registry.js";
 import { ViolationTracker, ThinkingLoopDetector } from "./violations.js";
@@ -422,6 +423,8 @@ async function executeTurn(
     ? memory.getChannelSource("person") as PersonSource | undefined
     : undefined;
   if (personSource) tools.push(writePersonToolDefinition);
+  // recall — full-fidelity lookup over the raw transcript (she is her own sub-agent)
+  tools.push(recallToolDefinition);
   runtimeState.beginTurn({ model: cfg.model, maxToolRounds: cfg.maxToolRounds });
   memory.clearProtectedMessages();
 
@@ -1569,6 +1572,8 @@ async function executeTurn(
           result = executeWriteSelf(fnArgs as { content: string }, selfSource);
         } else if (fnName === "write_person" && personSource) {
           result = executeWritePerson(fnArgs as { content: string }, personSource);
+        } else if (fnName === "recall") {
+          result = await executeRecall(fnArgs as { question: string }, { driver, sessionId, model: cfg.model });
         } else {
           const pluginResult = await toolRegistry.callTool(fnName, fnArgs);
           if (pluginResult !== undefined) {
