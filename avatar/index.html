@@ -88,10 +88,12 @@ openMouth.position.set(0, -0.34, 0.92); openMouth.scale.set(1, 0.01, 0.6); head.
 
 function rebuildMouth(smile, width) {
   const y = -0.34, z = 0.94, w = 0.26 * width;
+  // Smile = corners up, middle dips DOWN (‿). Control point below the corners for
+  // positive smile; above for a frown.
   const curve = new THREE.QuadraticBezierCurve3(
-    new THREE.Vector3(-w, y, z),
-    new THREE.Vector3(0, y + smile * 0.2, z + 0.02),
-    new THREE.Vector3(w, y, z)
+    new THREE.Vector3(-w, y + Math.max(0, smile) * 0.14, z),
+    new THREE.Vector3(0, y - smile * 0.22, z + 0.02),
+    new THREE.Vector3(w, y + Math.max(0, smile) * 0.14, z)
   );
   const geo = new THREE.TubeGeometry(curve, 24, 0.045, 8, false);
   mouth.geometry.dispose(); mouth.geometry = geo;
