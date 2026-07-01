@@ -5,6 +5,13 @@
  *
  *   http://localhost:<KALDERA_BODY_PORT>/         → the avatar (Three.js face)
  *   http://localhost:<KALDERA_BODY_PORT>/stream   → SSE stream of body state
+ *   http://localhost:<KALDERA_BODY_PORT>/config   → { avatarModel } — front-end config
+ *
+ * Kaldera itself is render-agnostic: this file's job is state + config, not opinions
+ * about the face. `avatar/index.html` is a reference front end that ships a built-in
+ * fallback face (no asset required) and optionally loads a custom VRM mesh — see
+ * avatar/MESH_INTERFACE.md for the full contract a drop-in mesh (or an entirely custom
+ * front end) needs to satisfy.
  */
 
 import { createServer } from "node:http";
@@ -55,6 +62,17 @@ export function startBodyServer(port: number): void {
     if (url === "/" || url === "/index.html") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
       res.end(avatarHtml());
+      return;
+    }
+
+    if (url === "/config") {
+      // KALDERA_AVATAR_MODEL is a bare filename under avatar/models/ (e.g.
+      // "myavatar.vrm") — same validation as the /models/ route below, so a
+      // malformed env var can't leak an arbitrary path into the response.
+      const envModel = process.env.KALDERA_AVATAR_MODEL || "";
+      const avatarModel = /^[A-Za-z0-9._-]+\.(vrm|glb)$/.test(envModel) ? `/models/${envModel}` : null;
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ avatarModel }));
       return;
     }
 
