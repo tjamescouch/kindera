@@ -109,10 +109,13 @@ const MARKER_EMOJI: Record<string, string> = {
   "resummarize": "\u{1F504}",     // 🔄
 };
 
-function markerEmoji(name: string): string {
-  if (MARKER_EMOJI[name]) return MARKER_EMOJI[name];
-  if (EMOTION_DIMS.has(name)) return "\u{1F60A}";  // 😊
-  return "\u{1F9E0}";  // 🧠 fallback
+function markerEmoji(_name: string): string {
+  // Markers used to be replaced with an emoji in the visible text. But those emoji
+  // then landed in her own conversation history, and she mimicked them (emitting a
+  // literal 👁️/📷/🧠 as text) instead of the @@...@@ syntax — a confusing feedback
+  // loop that made markers look non-functional. Strip markers cleanly instead; they
+  // still fire via onMarker/handleMarker, they just leave no artifact behind.
+  return "";
 }
 
 export interface MarkerParser {
