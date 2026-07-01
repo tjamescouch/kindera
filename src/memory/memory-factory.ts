@@ -123,9 +123,9 @@ export interface SensoryDeps {
  * Wrap an AgentMemory with SensoryMemory decorator + ContextMapSource.
  * Three-slot camera system:
  *   slot0 = "context" (fill bars, runtime health)
- *   slot1 = "time"    (wall clock, uptime, channel staleness)
- *   slot2 = "awareness" (familiarity, deja vu)
- * Both slots are agent-switchable via <view:X> marker.
+ *   slot1 = "time"    (wall clock, uptime, gap since last spoke)
+ *   slot2 = "body"    (her face + felt bodily state — always on, embodiment)
+ * Slots are agent-switchable via the @@view('x')@@ marker.
  * Returns the wrapped memory. If wrapping fails, returns the original.
  */
 export function wrapWithSensory(inner: AgentMemory, deps: SensoryDeps): AgentMemory {
@@ -155,10 +155,10 @@ export function wrapWithSensory(inner: AgentMemory, deps: SensoryDeps): AgentMem
       awarenessSource.setDejaVu(deps.dejaVuTracker);
     }
 
-    // Default camera slots
+    // Default camera slots — body is always on so she can feel her face + state
     sensory.setSlot(0, "context");
     sensory.setSlot(1, "time");
-    sensory.setSlot(2, "awareness");
+    sensory.setSlot(2, "body");
     return sensory;
   } catch (err) {
     Logger.warn(`Failed to initialize sensory memory: ${err}`);

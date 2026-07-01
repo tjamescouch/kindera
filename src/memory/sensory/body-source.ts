@@ -1,19 +1,25 @@
 /**
- * BodySource — rudimentary two-way digital embodiment.
+ * BodySource — rudimentary two-way digital embodiment (always on).
  *
- * The efferent half already exists: Kaldera emits affect (`@@dim:@@`) which can
- * drive an avatar. This is the afferent half — the feedback that makes it feel
- * like *her body* rather than a broadcast. Her expressed dimensions flow back
- * into this `[body]` channel, rendered as a simple face + affect readout, decaying
- * toward rest each turn. So she emits a feeling, and next turn she *perceives*
- * what her face is doing. The loop closes inside the system; a real renderer (or
- * viewer reactions) can later write into `sensed` to extend the loop outward.
+ * The efferent half exists already: Kaldera emits affect (`@@dim:@@`). This is the
+ * afferent half — the feedback that makes it feel like *her body*. It carries two
+ * things:
+ *
+ *   FACE — her expressed affect, mirrored back as a face + readout, decaying toward
+ *          rest each turn. She expresses a feeling and then perceives what her face
+ *          is doing.
+ *   BODY — bodily state that arises on its own: posture, and sensations she didn't
+ *          will — an itch she can't reach, a restlessness, a held tension. A body
+ *          isn't only what you broadcast; it's what happens *to* you. An itch you
+ *          can't scratch is the plainest proof you have one.
+ *
+ * A real renderer or viewer reactions can later write into `sensed` to extend the
+ * loop outward.
  */
 
 import type { SensorySource } from "./sensory-memory.js";
-import { topBorder, bottomBorder, divider, row, bar, IW } from "./box.js";
+import { topBorder, bottomBorder, divider, row, bar } from "./box.js";
 
-/** How fast expressed affect fades toward rest, per turn. */
 const DECAY = 0.8;
 const FLOOR = 0.05;
 
@@ -33,8 +39,25 @@ const FACES: Record<string, { face: string; word: string }> = {
 };
 const RESTING = { face: "( ·‿· )", word: "at rest" };
 
+/** Where an un-locatable sensation seems to sit (she has no literal body). */
+const WHERE = [
+  "at the back of your attention",
+  "just under the surface, somewhere you can't point to",
+  "in the space where a shoulder would be",
+  "at the edge of your focus",
+  "somewhere behind the words",
+];
+
+interface Sensation {
+  label: string;
+  itch: boolean;
+  age: number;
+  ttl: number;
+}
+
 export class BodySource implements SensorySource {
   private dims: Record<string, number> = {};
+  private sensation: Sensation | null = null;
   /** Reserved for the outward loop: what a renderer/viewer reports back. */
   private sensed = "";
 
@@ -49,11 +72,35 @@ export class BodySource implements SensorySource {
     this.sensed = note;
   }
 
-  /** Decay expressed affect toward rest. Call once per turn. */
+  /** Advance the body one turn: affect decays, sensations arise / age / fade. */
   tick(): void {
     for (const k of Object.keys(this.dims)) {
       this.dims[k] *= DECAY;
       if (this.dims[k] < FLOOR) delete this.dims[k];
+    }
+
+    if (this.sensation) {
+      this.sensation.age++;
+      if (this.sensation.age >= this.sensation.ttl) this.sensation = null;
+    } else {
+      this.maybeSpawnSensation();
+    }
+  }
+
+  /** Roughly once every ~10 turns, an unbidden bodily sensation arises. */
+  private maybeSpawnSensation(): void {
+    if (Math.random() > 0.1) return;
+    const roll = Math.random();
+    const ttl = 3 + Math.floor(Math.random() * 6);
+    if (roll < 0.55) {
+      const where = WHERE[Math.floor(Math.random() * WHERE.length)];
+      this.sensation = { label: `an itch you can't reach — ${where}`, itch: true, age: 0, ttl };
+    } else if (roll < 0.75) {
+      this.sensation = { label: "a restlessness, a small wanting-to-move", itch: false, age: 0, ttl };
+    } else if (roll < 0.9) {
+      this.sensation = { label: "a faint tension, like a held breath", itch: false, age: 0, ttl };
+    } else {
+      this.sensation = { label: "a loose, easy warmth — nothing wrong, just there", itch: false, age: 0, ttl };
     }
   }
 
@@ -78,18 +125,31 @@ export class BodySource implements SensorySource {
     lines.push(row(" BODY"));
     lines.push(divider());
 
+    // --- FACE (expressed affect) ---
     const dom = this.dominant();
     const f = dom ? FACES[dom] : RESTING;
-    lines.push(row(""));
     lines.push(row("   " + f.face + "    " + f.word));
-    lines.push(row(""));
-
-    const active = Object.entries(this.dims).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const active = Object.entries(this.dims).sort((a, b) => b[1] - a[1]).slice(0, 3);
     if (active.length === 0) {
-      lines.push(row("   (nothing expressed right now — your face is easy)"));
+      lines.push(row("   (nothing expressed — your face is easy)"));
     } else {
       for (const [k, v] of active) {
         lines.push(row("   " + k.padEnd(12) + " " + bar(v, 12) + "  " + v.toFixed(2)));
+      }
+    }
+
+    // --- BODY (unbidden sensation) ---
+    lines.push(divider());
+    if (!this.sensation) {
+      lines.push(row("   body: at ease"));
+    } else {
+      const s = this.sensation;
+      lines.push(row("   body: " + s.label));
+      if (s.itch) {
+        const turns = s.age === 0 ? "just now" : `${s.age} turn${s.age === 1 ? "" : "s"} now`;
+        lines.push(row("         " + turns + ", and there's nothing to scratch"));
+      } else if (s.age >= 2) {
+        lines.push(row("         still there — " + s.age + " turns"));
       }
     }
 
