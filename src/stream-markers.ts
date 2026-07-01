@@ -83,7 +83,7 @@ const RESERVED_MARKERS = new Set([
  */
 const EMOTION_DIMS = new Set([
   "joy", "sadness", "anger", "fear", "surprise", "confidence", "uncertainty",
-  "excitement", "calm", "urgency", "reverence"
+  "excitement", "calm", "urgency", "reverence", "curiosity", "affection"
 ]);
 
 

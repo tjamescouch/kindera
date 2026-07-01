@@ -396,3 +396,34 @@ export function saveBodyState(state: unknown): void {
     // best effort — the in-context body render still works without the export
   }
 }
+
+// ---------------------------------------------------------------------------
+// Mood — her standing emotional baseline (0–100 per dimension), which she keeps
+// track of herself. Persistent across sessions (~/.kaldera/mood.json). The body
+// layers the sporadic @@dim@@ spikes on top of this baseline.
+// ---------------------------------------------------------------------------
+
+const MOOD_FILE = "mood.json";
+
+/** Load her baseline mood (0–100 per dimension). Empty until she sets one. */
+export function loadMood(): Record<string, number> {
+  const path = join(groDir(), MOOD_FILE);
+  if (!existsSync(path)) return {};
+  try {
+    const obj = JSON.parse(readFileSync(path, "utf-8"));
+    return obj && typeof obj === "object" ? obj : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Save her baseline mood. */
+export function saveMood(mood: Record<string, number>): void {
+  try {
+    const dir = groDir();
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, MOOD_FILE), JSON.stringify(mood, null, 2));
+  } catch (e: unknown) {
+    Logger.warn(`Failed to save mood: ${asError(e).message}`);
+  }
+}

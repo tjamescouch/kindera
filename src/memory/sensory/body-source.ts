@@ -17,7 +17,7 @@
 
 import type { SensorySource } from "./sensory-memory.js";
 import { topBorder, bottomBorder, divider, row } from "./box.js";
-import { saveBodyState } from "../../session.js";
+import { saveBodyState, loadMood } from "../../session.js";
 
 const DECAY = 0.8;
 const FLOOR = 0.05;
@@ -30,7 +30,7 @@ const FACES: Record<string, string> = {
   joy: "( ◠‿◠ )", excitement: "( ◕‿◕ )", confidence: "( ◑‿◑ )",
   calm: "( ˘◡˘ )", reverence: "( ◡‿◡ )", surprise: "( o‿o )",
   uncertainty: "( ·_· )", fear: "( o_o )", sadness: "( ˘︵˘ )",
-  anger: "( ¬_¬ )", urgency: "( >_< )",
+  anger: "( ¬_¬ )", urgency: "( >_< )", curiosity: "( ◑‿◐ )", affection: "( ◕‿◕ )",
 };
 const REST_FACE = "( ·‿· )";
 
@@ -42,7 +42,10 @@ const GAZE_SYMBOL: Record<string, string> = { you: "◉", inward: "◑", adrift:
 interface Sensation { itch: boolean; x: number; y: number; age: number; ttl: number; }
 
 export class BodySource implements SensorySource {
+  /** Transient emotion (sporadic @@dim@@ spikes; decays to 0). */
   private dims: Record<string, number> = {};
+  /** Standing baseline mood (0–100 per dim), set via set_mood. Refreshed each turn. */
+  private baseline: Record<string, number> = loadMood();
   private sensation: Sensation | null = null;
   private phase = 0;
   private pose: string | null = null;
@@ -59,6 +62,7 @@ export class BodySource implements SensorySource {
 
   tick(): void {
     this.phase = (this.phase + 1) & 0xffff;
+    this.baseline = loadMood(); // pick up any set_mood changes
     for (const k of Object.keys(this.dims)) {
       this.dims[k] *= DECAY;
       if (this.dims[k] < FLOOR) delete this.dims[k];
@@ -83,12 +87,19 @@ export class BodySource implements SensorySource {
 
   // --- structured pose (drives both the render and the body.json export) ---
 
+  /** All dimensions in play — baseline mood plus transient spikes. */
+  private allDims(): string[] {
+    return Array.from(new Set([...Object.keys(this.baseline), ...Object.keys(this.dims)]));
+  }
   private dominant(): string | null {
-    let best: string | null = null, bestV = 0;
-    for (const [k, v] of Object.entries(this.dims)) if (v > bestV) { bestV = v; best = k; }
+    let best: string | null = null, bestV = 0.06; // ignore near-nothing
+    for (const k of this.allDims()) { const v = this.g(k); if (v > bestV) { bestV = v; best = k; } }
     return best;
   }
-  private g(k: string): number { return this.dims[k] ?? 0; }
+  /** Effective intensity: standing baseline (0–100 → 0–1) plus the transient spike. */
+  private g(k: string): number {
+    return Math.max(0, Math.min(1, (this.baseline[k] ?? 0) / 100 + (this.dims[k] ?? 0)));
+  }
 
   private headState(): { tilt: string; degrees: number } {
     const dom = this.dominant();
@@ -102,7 +113,7 @@ export class BodySource implements SensorySource {
   }
   private gazeTarget(): string {
     if (this.sensation) return "inward";
-    if (Object.keys(this.dims).length > 0) return "you";
+    if (this.allDims().some(k => this.g(k) > 0.06)) return "you";
     return "adrift";
   }
   private breathState(): { rate: string; periodMs: number } {
@@ -116,10 +127,16 @@ export class BodySource implements SensorySource {
   /** Full structured body state — the contract an external renderer polls. */
   getState(): Record<string, unknown> {
     const dom = this.dominant();
+    const affect: Record<string, number> = {};
+    for (const k of this.allDims()) {
+      const v = this.g(k);
+      if (v > 0.02) affect[k] = Math.round(v * 100) / 100;
+    }
     return {
       v: 1,
       t: new Date().toISOString(),
-      affect: { ...this.dims },
+      affect,
+      mood: { ...this.baseline },
       dominant: dom,
       face: dom ? FACES[dom] : REST_FACE,
       head: this.headState(),
@@ -161,8 +178,8 @@ export class BodySource implements SensorySource {
   }
 
   render(): string {
-    const warm = Math.min(1, this.g("calm") + this.g("reverence") + 0.8 * this.g("joy") + 0.6 * this.g("confidence"));
-    const bright = Math.min(1, this.g("joy") + this.g("excitement"));
+    const warm = Math.min(1, this.g("calm") + this.g("reverence") + this.g("affection") + 0.8 * this.g("joy") + 0.6 * this.g("confidence"));
+    const bright = Math.min(1, this.g("joy") + this.g("excitement") + 0.6 * this.g("curiosity"));
     const agit = Math.min(1, this.g("anger") + this.g("fear") + this.g("urgency") + this.g("surprise") + this.g("uncertainty"));
     const sad = this.g("sadness");
     const s = this.sensation;
