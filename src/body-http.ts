@@ -1,0 +1,77 @@
+/**
+ * Embedded body server — Kaldera serves her own avatar and pushes her live body
+ * state over Server-Sent Events. The browser connects straight to her; no file, no
+ * polling, no second process. Real-time out of the box.
+ *
+ *   http://localhost:<KALDERA_BODY_PORT>/         → the avatar (Three.js face)
+ *   http://localhost:<KALDERA_BODY_PORT>/stream   → SSE stream of body state
+ */
+
+import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { readFileSync, existsSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { bodyStream } from "./body-stream.js";
+import { Logger } from "./logger.js";
+
+const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
+
+function avatarHtml(): string {
+  const candidates = [
+    join(__dirname_resolved, "..", "avatar", "index.html"), // dist/ → repo/avatar
+    join(process.cwd(), "avatar", "index.html"),
+    join(__dirname_resolved, "avatar", "index.html"),
+  ];
+  for (const p of candidates) {
+    if (existsSync(p)) {
+      try { return readFileSync(p, "utf-8"); } catch { /* try next */ }
+    }
+  }
+  return "<!doctype html><body style='background:#060a0f;color:#3f7d7a;font-family:monospace;padding:2em'>avatar/index.html not found</body>";
+}
+
+export function startBodyServer(port: number): void {
+  if (!port || port < 1) return;
+
+  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    const url = (req.url || "/").split("?")[0];
+
+    if (url === "/" || url === "/index.html") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(avatarHtml());
+      return;
+    }
+
+    if (url === "/stream") {
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-store",
+        Connection: "keep-alive",
+        "Access-Control-Allow-Origin": "*",
+      });
+      res.write("retry: 1000\n\n");
+      const send = (state: unknown) => {
+        try { res.write(`data: ${JSON.stringify(state)}\n\n`); } catch { /* client gone */ }
+      };
+      const unsubscribe = bodyStream.subscribe(send);
+      const heartbeat = setInterval(() => { try { res.write(": ping\n\n"); } catch { /* ignore */ } }, 15000);
+      heartbeat.unref?.();
+      req.on("close", () => { clearInterval(heartbeat); unsubscribe(); });
+      return;
+    }
+
+    res.writeHead(404, { "Content-Type": "text/plain" });
+    res.end("not found");
+  });
+
+  server.on("error", (e: NodeJS.ErrnoException) => {
+    if (e.code === "EADDRINUSE") Logger.warn(`[body] port ${port} in use — avatar server not started`);
+    else Logger.warn(`[body] server error: ${e.message}`);
+  });
+
+  server.listen(port, () => {
+    Logger.info(`[body] her face is live at http://localhost:${port}`);
+  });
+  server.unref(); // don't keep the process alive on its own (one-shot still exits)
+}

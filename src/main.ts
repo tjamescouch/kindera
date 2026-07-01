@@ -54,6 +54,7 @@ import { writePersonToolDefinition, executeWritePerson } from "./tools/write-per
 import { recallToolDefinition, executeRecall } from "./tools/recall.js";
 import { setMoodToolDefinition, executeSetMood } from "./tools/set-mood.js";
 import { inferAffect } from "./tools/affect-infer.js";
+import { startBodyServer } from "./body-http.js";
 import { createApprovalGate } from "./tool-approval.js";
 import { toolRegistry } from "./plugins/tool-registry.js";
 import { ViolationTracker, ThinkingLoopDetector } from "./violations.js";
@@ -2360,6 +2361,9 @@ export async function main() {
 
 
   const driver = createDriver(cfg);
+
+  // Serve her avatar + stream her live body state over SSE (KALDERA_BODY_PORT=0 to disable).
+  startBodyServer(parseInt(process.env.KALDERA_BODY_PORT || "5173", 10));
 
   // Connect to MCP servers
   const mcp = new McpManager();

@@ -126,14 +126,10 @@ function applyState(s) {
   dominant = s.dominant || "calm";
 }
 
-// --- poll her body -------------------------------------------------------
-async function poll() {
-  try {
-    const r = await fetch("/body.json", { cache: "no-store" });
-    applyState(await r.json());
-  } catch {}
-}
-poll(); setInterval(poll, 150);
+// --- stream her body (SSE, real-time push from Kaldera) ------------------
+const es = new EventSource("/stream");
+es.onmessage = (e) => { try { applyState(JSON.parse(e.data)); } catch {} };
+// EventSource auto-reconnects on drop; nothing else to do.
 
 // --- animate -------------------------------------------------------------
 const hudState = document.getElementById("hud-state");

@@ -17,7 +17,8 @@
 
 import type { SensorySource } from "./sensory-memory.js";
 import { topBorder, bottomBorder, divider, row } from "./box.js";
-import { saveBodyState, loadMood } from "../../session.js";
+import { loadMood } from "../../session.js";
+import { bodyStream } from "../../body-stream.js";
 
 const DECAY = 0.8;
 const FLOOR = 0.05;
@@ -156,7 +157,7 @@ export class BodySource implements SensorySource {
   }
 
   private publish(): void {
-    saveBodyState(this.getState());
+    bodyStream.publish(this.getState());
   }
 
   // --- render (in-context proprioception) ---
