@@ -54,6 +54,7 @@ import { writePersonToolDefinition, executeWritePerson } from "./tools/write-per
 import { recallToolDefinition, executeRecall } from "./tools/recall.js";
 import { setMoodToolDefinition, executeSetMood } from "./tools/set-mood.js";
 import { expressToolDefinition, executeExpress } from "./tools/express.js";
+import { poseToolDefinition, executePose } from "./tools/pose.js";
 import { inferAffect } from "./tools/affect-infer.js";
 import { startBodyServer } from "./body-http.js";
 import { bodyStream } from "./body-stream.js";
@@ -439,6 +440,8 @@ async function executeTurn(
   tools.push(setMoodToolDefinition);
   // express — reliable way to move her face (tool call, not fragile inline markers)
   if (bodySource) tools.push(expressToolDefinition);
+  // pose — voluntary posture layered over the involuntary body (decays back)
+  if (bodySource) tools.push(poseToolDefinition);
   runtimeState.beginTurn({ model: cfg.model, maxToolRounds: cfg.maxToolRounds });
   memory.clearProtectedMessages();
 
@@ -1638,6 +1641,8 @@ async function executeTurn(
           result = executeSetMood(fnArgs as { mood: Record<string, number> });
         } else if (fnName === "express" && bodySource) {
           result = executeExpress(fnArgs as { feeling: Record<string, number> }, bodySource);
+        } else if (fnName === "pose" && bodySource) {
+          result = executePose(fnArgs as { head?: string; gaze?: string; breath?: string; hold_seconds?: number; release?: boolean }, bodySource);
         } else {
           const pluginResult = await toolRegistry.callTool(fnName, fnArgs);
           if (pluginResult !== undefined) {

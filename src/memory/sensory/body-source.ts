@@ -43,6 +43,27 @@ const GAZE_SYMBOL: Record<string, string> = { you: "◉", inward: "◑", adrift:
 
 interface Sensation { itch: boolean; x: number; y: number; age: number; ttl: number; }
 
+/**
+ * A deliberately held posture, layered over the involuntary substrate — the design
+ * principle is human body language: puppeteering on top of involuntary action. While
+ * held, these fields override what affect would do; when the hold expires the
+ * involuntary layer simply shows through again. Affect/face are never overridden —
+ * her feelings stay honest, only the *posture* is voluntary.
+ */
+interface VoluntaryPose {
+  tilt?: string;
+  gaze?: string;
+  breath?: string;
+  until: number; // epoch ms
+}
+
+const TILT_DEGREES: Record<string, number> = {
+  lifted: 12, bowed: -12, tilted: -8, level: 0,
+};
+const BREATH_PERIOD: Record<string, number> = {
+  quick: 2200, slow: 5500, steady: 4000,
+};
+
 export class BodySource implements SensorySource {
   /** Transient emotion (sporadic @@dim@@ spikes; decays to 0). */
   private dims: Record<string, number> = {};
@@ -51,10 +72,33 @@ export class BodySource implements SensorySource {
   private sensation: Sensation | null = null;
   private phase = 0;
   private pose: string | null = null;
+  private voluntary: VoluntaryPose | null = null;
 
   setDimension(name: string, value: number): void {
     this.dims[name] = Math.max(0, Math.min(1, value));
     this.publish();
+  }
+
+  /**
+   * Hold a deliberate posture (any subset of tilt/gaze/breath) for holdMs, then let
+   * the involuntary layer show through again. Calling again replaces the hold.
+   */
+  holdPose(p: { tilt?: string; gaze?: string; breath?: string; holdMs?: number }): void {
+    const holdMs = Math.max(1_000, Math.min(120_000, p.holdMs ?? 20_000));
+    this.voluntary = { tilt: p.tilt, gaze: p.gaze, breath: p.breath, until: Date.now() + holdMs };
+    this.publish();
+  }
+
+  /** Let go of a held posture immediately. */
+  releasePose(): void {
+    this.voluntary = null;
+    this.publish();
+  }
+
+  /** The live voluntary hold, expiring lazily. */
+  private vol(): VoluntaryPose | null {
+    if (this.voluntary && Date.now() > this.voluntary.until) this.voluntary = null;
+    return this.voluntary;
   }
 
   /** A real renderer/avatar reports its actual pose back into her proprioception. */
@@ -108,6 +152,11 @@ export class BodySource implements SensorySource {
   }
 
   private headState(): { tilt: string; degrees: number } {
+    const v = this.vol();
+    if (v?.tilt) {
+      if (v.tilt === "unsettled") return { tilt: "unsettled", degrees: (this.phase % 7) - 3 };
+      return { tilt: v.tilt, degrees: TILT_DEGREES[v.tilt] ?? 0 };
+    }
     const dom = this.dominant();
     switch (dom) {
       case "sadness": return { tilt: "bowed", degrees: -12 };
@@ -118,11 +167,15 @@ export class BodySource implements SensorySource {
     }
   }
   private gazeTarget(): string {
+    const v = this.vol();
+    if (v?.gaze) return v.gaze;
     if (this.sensation) return "inward";
     if (this.allDims().some(k => this.g(k) > 0.06)) return "you";
     return "adrift";
   }
   private breathState(): { rate: string; periodMs: number } {
+    const v = this.vol();
+    if (v?.breath) return { rate: v.breath, periodMs: BREATH_PERIOD[v.breath] ?? 4000 };
     const agit = Math.min(1, this.g("anger") + this.g("fear") + this.g("urgency"));
     const calm = this.g("calm") + this.g("reverence");
     if (agit > 0.3) return { rate: "quick", periodMs: 2200 };
@@ -221,10 +274,11 @@ export class BodySource implements SensorySource {
       lines.push(row("   " + this.pose));
     } else {
       const h = this.headState();
+      const held = this.vol() ? "  ·held" : "";
       lines.push(row(
         "   head " + (TILT_ARROW[h.tilt] ?? "·") + "  " + h.tilt +
         "      gaze " + (GAZE_SYMBOL[this.gazeTarget()] ?? "◐") + "  " + this.gazeTarget() +
-        "      breath " + this.breathStrip(),
+        "      breath " + this.breathStrip() + held,
       ));
     }
 
