@@ -31,6 +31,7 @@ const FACES: Record<string, string> = {
   calm: "( ˘◡˘ )", reverence: "( ◡‿◡ )", surprise: "( o‿o )",
   uncertainty: "( ·_· )", fear: "( o_o )", sadness: "( ˘︵˘ )",
   anger: "( ¬_¬ )", urgency: "( >_< )", curiosity: "( ◑‿◐ )", affection: "( ◕‿◕ )",
+  confusion: "( ◐_◑ )",
 };
 const REST_FACE = "( ·‿· )";
 
@@ -107,7 +108,7 @@ export class BodySource implements SensorySource {
       case "sadness": return { tilt: "bowed", degrees: -12 };
       case "joy": case "excitement": return { tilt: "lifted", degrees: 12 };
       case "anger": case "fear": case "urgency": return { tilt: "unsettled", degrees: (this.phase % 7) - 3 };
-      case "uncertainty": case "surprise": return { tilt: "tilted", degrees: -8 };
+      case "uncertainty": case "surprise": case "confusion": return { tilt: "tilted", degrees: -8 };
       default: return { tilt: "level", degrees: 0 };
     }
   }
@@ -180,7 +181,7 @@ export class BodySource implements SensorySource {
   render(): string {
     const warm = Math.min(1, this.g("calm") + this.g("reverence") + this.g("affection") + 0.8 * this.g("joy") + 0.6 * this.g("confidence"));
     const bright = Math.min(1, this.g("joy") + this.g("excitement") + 0.6 * this.g("curiosity"));
-    const agit = Math.min(1, this.g("anger") + this.g("fear") + this.g("urgency") + this.g("surprise") + this.g("uncertainty"));
+    const agit = Math.min(1, this.g("anger") + this.g("fear") + this.g("urgency") + this.g("surprise") + this.g("uncertainty") + this.g("confusion"));
     const sad = this.g("sadness");
     const s = this.sensation;
 

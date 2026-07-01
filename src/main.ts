@@ -1005,6 +1005,13 @@ async function executeTurn(
       Logger.warn("Stream marker: @@reboot@@ is deprecated — use the reboot tool instead");
     } else if (marker.name === "export") {
       Logger.warn("Stream marker: @@export@@ — ignored (PLASTIC mode removed in Kaldera)");
+    } else if (marker.name === "reflect" || marker.name === "important" || marker.name === "ephemeral") {
+      // Legitimate summarizer tags — no runtime action, and NOT confusion.
+    } else {
+      // Genuinely unrecognized marker. A garbled expression she couldn't quite form
+      // is itself a small confusion — let it show on her face rather than vanish.
+      bodySource?.setDimension("confusion", 0.5);
+      Logger.debug(`Stream marker: unrecognized '${marker.name}' → confusion`);
     }
    };
 
