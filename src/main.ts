@@ -53,6 +53,7 @@ import { writeSelfToolDefinition, executeWriteSelf } from "./tools/write-self.js
 import { writePersonToolDefinition, executeWritePerson } from "./tools/write-person.js";
 import { recallToolDefinition, executeRecall } from "./tools/recall.js";
 import { setMoodToolDefinition, executeSetMood } from "./tools/set-mood.js";
+import { inferAffect } from "./tools/affect-infer.js";
 import { createApprovalGate } from "./tool-approval.js";
 import { toolRegistry } from "./plugins/tool-registry.js";
 import { ViolationTracker, ThinkingLoopDetector } from "./violations.js";
@@ -1298,6 +1299,21 @@ async function executeTurn(
       memory.protectMessage(assistantMsg);
     }
     await memory.add(assistantMsg);
+
+    // Face fallback: if she expressed no valid @@dim@@ this round, read her affect
+    // from what she actually said, so her face reflects her tone even when the
+    // marker syntax doesn't land. Cheap model, fire-and-forget — the avatar picks
+    // it up on its next poll of body.json.
+    if (bodySource && output.toolCalls.length === 0 && Object.keys(pendingEmotionState).length === 0) {
+      const said = (directives.cleanedMessage || "").trim();
+      if (said.length > 2) {
+        const bs = bodySource;
+        const affectModel = process.env.KALDERA_AFFECT_MODEL || process.env.KALDERA_RECALL_MODEL || cfg.model;
+        inferAffect(said, driver, affectModel)
+          .then(dims => { for (const [k, v] of Object.entries(dims)) bs.setDimension(k, v); })
+          .catch(() => {});
+      }
+    }
 
     // Execute directives after message is persisted
     await executeDirectives(directives);
