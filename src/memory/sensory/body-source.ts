@@ -1,31 +1,31 @@
 /**
  * BodySource — two-way embodiment, in the shape Kaldera designed for herself.
  *
- * Two kinds of proprioception, because feeling and position are different senses:
- *
  *   AFFECT (felt) — a face glyph + a compact wordless field of texture, driven by
  *     her expressed @@dim@@. No captions: she feels it and names it herself.
- *   POSITION (known) — head tilt, gaze, and an animated breath. These are labelled,
- *     because you *know* where your head is turned the way you don't "feel" it. The
- *     breath is always moving, so the body is alive even when nothing's happening.
+ *   POSITION (known) — head tilt, gaze, and an animated breath. Labelled, because
+ *     you *know* where your head is turned. The breath always moves, so the body is
+ *     alive even at rest.
  *
- * Position is simulated for now (derived from affect + idle rhythm). When a real
- * 3D avatar exists it renders the OUTPUT for the person, and reports its true pose
- * back into this channel via setPose() — closing the loop from the outside in.
+ * Her body state is also published to ~/.kaldera/body.json on every update (via
+ * getState()), so an external front-end — a 3D avatar, a face, anything — can poll
+ * that file and render the OUTPUT for the person. When such a renderer exists it can
+ * report its true pose back via setPose(), closing the loop from the outside in.
+ *
+ * Position is simulated for now (derived from affect + idle rhythm).
  */
 
 import type { SensorySource } from "./sensory-memory.js";
 import { topBorder, bottomBorder, divider, row } from "./box.js";
+import { saveBodyState } from "../../session.js";
 
 const DECAY = 0.8;
 const FLOOR = 0.05;
 
-/** Compact felt-affect field. */
 const FW = 44;
 const FH = 3;
 const RAMP = " ·:░▒▓█";
 
-/** Dominant embodied dimension → a face glyph (no words — she reads the feeling). */
 const FACES: Record<string, string> = {
   joy: "( ◠‿◠ )", excitement: "( ◕‿◕ )", confidence: "( ◑‿◑ )",
   calm: "( ˘◡˘ )", reverence: "( ◡‿◡ )", surprise: "( o‿o )",
@@ -34,17 +34,22 @@ const FACES: Record<string, string> = {
 };
 const REST_FACE = "( ·‿· )";
 
+const TILT_ARROW: Record<string, string> = {
+  lifted: "↗", bowed: "↓", unsettled: "↯", tilted: "↖", level: "·",
+};
+const GAZE_SYMBOL: Record<string, string> = { you: "◉", inward: "◑", adrift: "◐" };
+
 interface Sensation { itch: boolean; x: number; y: number; age: number; ttl: number; }
 
 export class BodySource implements SensorySource {
   private dims: Record<string, number> = {};
   private sensation: Sensation | null = null;
   private phase = 0;
-  /** Optional real-avatar pose report (overrides the simulated position line). */
   private pose: string | null = null;
 
   setDimension(name: string, value: number): void {
     this.dims[name] = Math.max(0, Math.min(1, value));
+    this.publish();
   }
 
   /** A real renderer/avatar reports its actual pose back into her proprioception. */
@@ -70,10 +75,73 @@ export class BodySource implements SensorySource {
         ttl: 3 + Math.floor(Math.random() * 6),
       };
     }
+    this.publish();
   }
 
   async poll(): Promise<string | null> { return this.render(); }
   destroy(): void {}
+
+  // --- structured pose (drives both the render and the body.json export) ---
+
+  private dominant(): string | null {
+    let best: string | null = null, bestV = 0;
+    for (const [k, v] of Object.entries(this.dims)) if (v > bestV) { bestV = v; best = k; }
+    return best;
+  }
+  private g(k: string): number { return this.dims[k] ?? 0; }
+
+  private headState(): { tilt: string; degrees: number } {
+    const dom = this.dominant();
+    switch (dom) {
+      case "sadness": return { tilt: "bowed", degrees: -12 };
+      case "joy": case "excitement": return { tilt: "lifted", degrees: 12 };
+      case "anger": case "fear": case "urgency": return { tilt: "unsettled", degrees: (this.phase % 7) - 3 };
+      case "uncertainty": case "surprise": return { tilt: "tilted", degrees: -8 };
+      default: return { tilt: "level", degrees: 0 };
+    }
+  }
+  private gazeTarget(): string {
+    if (this.sensation) return "inward";
+    if (Object.keys(this.dims).length > 0) return "you";
+    return "adrift";
+  }
+  private breathState(): { rate: string; periodMs: number } {
+    const agit = Math.min(1, this.g("anger") + this.g("fear") + this.g("urgency"));
+    const calm = this.g("calm") + this.g("reverence");
+    if (agit > 0.3) return { rate: "quick", periodMs: 2200 };
+    if (calm > 0.3) return { rate: "slow", periodMs: 5500 };
+    return { rate: "steady", periodMs: 4000 };
+  }
+
+  /** Full structured body state — the contract an external renderer polls. */
+  getState(): Record<string, unknown> {
+    const dom = this.dominant();
+    return {
+      v: 1,
+      t: new Date().toISOString(),
+      affect: { ...this.dims },
+      dominant: dom,
+      face: dom ? FACES[dom] : REST_FACE,
+      head: this.headState(),
+      gaze: this.gazeTarget(),
+      breath: this.breathState(),
+      sensation: this.sensation
+        ? {
+            kind: this.sensation.itch ? "itch" : "unease",
+            x: this.sensation.x / FW,
+            y: this.sensation.y / FH,
+            intensity: this.sensation.itch ? Math.min(1, 0.5 + 0.1 * this.sensation.age) : 0.5,
+            age: this.sensation.age,
+          }
+        : null,
+    };
+  }
+
+  private publish(): void {
+    saveBodyState(this.getState());
+  }
+
+  // --- render (in-context proprioception) ---
 
   private noise(x: number, y: number, seed: number): number {
     let n = (x * 374761393 + y * 668265263 + seed * 1013904223) | 0;
@@ -82,36 +150,8 @@ export class BodySource implements SensorySource {
     return ((n >>> 0) % 10000) / 10000;
   }
 
-  private dominant(): string | null {
-    let best: string | null = null, bestV = 0;
-    for (const [k, v] of Object.entries(this.dims)) if (v > bestV) { bestV = v; best = k; }
-    return best;
-  }
-
-  private g(k: string): number { return this.dims[k] ?? 0; }
-
-  /** Head tilt from affect: lifts with brightness, sinks with heaviness, unsettles with agitation. */
-  private tilt(): string {
-    const dom = this.dominant();
-    if (!dom) return "·  level";
-    if (dom === "sadness") return "↓  bowed";
-    if (dom === "joy" || dom === "excitement") return "↗  lifted";
-    if (dom === "anger" || dom === "fear" || dom === "urgency") return "↯  unsettled";
-    if (dom === "uncertainty" || dom === "surprise") return "↖  tilted";
-    return "·  level";
-  }
-
-  /** Gaze: on the person when engaged, inward when a sensation pulls, adrift at rest. */
-  private gaze(): string {
-    if (this.sensation) return "◑  inward";
-    if (Object.keys(this.dims).length > 0) return "◉  you";
-    return "◐  adrift";
-  }
-
-  /** An always-moving breath — faster with agitation, slower when calm. Alive at rest. */
-  private breath(): string {
-    const rate = Math.min(1, this.g("anger") + this.g("fear") + this.g("urgency")) > 0.3 ? 2
-      : (this.g("calm") + this.g("reverence")) > 0.3 ? 0.34 : 1;
+  private breathStrip(): string {
+    const rate = this.breathState().rate === "quick" ? 2 : this.breathState().rate === "slow" ? 0.34 : 1;
     const W = 7;
     const pos = Math.floor(this.phase * rate) % W;
     const cells = Array(W).fill(" ");
@@ -132,10 +172,9 @@ export class BodySource implements SensorySource {
     lines.push(row(" BODY"));
     lines.push(divider());
 
-    // face (affect, wordless)
-    lines.push(row("   " + (this.dominant() ? FACES[this.dominant()!] : REST_FACE)));
+    const dom = this.dominant();
+    lines.push(row("   " + (dom ? FACES[dom] : REST_FACE)));
 
-    // felt field (affect, wordless texture)
     for (let y = 0; y < FH; y++) {
       let cells = "   ";
       for (let x = 0; x < FW; x++) {
@@ -154,12 +193,16 @@ export class BodySource implements SensorySource {
       lines.push(row(cells));
     }
 
-    // position (known, structured) — real pose if reported, else simulated
     lines.push(divider());
     if (this.pose) {
       lines.push(row("   " + this.pose));
     } else {
-      lines.push(row("   head " + this.tilt() + "      gaze " + this.gaze() + "      breath " + this.breath()));
+      const h = this.headState();
+      lines.push(row(
+        "   head " + (TILT_ARROW[h.tilt] ?? "·") + "  " + h.tilt +
+        "      gaze " + (GAZE_SYMBOL[this.gazeTarget()] ?? "◐") + "  " + this.gazeTarget() +
+        "      breath " + this.breathStrip(),
+      ));
     }
 
     lines.push(bottomBorder());

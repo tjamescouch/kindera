@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync, rmSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync, rmSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -372,5 +372,27 @@ export function savePersonModel(content: string): void {
     writeFileSync(join(dir, PERSON_FILE), content);
   } catch (e: unknown) {
     Logger.warn(`Failed to save person model: ${asError(e).message}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Body state — the live pose, synchronized to ~/.kaldera/body.json each update so
+// an external front-end (a 3D avatar, a face, anything) can poll and render it.
+// Written atomically (tmp + rename) so a poller never reads a half-written file.
+// ---------------------------------------------------------------------------
+
+const BODY_FILE = "body.json";
+
+/** Publish the current body/pose state for an external renderer to poll. Best effort. */
+export function saveBodyState(state: unknown): void {
+  try {
+    const dir = groDir();
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+    const finalPath = join(dir, BODY_FILE);
+    const tmpPath = finalPath + ".tmp";
+    writeFileSync(tmpPath, JSON.stringify(state));
+    renameSync(tmpPath, finalPath);
+  } catch {
+    // best effort — the in-context body render still works without the export
   }
 }
