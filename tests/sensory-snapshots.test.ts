@@ -265,7 +265,7 @@ describe("Self view snapshots", () => {
 // =============================================================================
 
 describe("SensoryViewFactory", () => {
-  test("createDefaultFactory registers all 12 views", () => {
+  test("createDefaultFactory registers all 13 views", () => {
     const factory = createDefaultFactory();
     const names = factory.names();
 
@@ -275,8 +275,8 @@ describe("SensoryViewFactory", () => {
     }
 
     // person/body/mood were added after this test was first written (durable person
-    // model, embodiment, standing mood baseline) — bumped 9 -> 12.
-    assert.strictEqual(names.length, 12, "should have 12 registered views");
+    // model, embodiment, standing mood baseline), then vision (the Eye) — 9 -> 12 -> 13.
+    assert.strictEqual(names.length, 13, "should have 13 registered views");
     assert.ok(names.includes("context"), "should include context");
     assert.ok(names.includes("time"), "should include time");
     assert.ok(names.includes("config"), "should include config");
@@ -288,6 +288,7 @@ describe("SensoryViewFactory", () => {
     assert.ok(names.includes("awareness"), "should include awareness");
     assert.ok(names.includes("person"), "should include person");
     assert.ok(names.includes("body"), "should include body");
+    assert.ok(names.includes("vision"), "should include vision");
     assert.ok(names.includes("mood"), "should include mood");
   });
 

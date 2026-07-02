@@ -21,6 +21,7 @@ import { SelfSource } from "./self-source.js";
 import { PersonSource } from "./person-source.js";
 import { BodySource } from "./body-source.js";
 import { MoodSource } from "./mood-source.js";
+import { VisionSource } from "./vision-source.js";
 import { TaskSource } from "./task-source.js";
 import { SocialSource } from "./social-source.js";
 import { SpendSource } from "./spend-source.js";
@@ -153,6 +154,11 @@ export function createDefaultFactory(): SensoryViewFactory {
   factory.register(
     { name: "mood", maxTokens: 200, width: 82, height: 18, enabled: true, updateMode: "every_turn", viewable: true },
     () => new MoodSource(),
+  );
+
+  factory.register(
+    { name: "vision", maxTokens: 120, width: 82, height: 8, enabled: true, updateMode: "every_turn", viewable: true },
+    () => new VisionSource(),
   );
 
   return factory;

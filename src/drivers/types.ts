@@ -1,3 +1,23 @@
+/**
+ * A piece of multimodal content. ChatMessage.content stays `string` everywhere in
+ * memory/compaction — image parts exist ONLY on the wire-bound copies produced by
+ * resolveEyeFrames() just before a driver call. Drivers detect the array shape at
+ * runtime and map it to their provider's format; anything else flattens via
+ * contentToText(). Image data is base64 without a data: prefix.
+ */
+export type ContentPart =
+  | { type: "text"; text: string }
+  | { type: "image"; mimeType: string; data: string };
+
+/** Flatten possibly-multimodal content to plain text. */
+export function contentToText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content.map((p: any) => (p?.type === "text" ? p.text : "[image]")).join("\n");
+  }
+  return String(content ?? "");
+}
+
 export interface ChatMessage {
   role: string;
   from: string;

@@ -9,6 +9,7 @@ import { rateLimiter } from "../utils/rate-limiter.js";
 import { timedFetch } from "../utils/timed-fetch.js";
 import { getMaxRetries, isRetryable, retryDelay, sleep } from "../utils/retry.js";
 import type { ChatDriver, ChatMessage, ChatOutput, ChatToolCall, TokenUsage } from "./types.js";
+import { contentToText } from "./types.js";
 
 export interface OpenAiDriverConfig {
   baseUrl: string;
@@ -62,7 +63,7 @@ export function makeStreamingOpenAiDriver(cfg: OpenAiDriverConfig): ChatDriver {
       if (lastMsg.role === "tool" && lastMsg.name && lastMsg.content) {
         // Format tool messages as function calls: tool_name(key=val, ...)
         try {
-          const toolData = JSON.parse(lastMsg.content);
+          const toolData = JSON.parse(contentToText(lastMsg.content));
           const args = Object.entries(toolData)
             .slice(0, 3) // Show first 3 keys
             .map(([k, v]) => {
@@ -74,12 +75,12 @@ export function makeStreamingOpenAiDriver(cfg: OpenAiDriverConfig): ChatDriver {
           snippet = `${lastMsg.name}(${args})`;
         } catch {
           // Fallback if not valid JSON
-          const content = lastMsg.content.trim().replace(/\n+/g, " ");
+          const content = contentToText(lastMsg.content).trim().replace(/\n+/g, " ");
           snippet = `${lastMsg.name}(${content.slice(0, 80)}...)`;
         }
       } else if (lastMsg.content) {
         // Regular message (user/assistant/etc): show content
-        const content = lastMsg.content.trim().replace(/\n+/g, " ");
+        const content = contentToText(lastMsg.content).trim().replace(/\n+/g, " ");
         snippet = content.length > 120 ? content.slice(0, 120) + "..." : content;
       }
     }
@@ -192,11 +193,24 @@ export function makeStreamingOpenAiDriver(cfg: OpenAiDriverConfig): ChatDriver {
       wireMessages.push(msg);
     }
 
+    // Multimodal: messages resolved by resolveEyeFrames() may carry ContentPart[]
+    // content — map to the OpenAI vision format ({type:"image_url"} data URLs).
+    const apiMessages = wireMessages.map((m: any) => {
+      if (!Array.isArray(m.content)) return m;
+      return {
+        ...m,
+        content: m.content.map((p: any) =>
+          p?.type === "image"
+            ? { type: "image_url", image_url: { url: `data:${p.mimeType};base64,${p.data}` } }
+            : { type: "text", text: p?.text ?? "" }),
+      };
+    });
+
     // Request token usage in the streamed response. Without this, OpenAI-compatible
     // providers (xAI, OpenAI, groq) omit usage from streaming responses, so the spend
     // meter records $0 and --max-budget-usd never triggers. Servers that don't support
     // it ignore the field harmlessly.
-    const payload: any = { model, messages: wireMessages, stream: true, stream_options: { include_usage: true } };
+    const payload: any = { model, messages: apiMessages, stream: true, stream_options: { include_usage: true } };
 
     if (tools) {
       payload.tools = tools.map((t: any) => ({

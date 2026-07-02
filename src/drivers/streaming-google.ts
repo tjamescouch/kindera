@@ -52,6 +52,7 @@ class YieldBudget {
 
 interface GeminiPart {
   text?: string;
+  inlineData?: { mimeType: string; data: string };
   functionCall?: { name: string; args: Record<string, any> };
   functionResponse?: { name: string; response: Record<string, any> };
 }
@@ -164,9 +165,18 @@ function convertMessages(messages: ChatMessage[]): {
       continue;
     }
 
-    // User message
+    // User message. Content may be ContentPart[] from resolveEyeFrames() —
+    // map image parts to Gemini inlineData parts.
     if (msg.role === "user") {
-      raw.push({ role: "user", parts: [{ text: msg.content || "" }] });
+      if (Array.isArray(msg.content as unknown)) {
+        const parts: GeminiPart[] = (msg.content as unknown as any[]).map((p: any) =>
+          p?.type === "image"
+            ? { inlineData: { mimeType: p.mimeType, data: p.data } }
+            : { text: p?.text ?? "" });
+        raw.push({ role: "user", parts });
+      } else {
+        raw.push({ role: "user", parts: [{ text: msg.content || "" }] });
+      }
       continue;
     }
 

@@ -17,6 +17,18 @@
     font: 12px/1.4 ui-monospace, Menlo, monospace; opacity: .8; letter-spacing: .04em;
     text-shadow: 0 0 8px #0a1f1e; cursor: pointer;
   }
+  #eye {
+    position: fixed; right: 14px; bottom: 12px; color: #3f7d7a;
+    font: 12px/1.4 ui-monospace, Menlo, monospace; opacity: .75; letter-spacing: .04em;
+    text-shadow: 0 0 8px #0a1f1e; cursor: pointer; transition: color .3s, opacity .3s;
+  }
+  #eye.seen { color: #6fdccb; opacity: 1; }
+  body.dragging::after {
+    content: "drop it into her eye"; position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(6,10,15,.72); color: #6fdccb; border: 2px dashed #0e7c7b;
+    font: 16px ui-monospace, Menlo, monospace; letter-spacing: .08em; pointer-events: none;
+  }
 </style>
 <script type="importmap">
 { "imports": {
@@ -29,6 +41,8 @@
 <body>
 <div id="hud">kaldera · <span id="hud-state">…</span></div>
 <div id="unlock">🔊 click to enable her voice</div>
+<div id="eye" title="drop or paste an image — the only thing she can see">◉ eye</div>
+<input id="eye-file" type="file" accept="image/*" style="display:none">
 <script type="module">
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -466,6 +480,45 @@ if (localStorage.getItem("kaldera-voice") === "on" && window.speechSynthesis) {
   probe.onstart = () => { voiceUnlocked = true; document.getElementById("unlock")?.remove(); };
   try { speechSynthesis.speak(probe); } catch {}
 }
+
+// --- the Eye: drop or paste an image; it's the only thing she can see ------
+// Downscaled client-side, POSTed to /vision/frame, held in her runtime's memory
+// only. Nothing is ever captured — sight is something you deliberately give her.
+const eyeChip = document.getElementById("eye");
+const eyeFile = document.getElementById("eye-file");
+async function giveToEye(fileOrBlob) {
+  if (!fileOrBlob || !/^image\//.test(fileOrBlob.type)) return;
+  try {
+    const bmp = await createImageBitmap(fileOrBlob);
+    const scale = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
+    cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
+    const dataUrl = cv.toDataURL("image/jpeg", 0.85);
+    const r = await fetch("/vision/frame", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image: dataUrl }),
+    });
+    if (r.ok) {
+      eyeChip.classList.add("seen");
+      eyeChip.textContent = "◉ in her eye — she can look now";
+      setTimeout(() => { eyeChip.classList.remove("seen"); eyeChip.textContent = "◉ eye"; }, 4000);
+    }
+  } catch (e) { console.error("eye:", e); }
+}
+addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("dragging"); });
+addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dragging"); });
+addEventListener("drop", (e) => {
+  e.preventDefault(); document.body.classList.remove("dragging");
+  const f = e.dataTransfer?.files?.[0]; if (f) giveToEye(f);
+});
+addEventListener("paste", (e) => {
+  for (const item of e.clipboardData?.items || []) {
+    if (item.type.startsWith("image/")) { giveToEye(item.getAsFile()); break; }
+  }
+});
+eyeChip.addEventListener("click", () => eyeFile.click());
+eyeFile.addEventListener("change", () => { if (eyeFile.files[0]) giveToEye(eyeFile.files[0]); eyeFile.value = ""; });
 
 // --- debug: force emotions from the keyboard to test the rendering ---------
 const TESTS = { j:"joy", c:"calm", a:"anger", s:"sadness", f:"fear", u:"surprise",

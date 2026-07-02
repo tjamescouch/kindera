@@ -186,8 +186,17 @@ function convertMessages(messages: ChatMessage[]): { systemBlocks: SystemBlock[]
       continue;
     }
 
-    // Regular user messages
-    apiMessages.push({ role: "user", content: m.content });
+    // Regular user messages. Content may be ContentPart[] from resolveEyeFrames() —
+    // map image parts to Anthropic base64 image blocks.
+    if (Array.isArray(m.content as unknown)) {
+      const blocks = (m.content as unknown as any[]).map((p: any) =>
+        p?.type === "image"
+          ? { type: "image", source: { type: "base64", media_type: p.mimeType, data: p.data } }
+          : { type: "text", text: p?.text ?? "" });
+      apiMessages.push({ role: "user", content: blocks });
+    } else {
+      apiMessages.push({ role: "user", content: m.content });
+    }
   }
 
   // Final validation: ensure every tool_use is immediately followed by its tool_result.

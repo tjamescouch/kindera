@@ -18,6 +18,12 @@ against this. This is the actual backend/frontend boundary.
   mesh (see Level 2), or `null` if none is set.
 - `GET /models/<file>.vrm|.glb` — serves a file from `avatar/models/`. Filenames are
   validated against `^[A-Za-z0-9._-]+\.(vrm|glb)$`.
+- `POST /vision/frame` — the Eye, her only visual input. Body: `{"image": "<data-URL>"}`
+  (image/jpeg|png|webp, ≤12MB). There is no camera and nothing is captured: a person
+  deliberately gives her an image (the reference front end offers drop/paste/click on
+  its "◉ eye" chip), it's held in her runtime's memory only, and she sees the actual
+  pixels when she chooses to `look()` — the frame enters her model as image tokens,
+  not a caption. A new frame replaces the old one.
 - `GET /stream` — Server-Sent Events, two event types:
   - unnamed `data:` events — her body state, pushed on every change. Shape (see
     `src/memory/sensory/body-source.ts` `getState()` for the source of truth):

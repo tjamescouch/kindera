@@ -20,6 +20,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bodyStream } from "./body-stream.js";
+import { EyeStore } from "./vision/eye.js";
 import { Logger } from "./logger.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
@@ -113,6 +114,38 @@ export function startBodyServer(port: number): void {
       const heartbeat = setInterval(() => { try { res.write(": ping\n\n"); } catch { /* ignore */ } }, 15000);
       heartbeat.unref?.();
       req.on("close", () => { clearInterval(heartbeat); unsubscribe(); unsubscribeSpeech(); });
+      return;
+    }
+
+    // The Eye — the person deliberately drops/pastes an image on the avatar page;
+    // this is the ONLY visual input path. Held in memory, never written to disk.
+    if (url === "/vision/frame" && req.method === "POST") {
+      const MAX = 12 * 1024 * 1024;
+      let size = 0;
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => {
+        size += c.length;
+        if (size > MAX) { req.destroy(); return; }
+        chunks.push(c);
+      });
+      req.on("end", () => {
+        try {
+          const { image } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(typeof image === "string" ? image : "");
+          if (!m) {
+            res.writeHead(400, { "Content-Type": "text/plain" });
+            res.end("expected {image: data-URL} with image/jpeg|png|webp");
+            return;
+          }
+          const frame = EyeStore.setFrame(m[1], m[2]);
+          Logger.info(`[eye] frame received (${(size / 1024).toFixed(0)}kB, ${m[1]})`);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, id: frame.id }));
+        } catch {
+          res.writeHead(400, { "Content-Type": "text/plain" });
+          res.end("bad request");
+        }
+      });
       return;
     }
 

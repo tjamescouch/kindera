@@ -55,6 +55,8 @@ import { recallToolDefinition, executeRecall } from "./tools/recall.js";
 import { setMoodToolDefinition, executeSetMood } from "./tools/set-mood.js";
 import { expressToolDefinition, executeExpress } from "./tools/express.js";
 import { poseToolDefinition, executePose } from "./tools/pose.js";
+import { lookToolDefinition, executeLook } from "./tools/look.js";
+import { resolveEyeFrames, EyeStore } from "./vision/eye.js";
 import { inferAffect } from "./tools/affect-infer.js";
 import { startBodyServer } from "./body-http.js";
 import { bodyStream } from "./body-stream.js";
@@ -442,6 +444,8 @@ async function executeTurn(
   if (bodySource) tools.push(expressToolDefinition);
   // pose — voluntary posture layered over the involuntary body (decays back)
   if (bodySource) tools.push(poseToolDefinition);
+  // look — proto-vision: see what was deliberately dropped into the Eye
+  tools.push(lookToolDefinition);
   runtimeState.beginTurn({ model: cfg.model, maxToolRounds: cfg.maxToolRounds });
   memory.clearProtectedMessages();
 
@@ -1161,7 +1165,7 @@ async function executeTurn(
     let output: ChatOutput;
     try {
       output = await withConnectionRecovery(
-        () => activeDriver.chat(memory.messages(), {
+        () => activeDriver.chat(resolveEyeFrames(memory.messages()), {
           model: activeModel,
           tools: tools.length > 0 ? tools : undefined,
           onToken: markerParser.onToken,
@@ -1222,7 +1226,7 @@ async function executeTurn(
         // Reset and retry without thinking loop detection (allow one clean attempt)
         markerParser.flush();
         output = await withConnectionRecovery(
-          () => activeDriver.chat(memory.messages(), {
+          () => activeDriver.chat(resolveEyeFrames(memory.messages()), {
             model: activeModel,
             tools: tools.length > 0 ? tools : undefined,
             onToken: markerParser.onToken,
@@ -1612,6 +1616,7 @@ async function executeTurn(
       }
 
       let result: string;
+      let pendingEyeMessage: string | null = null;
       try {
         if (fnName === "yield" && cfg.persistent) {
           result = await executeYield(fnArgs);
@@ -1643,6 +1648,10 @@ async function executeTurn(
           result = executeExpress(fnArgs as { feeling: Record<string, number> }, bodySource);
         } else if (fnName === "pose" && bodySource) {
           result = executePose(fnArgs as { head?: string; gaze?: string; breath?: string; hold_seconds?: number; release?: boolean }, bodySource);
+        } else if (fnName === "look") {
+          const seen = executeLook();
+          result = seen.result;
+          pendingEyeMessage = seen.eyeMessage;
         } else {
           const pluginResult = await toolRegistry.callTool(fnName, fnArgs);
           if (pluginResult !== undefined) {
@@ -1713,6 +1722,20 @@ async function executeTurn(
       };
       memory.protectMessage(toolResultMsg);
       await memory.add(toolResultMsg);
+
+      // look(): the frame follows the tool result as a user-role message from "Eye" —
+      // the ⟦eye:<id>⟧ marker becomes real image tokens at the driver boundary
+      // (resolveEyeFrames), while history keeps only this plain-text placeholder.
+      if (pendingEyeMessage) {
+        const eyeMsg: import("./drivers/types.js").ChatMessage = {
+          role: "user",
+          from: "Eye",
+          content: pendingEyeMessage,
+        };
+        memory.protectMessage(eyeMsg);
+        await memory.add(eyeMsg);
+        pendingEyeMessage = null;
+      }
 
       // Familiarity: touch resources accessed by file-related tools
       if (fnName === "Read" || fnName === "read") {
@@ -1808,7 +1831,7 @@ async function executeTurn(
         : "[SYSTEM] You've reached the maximum tool rounds for this turn. Tools are now unavailable. Tell the user: what you completed, what remains unfinished, and what's needed to continue (if anything). Be direct — no apologies, just a status report.",
     });
     const finalOutput: ChatOutput = await withConnectionRecovery(
-      () => activeDriver.chat(memory.messages(), {
+      () => activeDriver.chat(resolveEyeFrames(memory.messages()), {
         model: activeModel,
         temperature: activeTemperature,
         top_k: activeTopK,
