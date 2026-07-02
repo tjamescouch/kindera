@@ -83,7 +83,7 @@ interface SystemBlock {
   source: string; // "System" | "SensoryMemory" | "VirtualMemory" | other
 }
 
-function convertMessages(messages: ChatMessage[]): { systemBlocks: SystemBlock[]; apiMessages: any[] } {
+export function convertMessages(messages: ChatMessage[]): { systemBlocks: SystemBlock[]; apiMessages: any[] } {
   const systemBlocks: SystemBlock[] = [];
   const apiMessages: any[] = [];
 

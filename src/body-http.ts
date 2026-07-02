@@ -21,6 +21,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bodyStream } from "./body-stream.js";
 import { EyeStore } from "./vision/eye.js";
+import { heartbeat } from "./heartbeat.js";
 import { Logger } from "./logger.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
@@ -73,7 +74,7 @@ export function startBodyServer(port: number): void {
       const envModel = process.env.KALDERA_AVATAR_MODEL || "";
       const avatarModel = /^[A-Za-z0-9._-]+\.(vrm|glb)$/.test(envModel) ? `/models/${envModel}` : null;
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-      res.end(JSON.stringify({ avatarModel }));
+      res.end(JSON.stringify({ avatarModel, heartbeat: heartbeat.status() }));
       return;
     }
 
@@ -111,9 +112,29 @@ export function startBodyServer(port: number): void {
       };
       const unsubscribe = bodyStream.subscribe(send);
       const unsubscribeSpeech = bodyStream.subscribeSpeech(sendSpeech);
-      const heartbeat = setInterval(() => { try { res.write(": ping\n\n"); } catch { /* ignore */ } }, 15000);
-      heartbeat.unref?.();
-      req.on("close", () => { clearInterval(heartbeat); unsubscribe(); unsubscribeSpeech(); });
+      const pingTimer = setInterval(() => { try { res.write(": ping\n\n"); } catch { /* ignore */ } }, 15000);
+      pingTimer.unref?.();
+      req.on("close", () => { clearInterval(pingTimer); unsubscribe(); unsubscribeSpeech(); });
+      return;
+    }
+
+    // Heartbeat — the page's checkbox toggles periodic "." pulses into her turn
+    // loop (see src/heartbeat.ts). Default off; state lives in this process only.
+    if (url === "/heartbeat" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 4096) req.destroy(); });
+      req.on("end", () => {
+        try {
+          const { enabled, periodMs } = JSON.parse(body);
+          heartbeat.configure(!!enabled, typeof periodMs === "number" ? periodMs : undefined);
+          Logger.info(`[heartbeat] ${heartbeat.status().enabled ? "on" : "off"} (${heartbeat.status().periodMs / 1000}s)`);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(heartbeat.status()));
+        } catch {
+          res.writeHead(400, { "Content-Type": "text/plain" });
+          res.end("bad request");
+        }
+      });
       return;
     }
 
