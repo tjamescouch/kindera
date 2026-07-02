@@ -25,7 +25,9 @@ export class SpendSource implements SensorySource {
     const tokens = this.meter.tokens;
 
     const lines: string[] = [];
-    lines.push(`  cost $${cost.toFixed(4)}`);
+    lines.push(this.meter.costKnown()
+      ? `  cost $${cost.toFixed(4)}`
+      : "  cost $unknown (model not in pricing table)");
     lines.push(`   tok ${this.fmtK(tokens.in)} in / ${this.fmtK(tokens.out)} out`);
     const last = this.meter.lastTurnMs;
     if (last > 0) {

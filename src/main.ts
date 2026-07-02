@@ -63,7 +63,7 @@ import { bodyStream } from "./body-stream.js";
 import { createApprovalGate } from "./tool-approval.js";
 import { toolRegistry } from "./plugins/tool-registry.js";
 import { ViolationTracker, ThinkingLoopDetector } from "./violations.js";
-import { thinkingTierModel as selectTierModel, selectMultiProviderTierModel, inferModelTier } from "./tier-loader.js";
+import { thinkingTierModel as selectTierModel, selectMultiProviderTierModel } from "./tier-loader.js";
 import type { TierSelection } from "./tier-loader.js";
 import {
   loadModelConfig,
@@ -505,11 +505,9 @@ async function executeTurn(
   let activeTopK: number | undefined = prevTurn.activeTopK;
   let activeTopP: number | undefined = prevTurn.activeTopP;
 
-  // When -m was explicitly passed, infer its tier as the floor — the tier ladder
-  // can promote above it (@@think@@) but never demote below the user's choice.
-  const cliMinTier: "low" | "mid" | "high" | undefined = wasModelExplicitlyPassed()
-    ? (inferModelTier(cfg.model, inferProvider(cfg.provider, cfg.model), loadModelConfig().aliases) ?? undefined)
-    : undefined;
+  // -m forces the model outright (see the tier-select guard below), so the ladder
+  // never runs when it was passed and no tier floor is needed.
+  const cliMinTier: "low" | "mid" | "high" | undefined = undefined;
 
   /** Select model tier based on thinking budget and provider.
    * Loads tier ladders from providers/*.json config files.
@@ -1033,10 +1031,11 @@ async function executeTurn(
    };
 
     // Select model tier based on current thinking budget.
-    // Skip if: @@model-change@@ this round (one-shot override).
-    // Note: --model CLI flag sets the initial model but does NOT lock tier switching.
-    // The thinking lever must be able to shift tiers even when -m was passed.
-    if (!modelExplicitlySet) {
+    // Skip if: @@model-change@@ this round (one-shot override), or -m/--model was
+    // passed on the CLI — an explicit -m FORCES the model: the tier ladder never
+    // overrides it (unknown models simply report spend as unknown). She can still
+    // deliberately switch herself via @@model-change@@.
+    if (!modelExplicitlySet && !wasModelExplicitlyPassed()) {
       const tierResult = thinkingTierModel(activeThinkingBudget);
       if (typeof tierResult === "string") {
         // Single-provider mode — just a model name

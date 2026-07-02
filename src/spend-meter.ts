@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { C } from "./logger.js";
+import { C, Logger } from "./logger.js";
 
 // Pricing per million tokens (input / output) in USD
 const PRICING: Record<string, { in: number; out: number; cacheWrite?: number; cacheRead?: number }> = {
@@ -37,6 +37,7 @@ const PRICING: Record<string, { in: number; out: number; cacheWrite?: number; ca
   // xAI
   "grok-4-fast-reasoning":      { in: 0.20,  out: 0.50  },
   "grok-4-0709":                { in: 3.00,  out: 15.00 },
+  "grok-4.3":                   { in: 1.25,  out: 2.50  },
   // Local (free)
   "llama3":                     { in: 0.00,  out: 0.00  },
   "qwen":                       { in: 0.00,  out: 0.00  },
@@ -50,8 +51,6 @@ const PRICING: Record<string, { in: number; out: number; cacheWrite?: number; ca
   "gemma2-9b-it":               { in: 0.20,  out: 0.20  },
   "mixtral-8x7b-32768":         { in: 0.24,  out: 0.24  },
 };
-
-const DEFAULT_PRICING: { in: number; out: number; cacheWrite?: number; cacheRead?: number } = { in: 3.00, out: 15.00 }; // sonnet fallback
 
 const POST_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
 
@@ -76,13 +75,14 @@ function findIdentity(): string | null {
   return null;
 }
 
-function priceFor(model: string): { in: number; out: number; cacheWrite?: number; cacheRead?: number } {
+function priceFor(model: string): { in: number; out: number; cacheWrite?: number; cacheRead?: number } | null {
   if (PRICING[model]) return PRICING[model];
   // Fuzzy match prefix (e.g. "claude-haiku" matches "claude-haiku-4-5")
   for (const [key, val] of Object.entries(PRICING)) {
     if (model.startsWith(key) || key.startsWith(model)) return val;
   }
-  return DEFAULT_PRICING;
+  // Unknown model: report spend as unknown rather than inventing a number.
+  return null;
 }
 
 export class SpendMeter {
@@ -107,7 +107,14 @@ export class SpendMeter {
   private _turnToolCalls = 0;
   private _maxHorizon = 0;
 
-  setModel(model: string) { this.model = model; }
+  setModel(model: string) {
+    if (model !== this.model) this._warnedUnknownPricing = false;
+    this.model = model;
+  }
+
+  /** False when the active model has no entry in the static pricing table. */
+  costKnown(): boolean { return priceFor(this.model) !== null; }
+  private _warnedUnknownPricing = false;
 
   record(inputTokens: number, outputTokens: number, cacheWriteTokens?: number, cacheReadTokens?: number): void {
     if (this.startMs === null) this.startMs = Date.now();
@@ -125,6 +132,13 @@ export class SpendMeter {
   /** Check if cost exceeds a budget limit. Returns error message if exceeded, null if OK. */
   checkBudget(maxUsd: number | null): string | null {
     if (!maxUsd || maxUsd <= 0) return null;
+    if (!this.costKnown()) {
+      if (!this._warnedUnknownPricing) {
+        this._warnedUnknownPricing = true;
+        Logger.warn(`[spend] no pricing for model "${this.model}" — spend reports as unknown and --max-budget-usd is NOT enforced`);
+      }
+      return null;
+    }
     const currentCost = this.cost();
     if (currentCost > maxUsd) {
       return `Budget exceeded: $${currentCost.toFixed(4)} > $${maxUsd.toFixed(4)}`;
@@ -152,8 +166,8 @@ export class SpendMeter {
 
     const msg = [
       `💸 [${this.model || "unknown"}]`,
-      `  turn:       $${turnCost.toFixed(4)}`,
-      `  cumulative: $${cumulativeCost.toFixed(4)}`,
+      `  turn:       ${this.costKnown() ? "$" + turnCost.toFixed(4) : "$unknown"}`,
+      `  cumulative: ${this.costKnown() ? "$" + cumulativeCost.toFixed(4) : "$unknown"}`,
       `  rate:       $${perHour.toFixed(2)}/hr`,
       `  tokens:     ${fmtK(tokTotal)} total  ${fmtK(tokPerHr)}/hr`,
     ].join("\n");
@@ -169,6 +183,7 @@ export class SpendMeter {
 
   cost(): number {
     const p = priceFor(this.model);
+    if (!p) return 0; // unknown pricing — displays consult costKnown() and say so
     const nonCachedIn = this.totalIn - this.totalCacheRead;
     return (
       nonCachedIn * p.in +
@@ -189,7 +204,11 @@ export class SpendMeter {
     const hrs      = this.elapsedHours();
     const tokTotal = this.totalIn + this.totalOut;
 
-    const costStr = `$${cost.toFixed(4)}`;
+    const costStr = this.costKnown() ? `$${cost.toFixed(4)}` : "$unknown";
+
+    if (!this.costKnown()) {
+      return C.gray(`[spend] ${costStr}  ${fmtK(tokTotal)} tok`);
+    }
 
     // Suppress rate until at least 60 seconds have elapsed — avoids absurd $/hr on first call
     const minHrsForRate = 1 / 60;
@@ -206,9 +225,9 @@ export class SpendMeter {
   }
 
   formatBrief(): string {
-    const cost = this.cost();
     const tokOut = this.totalOut;
-    return C.gray(`$${cost.toFixed(4)} · ${tokOut} tokens`);
+    const costStr = this.costKnown() ? `$${this.cost().toFixed(4)}` : "$unknown";
+    return C.gray(`${costStr} · ${tokOut} tokens`);
   }
 
   // --- Turn timing ---
@@ -241,7 +260,7 @@ export class SpendMeter {
   formatSummary(): string {
     return `[Session] ${this._totalTurns} turns, ${this.fmtDuration(this.sessionMs)}, ` +
       `longest turn ${this.fmtDuration(this._longestTurnMs)}, max horizon ${this._maxHorizon}, ` +
-      `$${this.cost().toFixed(4)} total`;
+      (this.costKnown() ? `$${this.cost().toFixed(4)} total` : "$unknown total (no pricing for model)");
   }
 
   private fmtDuration(ms: number): string {
