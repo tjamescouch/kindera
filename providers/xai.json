@@ -4,7 +4,7 @@
   "tiers": {
     "low": "grok-4-fast-non-reasoning",
     "mid": "grok-4-fast-reasoning",
-    "high": "grok-4-0709"
+    "high": "grok-4.3"
   },
   "thresholds": {
     "low": 0.25,
