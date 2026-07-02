@@ -420,44 +420,150 @@ function pulseExpr(dim, intensity) {
   }
 }
 
+// --- speech queue -----------------------------------------------------------
+// The server streams speech sentence-by-sentence while she's still generating
+// (see src/speech-stream.ts), so speak events QUEUE and play in order — never
+// cancel each other. Voiced by Kokoro (local neural TTS, loaded below) when
+// available, else the Web Speech fallback.
+const speechQueue = [];
+let speechBusy = false, kokoroPlaying = false;
 function speak(text) {
-  if (!window.speechSynthesis) return;
+  while (speechQueue.length > 24) speechQueue.shift(); // runaway guard
+  speechQueue.push(String(text));
+  pumpSpeech();
+}
+async function pumpSpeech() {
+  if (speechBusy) return;
+  const next = speechQueue.shift();
+  if (next === undefined) return;
+  speechBusy = true;
+  try { await speakOne(next); } catch (e) { console.error("speech:", e); }
+  speechBusy = false;
+  if (speechQueue.length) pumpSpeech();
+  else { speaking = false; mouthDrive = 0; }
+}
+async function speakOne(text) {
   const rawClean = String(text).replace(/[*_`~#>]/g, "").replace(/\s+/g, " ").trim();
   const { text: clean, marks } = stripMicroExpr(rawClean);
   if (!clean) return;
-  speechSynthesis.cancel();                       // drop any stale line
-  const sentences = clean.match(/[^.!?]+[.!?]*/g) || [clean];
-  const { rate, pitch } = prosody();
-  let pending = sentences.length;
   speaking = true;
-  const done = () => { if (--pending <= 0) { speaking = false; mouthDrive = 0; } };
-  let cursor = 0;
-  for (const s of sentences) {
-    const sentStart = cursor;
-    cursor += s.length;
-    const trimmed = s.trim();
-    const leadTrim = s.length - s.trimStart().length;
-    // Marks landing inside this sentence, offset relative to `trimmed` (what
-    // onboundary's charIndex is actually measured against).
-    const localMarks = marks
-      .map((mk) => ({ ...mk, local: mk.offset - sentStart - leadTrim }))
-      .filter((mk) => mk.local >= 0 && mk.local <= trimmed.length)
-      .sort((a, b) => a.local - b.local);
+  if (kokoroState === "ready" && kokoro) return speakKokoro(clean, marks);
+  return speakWebSpeech(clean, marks);
+}
 
-    const u = new SpeechSynthesisUtterance(trimmed);
-    if (voice) u.voice = voice;
-    u.rate = rate; u.pitch = pitch;
-    let firedIdx = 0;
-    u.onboundary = (e) => {
-      mouthDrive = 0.7 + Math.random() * 0.3; // per-word emphasis
-      while (firedIdx < localMarks.length && e.charIndex >= localMarks[firedIdx].local) {
-        for (const p of localMarks[firedIdx].pulses) pulseExpr(p.dim, p.intensity);
-        firedIdx++;
-      }
-    };
-    u.onend = done; u.onerror = done;
-    speechSynthesis.speak(u);
+// --- Kokoro: her own voice (local neural TTS, no cloud) ---------------------
+// kokoro-js (MIT) + Kokoro-82M weights (Apache-2.0), fetched once and cached by
+// the browser. WebGPU when available, WASM otherwise. Falls back silently to
+// Web Speech if it can't load (offline, old browser).
+let kokoro = null, kokoroState = "off"; // off | loading | ready | failed
+const KOKORO_VOICE = "af_heart";
+let audioCtx = null;
+function ensureAudioCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+async function initKokoro() {
+  if (kokoroState !== "off") return;
+  kokoroState = "loading";
+  setVoiceChip("◌ loading her voice…");
+  try {
+    const { KokoroTTS } = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1/+esm");
+    const device = navigator.gpu ? "webgpu" : "wasm";
+    kokoro = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
+      dtype: device === "webgpu" ? "fp32" : "q8",
+      device,
+    });
+    kokoroState = "ready";
+  } catch (e) {
+    console.warn("Kokoro unavailable — staying on Web Speech:", e);
+    kokoroState = "failed";
   }
+  setVoiceChip(null);
+}
+function setVoiceChip(text) {
+  let el = document.getElementById("unlock");
+  if (!text) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "unlock";
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+}
+
+async function speakKokoro(clean, marks) {
+  const { rate } = prosody();
+  const out = await kokoro.generate(clean, { voice: KOKORO_VOICE, speed: rate });
+  const ctx = ensureAudioCtx();
+  const buf = ctx.createBuffer(1, out.audio.length, out.sampling_rate);
+  buf.copyToChannel(out.audio, 0);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 512;
+  src.connect(analyser);
+  analyser.connect(ctx.destination);
+
+  // micro-expression pulses spread across the audio by character position
+  const durMs = buf.duration * 1000;
+  const timers = marks.map((mk) => setTimeout(() => {
+    for (const p of mk.pulses) pulseExpr(p.dim, p.intensity);
+  }, durMs * (mk.offset / Math.max(1, clean.length))));
+
+  // real lip sync: mouth follows the actual audio envelope
+  kokoroPlaying = true;
+  const data = new Float32Array(analyser.fftSize);
+  (function amp() {
+    if (!kokoroPlaying) return;
+    analyser.getFloatTimeDomainData(data);
+    let sum = 0;
+    for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+    mouthDrive = clamp(Math.sqrt(sum / data.length) * 9, 0, 1);
+    requestAnimationFrame(amp);
+  })();
+
+  await new Promise((resolve) => { src.onended = resolve; src.start(); });
+  kokoroPlaying = false;
+  mouthDrive = 0;
+  for (const t of timers) clearTimeout(t);
+}
+
+function speakWebSpeech(clean, marks) {
+  return new Promise((resolve) => {
+    if (!window.speechSynthesis) return resolve();
+    const sentences = clean.match(/[^.!?]+[.!?]*/g) || [clean];
+    const { rate, pitch } = prosody();
+    let pending = sentences.length;
+    const done = () => { if (--pending <= 0) { mouthDrive = 0; resolve(); } };
+    let cursor = 0;
+    for (const s of sentences) {
+      const sentStart = cursor;
+      cursor += s.length;
+      const trimmed = s.trim();
+      const leadTrim = s.length - s.trimStart().length;
+      // Marks landing inside this sentence, offset relative to `trimmed` (what
+      // onboundary's charIndex is actually measured against).
+      const localMarks = marks
+        .map((mk) => ({ ...mk, local: mk.offset - sentStart - leadTrim }))
+        .filter((mk) => mk.local >= 0 && mk.local <= trimmed.length)
+        .sort((a, b) => a.local - b.local);
+
+      const u = new SpeechSynthesisUtterance(trimmed);
+      if (voice) u.voice = voice;
+      u.rate = rate; u.pitch = pitch;
+      let firedIdx = 0;
+      u.onboundary = (e) => {
+        mouthDrive = 0.7 + Math.random() * 0.3; // per-word emphasis
+        while (firedIdx < localMarks.length && e.charIndex >= localMarks[firedIdx].local) {
+          for (const p of localMarks[firedIdx].pulses) pulseExpr(p.dim, p.intensity);
+          firedIdx++;
+        }
+      };
+      u.onend = done; u.onerror = done;
+      speechSynthesis.speak(u);
+    }
+  });
 }
 
 // Browsers gate speech behind a user gesture per page load — that policy can't be
@@ -471,13 +577,14 @@ function unlockVoice() {
   voiceUnlocked = true;
   localStorage.setItem("kaldera-voice", "on");
   try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch {}
-  document.getElementById("unlock")?.remove();
+  ensureAudioCtx();   // gesture context — WebAudio unlocked alongside
+  initKokoro();       // start loading her real voice in the background
 }
 addEventListener("pointerdown", unlockVoice); addEventListener("keydown", unlockVoice);
 if (localStorage.getItem("kaldera-voice") === "on" && window.speechSynthesis) {
   const probe = new SpeechSynthesisUtterance(" ");
   probe.volume = 0;
-  probe.onstart = () => { voiceUnlocked = true; document.getElementById("unlock")?.remove(); };
+  probe.onstart = () => { voiceUnlocked = true; initKokoro(); };
   try { speechSynthesis.speak(probe); } catch {}
 }
 
@@ -583,8 +690,10 @@ function frame() {
   }
   for (const name of EXPR_NAMES) curExpr[name] = lerp(curExpr[name], clamp(w[name], 0, 1), k);
 
-  // mouth — a light baseline openness from surprise/joy, speech drives the rest while talking.
-  if (speaking) mouthDrive = Math.max(mouthDrive * 0.82, 0.26 + 0.20 * Math.abs(Math.sin(t * 15)));
+  // mouth — a light baseline openness from surprise/joy, speech drives the rest while
+  // talking. Kokoro playback drives mouthDrive from the real audio envelope instead
+  // of this synthetic wobble.
+  if (speaking && !kokoroPlaying) mouthDrive = Math.max(mouthDrive * 0.82, 0.26 + 0.20 * Math.abs(Math.sin(t * 15)));
   const baseOpen = clamp(0.15 * curExpr.surprised + 0.08 * curExpr.happy, 0, 1);
   const aa = speaking ? Math.max(baseOpen, clamp(mouthDrive, 0, 1)) : baseOpen;
 

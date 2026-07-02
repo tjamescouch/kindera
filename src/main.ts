@@ -60,6 +60,7 @@ import { resolveEyeFrames, EyeStore } from "./vision/eye.js";
 import { inferAffect } from "./tools/affect-infer.js";
 import { startBodyServer } from "./body-http.js";
 import { bodyStream } from "./body-stream.js";
+import { SpeechStreamer } from "./speech-stream.js";
 import { createApprovalGate } from "./tool-approval.js";
 import { toolRegistry } from "./plugins/tool-registry.js";
 import { ViolationTracker, ThinkingLoopDetector } from "./violations.js";
@@ -454,6 +455,11 @@ async function executeTurn(
   // finalText — re-inserted into the speech-channel text (not the displayed/stored
   // text) so the avatar can time them to actual playback. See stream-markers.ts.
   let finalMicroExpr: MicroExpression[] = [];
+  // Sentence-level speech: publish each completed sentence to the avatar as it
+  // streams from the model, instead of one bulk line at end of turn.
+  const speechStreamer = new SpeechStreamer((line) => {
+    try { bodyStream.publishSpeech(line); } catch { /* speech is best-effort */ }
+  });
   let turnTokensIn = 0;
   let turnTokensOut = 0;
 
@@ -542,6 +548,8 @@ async function executeTurn(
   let idleNudges = 0;
   let consecutiveFailedRounds = 0;
   let pendingNarration = "";  // Buffer for plain text emitted between tool calls
+  let lastExpressJson = "";   // Repetition damping: identical express/set_mood calls
+  let lastSetMoodJson = "";   // within a turn get a "nothing changed" result instead
   let pendingEmotionState: Record<string, number> = {};  // Accumulates emotion dims for injection into send tool
   spendMeter.startTurn();
   _turnActive = true;
@@ -1111,6 +1119,7 @@ async function executeTurn(
     const markerParser = createMarkerParser({
       onToken: (t: string) => {
         rawOnToken(t);
+        if (bodySource) speechStreamer.feed(t);
         if (lfsPoster) narrationBuffer += t;
       },
       onMarker: handleMarker,
@@ -1123,6 +1132,8 @@ async function executeTurn(
         narrationClips = clips;
       } : undefined,
     });
+    // New parser → new micro-expr offset space; flush the prior round's remainder.
+    speechStreamer.beginRound(() => markerParser.getMicroExpressions?.() || []);
 
     // Check if the turn was aborted by the user (ESC key)
     if (turnAbortSignal?.aborted) {
@@ -1514,6 +1525,23 @@ async function executeTurn(
       pendingNarration = "";
     }
 
+    // Serialize multiple express() calls in one round into ONE combined publish —
+    // each separate call slams the face through an intermediate state (flicker);
+    // merged, they land as a single blended expression.
+    const expressMerged: Record<string, number> = {};
+    let expressCallsThisRound = 0;
+    for (const tc of output.toolCalls) {
+      if (tc.function.name !== "express") continue;
+      expressCallsThisRound++;
+      try {
+        const feeling = (JSON.parse(tc.function.arguments || "{}") as { feeling?: Record<string, number> }).feeling || {};
+        for (const [k, v] of Object.entries(feeling)) {
+          if (typeof v === "number") expressMerged[k] = v;
+        }
+      } catch { /* invalid args reported at dispatch */ }
+    }
+    let expressExecutedThisRound = false;
+
     // Proactive pre-tool compaction: if context is already pressured,
     // compact now so tool results have room to land without triggering
     // compaction that could eat them before the model processes them.
@@ -1642,9 +1670,28 @@ async function executeTurn(
         } else if (fnName === "recall") {
           result = await executeRecall(fnArgs as { question: string }, { driver, sessionId, model: cfg.model });
         } else if (fnName === "set_mood") {
-          result = executeSetMood(fnArgs as { mood: Record<string, number> });
+          const moodKey = JSON.stringify(Object.entries((fnArgs as { mood?: Record<string, number> }).mood || {}).sort());
+          if (moodKey === lastSetMoodJson) {
+            result = "Your standing mood is already exactly this — repeating set_mood changes nothing. Only call it again when your baseline actually shifts.";
+          } else {
+            result = executeSetMood(fnArgs as { mood: Record<string, number> });
+            lastSetMoodJson = moodKey;
+          }
         } else if (fnName === "express" && bodySource) {
-          result = executeExpress(fnArgs as { feeling: Record<string, number> }, bodySource);
+          if (expressCallsThisRound > 1 && expressExecutedThisRound) {
+            result = "(merged into this round's single combined expression — already showing)";
+          } else {
+            const feeling = expressCallsThisRound > 1 ? expressMerged : (fnArgs as { feeling: Record<string, number> }).feeling;
+            const key = JSON.stringify(Object.entries(feeling || {}).sort());
+            if (key === lastExpressJson) {
+              result = "Your face already shows exactly this — repeating express with the same feelings changes nothing. Only call it again when the feeling changes.";
+            } else {
+              result = executeExpress({ feeling }, bodySource);
+              if (expressCallsThisRound > 1) result += " (Your several express calls this round were blended into one.)";
+              lastExpressJson = key;
+            }
+            expressExecutedThisRound = true;
+          }
         } else if (fnName === "pose" && bodySource) {
           result = executePose(fnArgs as { head?: string; gaze?: string; breath?: string; hold_seconds?: number; release?: boolean }, bodySource);
         } else if (fnName === "look") {
@@ -1880,21 +1927,9 @@ async function executeTurn(
     semanticRetrieval.saveIndex();
   }
 
-  // Give her a voice: push her spoken line to the avatar, which voices it (Web
-  // Speech) and lip-syncs. Transient event — never retained, so a reconnecting
-  // browser won't re-speak it. Gated on embodiment being active.
-  if (bodySource && finalText.trim()) {
-    // Re-insert \e[...] micro-expression tags into the SPEECH text (only) — the
-    // displayed/stored finalText stays clean, but the browser needs the tags back
-    // to time face flickers to actual word-boundary playback. Insert highest
-    // offset first so earlier offsets aren't shifted by the splice.
-    let speechText = finalText;
-    const byOffsetDesc = [...finalMicroExpr].sort((a, b) => b.offset - a.offset);
-    for (const me of byOffsetDesc) {
-      speechText = speechText.slice(0, me.offset) + me.raw + speechText.slice(me.offset);
-    }
-    try { bodyStream.publishSpeech(speechText.trim()); } catch { /* speech is best-effort */ }
-  }
+  // Her voice streams sentence-by-sentence during generation (speechStreamer above);
+  // here we just flush whatever partial sentence remains at end of turn.
+  if (bodySource) speechStreamer.flush();
 
   _turnActive = false;
   return { text: finalText, memory };

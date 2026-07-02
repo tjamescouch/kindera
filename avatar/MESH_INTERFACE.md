@@ -45,10 +45,12 @@ against this. This is the actual backend/frontend boundary.
     confidence, uncertainty, excitement, calm, urgency, reverence, curiosity,
     affection, confusion`. At rest / between turns you may instead receive
     `{ idle: true, t: "..." }` — render a neutral/resting state for that.
-  - `event: speak` — `{ "text": string }`. The line to voice. May contain inline
-    `\e[abc9,def3]` micro-expression tags (see below) — strip them before handing
-    text to a TTS engine, and optionally time the parsed pulses to word-boundary
-    playback the way `avatar/index.html`'s `speak()` does.
+  - `event: speak` — `{ "text": string }`. A line to voice. Emitted **per sentence,
+    streamed while she is still generating** — expect several per turn, in order;
+    queue them (the reference front end plays them sequentially — never cancel
+    earlier ones when a new one arrives). May contain inline `\e[abc9,def3]`
+    micro-expression tags (see below) — strip them before handing text to a TTS
+    engine, and time the parsed pulses to playback position.
 
 ### Micro-expression tags — `\e[abc9]`
 
