@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { Logger } from "../logger.js";
 import { resolveApiKey, defaultBaseUrl } from "../drivers/driver-factory.js";
 import { loadRuntimeBoot, assembleSystemPrompt, discoverExtensions } from "../boot/system-prompt.js";
-import { inferProvider, defaultModel } from "../model-config.js";
+import { inferProvider, defaultModel, resolveModelAlias } from "../model-config.js";
 import { groError, asError, errorLogFields } from "../errors.js";
 import { getGroVersion } from "../tools/version.js";
 import type { GroConfig } from "../gro-types.js";
@@ -232,7 +232,12 @@ export function loadConfig(): GroConfig {
 
   return {
     provider,
-    model: flags.model || process.env.AGENT_MODEL || defaultModel(provider),
+    // Resolve short aliases (e.g. "grok4" -> "grok-4-0709") here, once, so cfg.model
+    // is always a canonical model ID everywhere downstream. Previously this stayed
+    // unresolved, which silently broke the tier ladder's "respect an explicit -m as
+    // a floor" logic (inferModelTier() checks against resolved IDs, so it couldn't
+    // recognize a raw alias) — an explicit -m could get overridden by tier selection.
+    model: resolveModelAlias(flags.model || process.env.AGENT_MODEL || defaultModel(provider)),
     baseUrl: flags.baseUrl || defaultBaseUrl(provider),
     apiKey,
     systemPrompt,
