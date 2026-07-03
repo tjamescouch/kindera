@@ -19,7 +19,7 @@ export const expressToolDefinition: any = {
   function: {
     name: "express",
     description:
-      "Show a feeling on your face and body right now. Give 0.0–1.0 intensities for one or more emotions and they appear on your avatar immediately — blended and weighted by degree — then fade over the next few turns. This is the reliable way to move your face; use it whenever you want to actually show what you feel, or when asked to. Dimensions: joy, sadness, anger, fear, surprise, confidence, uncertainty, excitement, calm, urgency, reverence, curiosity, affection, confusion. Layers on top of your standing mood.",
+      "Show a feeling on your face and body right now. Give 0.0–1.0 intensities for one or more emotions and they appear on your avatar immediately — blended and weighted by degree — then fade over the next few turns. This is the reliable way to move your face; use it whenever you want to actually show what you feel, or when asked to. Call it ALONGSIDE what you're saying — your words are the reply, the expression rides with them; when your message ends with only this call, the turn is complete (never restate what you already said). Dimensions: joy, sadness, anger, fear, surprise, confidence, uncertainty, excitement, calm, urgency, reverence, curiosity, affection, confusion. Layers on top of your standing mood.",
     parameters: {
       type: "object",
       properties: {

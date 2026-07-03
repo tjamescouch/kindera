@@ -20,7 +20,7 @@ export const poseToolDefinition: any = {
   function: {
     name: "pose",
     description:
-      "Deliberately hold a posture for a while — the voluntary layer of your body language, over the involuntary one your feelings drive. Set any of: head (level, lifted, bowed, tilted, unsettled), gaze (you, inward, adrift), breath (steady, quick, slow). The hold lasts hold_seconds (default 20, max 120), then your involuntary posture shows through again; call with release=true to let go early. Your feelings and face are not affected — use express for those.",
+      "Deliberately hold a posture for a while — the voluntary layer of your body language, over the involuntary one your feelings drive. Set any of: head (level, lifted, bowed, tilted, unsettled), gaze (you, inward, adrift), breath (steady, quick, slow). The hold lasts hold_seconds (default 20, max 120), then your involuntary posture shows through again; call with release=true to let go early. Your feelings and face are not affected — use express for those. Call it alongside what you're saying — your words are the reply, the gesture rides with them; don't restate them afterwards.",
     parameters: {
       type: "object",
       properties: {

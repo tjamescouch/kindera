@@ -1542,6 +1542,12 @@ async function executeTurn(
       } catch { /* invalid args reported at dispatch */ }
     }
     let expressExecutedThisRound = false;
+    // Rounds of text + purely expressive tools end the turn after execution (see
+    // gesture short-circuit below) — computed here so tool-result handling knows.
+    const GESTURE_TOOLS = new Set(["express", "pose", "set_mood"]);
+    const gestureOnlyRound = !cfg.persistent
+      && output.toolCalls.length > 0
+      && output.toolCalls.every(tc => GESTURE_TOOLS.has(tc.function.name));
 
     // Proactive pre-tool compaction: if context is already pressured,
     // compact now so tool results have room to land without triggering
@@ -1759,6 +1765,14 @@ async function executeTurn(
         }
       }
 
+      // Continuity: her pre-tool words already streamed to the person (text and
+      // voice) in real time. Models habitually restate them after tool results —
+      // tell her not to, once, on the round's last result.
+      const isLastToolCall = tc === output.toolCalls[output.toolCalls.length - 1];
+      if (isLastToolCall && !gestureOnlyRound && (cleanText || "").trim().length > 0) {
+        result += "\n\n[Everything you said before these tool calls was already shown and spoken to them in real time. Don't restate or rephrase it — continue from here, or end your turn.]";
+      }
+
       // Feed tool result back into memory (protected from compaction until model processes it)
       const toolResultMsg: import("./drivers/types.js").ChatMessage = {
         role: "tool",
@@ -1806,6 +1820,16 @@ async function executeTurn(
     // messages can be compacted normally in future rounds.
     memory.clearProtectedMessages();
     spendMeter.recordToolCalls(output.toolCalls.length);
+
+    // Gesture short-circuit (companion mode): when her words came WITH purely
+    // expressive tools, the words were the reply and the gesture rode along —
+    // don't call the model again just to have it restate the same paragraph
+    // (the observed failure mode: narrate → express() → near-identical restatement).
+    if (gestureOnlyRound && (cleanText || "").trim().length > 0) {
+      Logger.telemetry("Gesture short-circuit: text + expressive tools only — turn complete");
+      brokeCleanly = true;
+      break;
+    }
 
     // Check for violations (idle + same-tool-loop)
     if (violations) {
