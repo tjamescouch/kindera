@@ -10,15 +10,19 @@ SCRATCH = WORK + ""
 IN_BLEND = SCRATCH + "/kaldera_stageA.blend"
 OUT_BLEND = SCRATCH + "/kaldera_stageB.blend"
 
+# Weights are what the expression looks like at FULL blend (weight 1.0) — the
+# renderer holds `happy` near 1.0 whenever joy/affection run high, so tune for
+# "pleasant at maximum", not "maximum smile". (v1 baked mouthSmile .9 / cheekSquint
+# .5 and read as an uncanny grin whenever she was genuinely happy.)
 PRESETS = {
-    "happy":     {"mouthSmileLeft": .9, "mouthSmileRight": .9, "cheekSquintLeft": .5, "cheekSquintRight": .5,
-                  "eyeSquintLeft": .3, "eyeSquintRight": .3, "browInnerUp": .15},
+    "happy":     {"mouthSmileLeft": .5, "mouthSmileRight": .5, "cheekSquintLeft": .28, "cheekSquintRight": .28,
+                  "eyeSquintLeft": .18, "eyeSquintRight": .18, "browInnerUp": .05},
     "angry":     {"browDownLeft": .95, "browDownRight": .95, "eyeSquintLeft": .45, "eyeSquintRight": .45,
                   "noseSneerLeft": .35, "noseSneerRight": .35, "mouthFrownLeft": .5, "mouthFrownRight": .5,
                   "mouthPressLeft": .35, "mouthPressRight": .35},
     "sad":       {"browInnerUp": .8, "mouthFrownLeft": .75, "mouthFrownRight": .75, "mouthShrugLower": .35,
                   "eyeSquintLeft": .15, "eyeSquintRight": .15},
-    "relaxed":   {"mouthSmileLeft": .4, "mouthSmileRight": .4, "eyeSquintLeft": .25, "eyeSquintRight": .25},
+    "relaxed":   {"mouthSmileLeft": .28, "mouthSmileRight": .28, "eyeSquintLeft": .2, "eyeSquintRight": .2},
     "surprised": {"browInnerUp": .85, "browOuterUpLeft": .85, "browOuterUpRight": .85, "eyeWideLeft": .9,
                   "eyeWideRight": .9, "jawOpen": .3, "mouthFunnel": .25},
     "aa":        {"jawOpen": .65},
