@@ -99,6 +99,10 @@ const rim = new THREE.PointLight(0x0e7c7b, 1.1, 20); rim.position.set(-3, -1, -2
 // active emotion, not one dominant expression. three-vrm normalizes VRM0 preset
 // names (joy/fun/sorrow) to these VRM1 names transparently, and setValue() on a
 // preset a given mesh doesn't define is a safe no-op.
+// Global damping on the five emotional presets as applied to the VRM mesh —
+// the realistic face reads better understated (does not affect blink/aa).
+const EXPR_DAMP = 0.5;
+
 const EXPR = {
   joy:        { happy: 1.00 },
   affection:  { happy: 0.70, relaxed: 0.30 },
@@ -272,8 +276,8 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
       if (headBone) {
         const headPos = new THREE.Vector3();
         headBone.getWorldPosition(headPos);
-        camera.position.set(0, headPos.y - 0.15, headPos.z + FACING * 1.8);
-        camera.lookAt(0, headPos.y - 0.15, headPos.z);
+        camera.position.set(0, headPos.y - 0.05, headPos.z + FACING * 0.9);
+        camera.lookAt(0, headPos.y - 0.05, headPos.z);
         gazeBase.set(0, headPos.y, headPos.z + FACING * 2);
         gazeTargetObj.position.copy(gazeBase);
 
@@ -742,7 +746,9 @@ function frame() {
   const aa = speaking ? Math.max(baseOpen, clamp(mouthDrive, 0, 1)) : baseOpen;
 
   if (vrm) {
-    for (const name of EXPR_NAMES) vrm.expressionManager?.setValue(name, curExpr[name]);
+    // EXPR_DAMP scales the emotional presets only — blink must still fully close
+    // and aa must still fully open during speech.
+    for (const name of EXPR_NAMES) vrm.expressionManager?.setValue(name, curExpr[name] * EXPR_DAMP);
     vrm.expressionManager?.setValue("aa", aa);
     vrm.expressionManager?.setValue("blink", blink);
 
