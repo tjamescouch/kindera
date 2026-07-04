@@ -8,3 +8,5 @@ node_modules/
 dist/
 .DS_Store
 .kaldera/
+_learn.md
+social-feed.jsonl

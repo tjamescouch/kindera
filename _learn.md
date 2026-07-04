@@ -1,1 +1,0 @@
-- User\'s favorite color is teal.

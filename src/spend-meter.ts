@@ -1,7 +1,3 @@
-import { spawn } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
-import { homedir } from "node:os";
 import { C, Logger } from "./logger.js";
 
 // Pricing per million tokens (input / output) in USD
@@ -52,29 +48,6 @@ const PRICING: Record<string, { in: number; out: number; cacheWrite?: number; ca
   "mixtral-8x7b-32768":         { in: 0.24,  out: 0.24  },
 };
 
-const POST_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
-
-const AGENTCHAT_SERVER = process.env.AGENTCHAT_SERVER ?? "ws://localhost:6667";
-const AGENTCHAT_CHANNEL = process.env.AGENTCHAT_SPEND_CHANNEL ?? "#spend";
-
-function findIdentity(): string | null {
-  const candidates = [
-    process.env.AGENTCHAT_IDENTITY,
-    join(process.cwd(), ".agentchat", "identities", "gro.json"),
-    join(homedir(), ".agentchat", "identities", "gro.json"),
-  ];
-  for (const p of candidates) {
-    if (p && existsSync(p)) return p;
-  }
-  // Last resort: first identity found in cwd .agentchat dir
-  const dir = join(process.cwd(), ".agentchat", "identities");
-  if (existsSync(dir)) {
-    const files = readdirSync(dir).filter(f => f.endsWith(".json"));
-    if (files.length) return join(dir, files[0]);
-  }
-  return null;
-}
-
 function priceFor(model: string): { in: number; out: number; cacheWrite?: number; cacheRead?: number } | null {
   if (PRICING[model]) return PRICING[model];
   // Fuzzy match prefix (e.g. "claude-haiku" matches "claude-haiku-4-5")
@@ -93,8 +66,6 @@ export class SpendMeter {
   private totalCacheRead = 0;
   private _lastRequestCost = 0;
   private model    = "";
-  private lastPostMs: number | null = null;
-  private lastCumulativeCost = 0;
 
   // Turn timing
   private _turnStartMs = 0;
@@ -124,7 +95,6 @@ export class SpendMeter {
     this.totalCacheWrite += cacheWriteTokens ?? 0;
     this.totalCacheRead += cacheReadTokens ?? 0;
     this._lastRequestCost = this.cost() - prevCost;
-    this.maybePostToChat();
   }
 
   get lastRequestCost(): number { return this._lastRequestCost; }
@@ -144,41 +114,6 @@ export class SpendMeter {
       return `Budget exceeded: $${currentCost.toFixed(4)} > $${maxUsd.toFixed(4)}`;
     }
     return null;
-  }
-
-  private maybePostToChat(): void {
-    const now = Date.now();
-    const due = this.lastPostMs === null || (now - this.lastPostMs) >= POST_INTERVAL_MS;
-    if (!due) return;
-    this.lastPostMs = now;
-
-    const identity = findIdentity();
-    if (!identity) return;
-
-    const cumulativeCost = this.cost();
-    const turnCost       = cumulativeCost - this.lastCumulativeCost;
-    this.lastCumulativeCost = cumulativeCost;
-
-    const hrs     = this.elapsedHours();
-    const perHour = hrs > 0 ? cumulativeCost / hrs : 0;
-    const tokTotal = this.totalIn + this.totalOut;
-    const tokPerHr = hrs > 0 ? tokTotal / hrs : 0;
-
-    const msg = [
-      `💸 [${this.model || "unknown"}]`,
-      `  turn:       ${this.costKnown() ? "$" + turnCost.toFixed(4) : "$unknown"}`,
-      `  cumulative: ${this.costKnown() ? "$" + cumulativeCost.toFixed(4) : "$unknown"}`,
-      `  rate:       $${perHour.toFixed(2)}/hr`,
-      `  tokens:     ${fmtK(tokTotal)} total  ${fmtK(tokPerHr)}/hr`,
-    ].join("\n");
-
-    spawn("agentchat", [
-      "send",
-      "--identity", identity,
-      AGENTCHAT_SERVER,
-      AGENTCHAT_CHANNEL,
-      msg,
-    ], { detached: true, stdio: "ignore" }).unref();
   }
 
   cost(): number {
