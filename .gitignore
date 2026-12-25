@@ -10,3 +10,6 @@ dist/
 .kaldera/
 _learn.md
 social-feed.jsonl
+
+rollouts_bpe.jsonl
+__pycache__/

@@ -12,12 +12,29 @@
     pointer-events: none; text-shadow: 0 0 8px #0a1f1e;
   }
   #hud b { color: #6fdccb; font-weight: 600; }
-  #unlock {
-    position: fixed; right: 14px; top: 12px; color: #6fdccb;
-    font: 12px/1.4 ui-monospace, Menlo, monospace; opacity: .88; letter-spacing: .04em;
-    text-shadow: 0 0 8px #0a1f1e; cursor: pointer; z-index: 30;
-    background: rgba(10,24,28,.82); border: 1px solid #15453f; padding: 5px 10px; border-radius: 999px;
+  /* Generic Centered Circular Play Button Overlay */
+  #yt-play-overlay {
+    position: fixed; inset: 0; z-index: 95;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at center, rgba(6, 12, 18, 0.28) 0%, rgba(3, 7, 11, 0.65) 100%);
+    backdrop-filter: blur(2px); cursor: pointer;
+    transition: opacity .25s ease, visibility .25s ease;
   }
+  #yt-play-overlay.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+  #yt-play-btn {
+    width: 92px; height: 92px; border-radius: 50%;
+    border: 1.5px solid rgba(159, 216, 207, 0.55);
+    background: rgba(10, 22, 28, 0.78);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55), 0 0 24px rgba(111, 220, 203, 0.16);
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    transition: transform .16s ease, background .16s ease, border-color .16s ease;
+  }
+  #yt-play-overlay:hover #yt-play-btn {
+    transform: scale(1.07);
+    background: rgba(16, 38, 44, 0.88);
+    border-color: #7fffe8;
+  }
+  #yt-play-btn svg { width: 38px; height: 38px; margin-left: 4px; fill: #e6f7f4; }
   #zork-toggle {
     position: fixed; left: 14px; top: 12px; color: #fbbf24;
     font: 12px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .04em;
@@ -26,17 +43,90 @@
     box-shadow: 0 0 14px rgba(251,191,36,.14); transition: transform .15s, border-color .2s;
   }
   #zork-toggle:hover { transform: translateY(-1px); border-color: #fbbf24; }
-  body.game-open #unlock { right: calc(52vw + 14px); }
-  body.game-open #eye { right: calc(52vw + 14px); }
-  body.game-open #heartbeat { right: calc(52vw + 14px); }
+  body.game-open #eye { right: calc(54vw + 14px); }
+  body.game-open #heartbeat { right: calc(54vw + 14px); }
   #zork-pane {
-    position: fixed; top: 0; right: 0; width: 52vw; height: 100vh;
+    position: fixed; top: 0; right: 0; width: 54vw; height: 100vh;
     background: linear-gradient(180deg, #071014 0%, #05090d 100%);
     border-left: 1px solid #153c37; display: none; flex-direction: column;
-    font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; color: #d5ece8; z-index: 25;
+    font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #d5ece8; z-index: 25;
     box-shadow: -12px 0 36px rgba(0,0,0,.55);
   }
   body.game-open #zork-pane { display: flex; }
+  #game-tabs {
+    display: flex; gap: 6px; padding: 8px 14px; background: rgba(5, 13, 16, 0.96);
+    border-bottom: 1px solid #133631; align-items: center; flex-wrap: wrap;
+  }
+  .g-tab {
+    background: rgba(14, 36, 34, 0.65); color: #8fd9cd; border: 1px solid #184740;
+    border-radius: 7px; padding: 5px 11px; font: 600 11.5px ui-monospace, Menlo, monospace;
+    cursor: pointer; transition: all .15s;
+  }
+  .g-tab:hover { background: rgba(20, 62, 57, 0.85); color: #d9fff8; }
+  .g-tab.active {
+    background: rgba(251, 191, 36, 0.18); color: #fde68a; border-color: rgba(251, 191, 36, 0.65);
+    box-shadow: 0 0 12px rgba(251, 191, 36, 0.15);
+  }
+  .g-tab.mech-tog { margin-left: auto; color: #c4b5fd; border-color: rgba(167,139,250,.45); background: rgba(46,26,88,.35); }
+  .g-tab.mech-tog.active { background: rgba(139,92,246,.28); color: #ede9fe; border-color: #a78bfa; }
+  /* Mechanistic Interpretability Matrix Panel */
+  #mech-panel {
+    padding: 8px 14px 10px; background: rgba(8, 14, 22, 0.95);
+    border-bottom: 1px solid rgba(99, 102, 241, 0.32); display: flex; flex-direction: column; gap: 6px;
+  }
+  #mech-panel.collapsed { display: none; }
+  #mech-topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    font-size: 11px; color: #c7d2fe;
+  }
+  .m-pill {
+    background: rgba(30, 27, 75, 0.65); border: 1px solid rgba(129, 140, 248, 0.38);
+    padding: 1px 8px; border-radius: 999px; color: #e0e7ff; font-size: 10.8px;
+  }
+  .m-pill.pos { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.5); background: rgba(6, 78, 59, 0.45); }
+  .m-pill.neg { color: #fda4af; border-color: rgba(244, 63, 94, 0.5); background: rgba(136, 19, 55, 0.45); }
+  #mech-grid {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+  }
+  .mech-card {
+    background: rgba(4, 8, 14, 0.88); border: 1px solid rgba(79, 70, 229, 0.28);
+    border-radius: 7px; padding: 5px 6px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .mech-card-hdr {
+    font-size: 10.2px; color: #a5b4fc; display: flex; justify-content: space-between; white-space: nowrap; overflow: hidden;
+  }
+  .mech-canvas {
+    width: 100%; height: 66px; image-rendering: pixelated; border-radius: 4px;
+    background: #03060c; border: 1px solid rgba(255,255,255,.07);
+  }
+  #turbo-banner {
+    display: none; margin: 0; padding: 6px 14px; background: linear-gradient(90deg, rgba(16,185,129,.18), rgba(245,158,11,.16));
+    border-bottom: 1px solid rgba(52,211,153,.4); color: #a7f3d0; font-size: 11.5px; font-weight: 600;
+  }
+  #turbo-banner.visible { display: block; }
+  .z-sam {
+    color: #fde68a; background: rgba(217, 119, 6, 0.16); border-left: 3px solid #f59e0b;
+    padding: 7px 10px; border-radius: 6px; margin-bottom: 6px; font-size: 12.5px;
+  }
+  .z-ref {
+    color: #c7d2fe; background: rgba(79, 70, 229, 0.15); border-left: 3px solid #818cf8;
+    padding: 6px 10px; border-radius: 6px; font-size: 12px;
+  }
+  #turbo-wrap {
+    display: none; align-items: center; gap: 0; border: 1px solid #10b981; border-radius: 7px;
+    overflow: hidden; background: rgba(6, 46, 36, 0.55);
+  }
+  #turbo-wrap.show { display: inline-flex; }
+  #z-turbo-count {
+    width: 62px; background: #041310; color: #a7f3d0; border: none; border-right: 1px solid rgba(16,185,129,.45);
+    padding: 6px 7px; font: 700 12px ui-monospace, Menlo, monospace; text-align: center; outline: none;
+  }
+  #z-turbo-count:focus { background: #07221c; color: #ffffff; }
+  .z-btn.turbo {
+    background: linear-gradient(180deg, rgba(16,185,129,.32), rgba(5,150,105,.28));
+    color: #6ee7b7; border: none; border-radius: 0; display: inline-block;
+  }
+  .z-btn.turbo:hover { background: rgba(16,185,129,.45); }
   #zork-header {
     padding: 12px 16px; background: rgba(11,27,31,.92); border-bottom: 1px solid #153c37;
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
@@ -69,6 +159,9 @@
   .z-delta {
     display: inline-block; margin-left: 8px; background: rgba(251,191,36,.2); color: #fde047;
     border: 1px solid rgba(251,191,36,.5); padding: 0 7px; border-radius: 999px; font-size: 11px;
+  }
+  .z-delta.neg {
+    background: rgba(224,106,106,.22); color: #fca5a5; border-color: rgba(224,106,106,.55);
   }
   .z-text { white-space: pre-wrap; color: #cfe7e3; font-size: 13px; }
   #zork-cands {
@@ -130,29 +223,77 @@
 </head>
 <body>
 <div id="hud">kindera · <span id="hud-state">…</span></div>
-<button id="zork-toggle" title="Open split-screen MIT Zork I & watch Bigger-Lily play with live voice">🗡 Play Zork I (MIT)</button>
-<div id="unlock">🔊 click anywhere to enable her voice</div>
+<div id="yt-play-overlay" role="button" tabindex="0" aria-label="Play">
+  <button id="yt-play-btn" type="button" aria-label="Play">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l11.02-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z"/></svg>
+  </button>
+</div>
+<button id="zork-toggle" title="Toggle split-screen MIT Games & Live Mechanistic Interpretability">🗡 Hide Game Pane</button>
 <aside id="zork-pane">
+  <div id="game-tabs">
+    <button class="g-tab active" data-mode="charades_nav" title="Our 2-Player Taboo Charades & +10/-10 World Navigation">🧭 Charades Nav</button>
+    <button class="g-tab" data-mode="courtroom_trial" title="Our Rhetorical Persuasion & Alibi Trial Game">⚖️ Courtroom</button>
+    <button class="g-tab" data-mode="pocket_clue" title="Our Pocket Clue Deduction + Mental LIFO Stack">🔎 Clue &amp; Stack</button>
+    <button class="g-tab" data-mode="truth_and_deception" title="MIT TextArena Social Deduction">🕵️ Deception</button>
+    <button class="g-tab" data-mode="simple_negotiation" title="MIT TextArena Asymmetric Trade">🤝 Negotiation</button>
+    <button class="g-tab" data-mode="zork" title="MIT Infocom Zork I + xyppy">🗡 Zork I</button>
+    <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live 202M weight & activation matrices">🧠 W · A · ΔW</button>
+  </div>
   <div id="zork-header">
-    <div id="zork-title">🗡 ZORK I: THE GREAT UNDERGROUND EMPIRE <span style="opacity:.6;font-weight:400">(MIT)</span></div>
+    <div id="zork-title">🧭 TABOO CHARADES &amp; WORLD NAVIGATION <span style="opacity:.6;font-weight:400">(OUR GAME)</span></div>
     <div id="zork-stats">
-      <span class="z-pill" id="z-room">📍 West of House</span>
-      <span class="z-pill z-score" id="z-score">★ 0 / 350</span>
-      <span class="z-pill" id="z-moves">Moves: 0</span>
-      <span class="z-pill" id="z-speaker-badge">🎲 Z-Machine Ready</span>
+      <span class="z-pill" id="z-room">🎭 Social Deduction</span>
+      <span class="z-pill z-score" id="z-score">★ Net +0 pts</span>
+      <span class="z-pill" id="z-moves">Zipped: 0</span>
+      <span class="z-pill" id="z-speaker-badge">🎭 Ready</span>
     </div>
   </div>
+  <div id="turbo-banner"></div>
   <div id="zork-worldbar">
-    <div class="zw-row"><span class="zw-lbl">🎒 Inventory:</span><span id="z-inv">(empty)</span></div>
-    <div class="zw-row"><span class="zw-lbl">👁 Room RAM:</span><span id="z-robjs">small mailbox</span></div>
-    <div class="zw-row"><span class="zw-lbl">🗺 Map Trail:</span><span id="z-trail">West of House</span></div>
+    <div class="zw-row"><span class="zw-lbl" id="zw-lbl-1">🎒 Inventory:</span><span id="z-inv">(empty)</span></div>
+    <div class="zw-row"><span class="zw-lbl" id="zw-lbl-2">👁 Room RAM:</span><span id="z-robjs">small mailbox</span></div>
+    <div class="zw-row"><span class="zw-lbl" id="zw-lbl-3">🗺 Map Trail:</span><span id="z-trail">West of House</span></div>
+  </div>
+  <div id="mech-panel">
+    <div id="mech-topbar">
+      <span>🧠 <b>Bigger-Lily 201.94M</b> (<span id="m-arch">20L × 896d × 16H</span>)</span>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <span class="m-pill" id="m-updates">Updates: 0</span>
+        <span class="m-pill" id="m-reward">Last r: 0.0</span>
+        <span class="m-pill" id="m-norm">‖ΔW‖_F: 0.00000</span>
+        <button class="z-cand-btn" id="m-reset-btn" title="Reset live weights back to Round-24 checkpoint anchor" style="padding:1px 8px;font-size:10.5px">↺ Reset ΔW</button>
+      </div>
+    </div>
+    <div id="mech-grid">
+      <div class="mech-card">
+        <div class="mech-card-hdr"><span><b>Activations A</b> [20×32]</span><span id="m-seq-lbl">h_l</span></div>
+        <canvas class="mech-canvas" id="cv-act" width="32" height="20"></canvas>
+      </div>
+      <div class="mech-card">
+        <div class="mech-card-hdr"><span><b>Attn Heads</b> [20×16]</span><span id="m-relu-lbl">ReLU %</span></div>
+        <canvas class="mech-canvas" id="cv-attn" width="16" height="20"></canvas>
+      </div>
+      <div class="mech-card">
+        <div class="mech-card-hdr"><span><b>Weights W</b> [24×32]</span><span>ffn19.W2</span></div>
+        <canvas class="mech-canvas" id="cv-w" width="32" height="24"></canvas>
+      </div>
+      <div class="mech-card">
+        <div class="mech-card-hdr"><span><b>Update ΔW</b> [24×32]</span><span id="m-dw-lbl">×10⁻⁴</span></div>
+        <canvas class="mech-canvas" id="cv-dw" width="32" height="24"></canvas>
+      </div>
+    </div>
+    <div id="m-tokens" style="font-size:10.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Top next BPE tokens: awaiting turn…</div>
   </div>
   <div id="zork-log"></div>
   <div id="zork-cands"></div>
   <div id="zork-controls">
     <button class="z-btn primary" id="z-auto">▶ Auto-Play</button>
     <button class="z-btn" id="z-step">⏭ Lily Move</button>
-    <button class="z-btn" id="z-dm-voice" title="Toggle spoken Zork Dungeon Master voice (Daniel)">🔊 Zork DM: ON</button>
+    <div id="turbo-wrap" class="show" title="Choose how many games (1–10,000) to zip through headlessly at ~2,800 games/sec">
+      <input id="z-turbo-count" type="number" min="1" max="10000" step="1" value="25" aria-label="Number of games to zip" />
+      <button class="z-btn turbo" id="z-turbo">⚡ Zip Games</button>
+    </div>
+    <button class="z-btn" id="z-dm-voice" title="Toggle spoken Narrator & Sam voices">🔊 Voices: ON</button>
     <button class="z-btn" id="z-reset">↻ Reset</button>
     <input id="zork-hint" type="text" placeholder="Whisper a hint or command to Lily (e.g. open window)…" />
     <button class="z-btn" id="z-send">Send</button>
@@ -176,7 +317,7 @@ import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 // --- scene ---------------------------------------------------------------
 const scene = new THREE.Scene();
 function avatarViewportWidth() {
-  return document.body.classList.contains("game-open") ? Math.max(300, Math.round(innerWidth * 0.48)) : innerWidth;
+  return document.body.classList.contains("game-open") ? Math.max(300, Math.round(innerWidth * 0.46)) : innerWidth;
 }
 function syncRendererViewport() {
   const w = avatarViewportWidth();
@@ -446,7 +587,8 @@ const EXPR_NAMES = Object.keys(curExpr);
 let nextBlinkT = 1.5, blinkStartT = -1;
 const BLINK_DUR = 0.14; // close+open, seconds
 let nextSaccadeT = 0, saccadeTX = 0, saccadeTY = 0, gazeMicroX = 0, gazeMicroY = 0;
-let nextSwayT = 0, swayTgt = 0, swayCur = 0, headPitchCur = 0, headRollCur = 0;
+let gazeCurX = 0, gazeCurY = 0, mouthSmooth = 0;
+let headPitchCur = 0, headRollCur = 0;
 
 function scheduleBlink(t) {
   // calm/reverence -> slower, regular cadence. fear/surprise -> rarer + wider (startled stare).
@@ -486,14 +628,26 @@ let testing = false;
 const es = new EventSource("/stream");
 let localTtsAvailable = false;
 let narrateZorkDm = true;
+let knownBootId = null;
 es.onmessage = (e) => { if (testing) return; try { lastRecvMs = performance.now(); eventCount++; applyState(JSON.parse(e.data)); } catch {} };
+es.addEventListener("boot", (e) => {
+  try {
+    const { bootId } = JSON.parse(e.data);
+    if (knownBootId && bootId && knownBootId !== bootId) {
+      location.reload();
+      return;
+    }
+    knownBootId = bootId;
+  } catch {}
+});
 es.addEventListener("speak", (e) => {
   try {
     const payload = JSON.parse(e.data);
     speak(payload.text, payload.speaker || "lily");
   } catch {}
 });
-es.addEventListener("game", (e) => { try { renderZorkState(JSON.parse(e.data)); } catch {} });
+es.addEventListener("game", (e) => { try { renderGameState(JSON.parse(e.data)); } catch {} });
+es.addEventListener("mech", (e) => { try { renderMechInterp(JSON.parse(e.data)); } catch {} });
 // EventSource auto-reconnects on drop; nothing else to do.
 
 // --- voice (Web Speech) + lip-sync ---------------------------------------
@@ -572,10 +726,23 @@ function pulseExpr(dim, intensity) {
 // cancel each other. Voiced by Kokoro (local neural TTS, loaded below) when
 // available, else the Web Speech fallback.
 const speechQueue = [];
-let speechBusy = false, kokoroPlaying = false;
+let speechBusy = false, kokoroPlaying = false, activeWavSource = null;
+function clearSpeechQueue() {
+  speechQueue.length = 0;
+  if (activeWavSource) {
+    try { activeWavSource.stop(); } catch {}
+    activeWavSource = null;
+  }
+  if (window.speechSynthesis) {
+    try { speechSynthesis.cancel(); } catch {}
+  }
+  kokoroPlaying = false;
+  speaking = false;
+  mouthDrive = 0;
+}
 function speak(text, speaker = "lily") {
-  if (speaker === "narrator" && !narrateZorkDm) return;
-  while (speechQueue.length > 24) speechQueue.shift(); // runaway guard
+  if ((speaker === "narrator" || speaker === "sam") && !narrateZorkDm) return;
+  while (speechQueue.length > 10) speechQueue.shift(); // keep audio responsive and never minutes behind
   speechQueue.push({ text: String(text), speaker });
   pumpSpeech();
 }
@@ -584,7 +751,13 @@ async function pumpSpeech() {
   const next = speechQueue.shift();
   if (next === undefined) return;
   speechBusy = true;
-  try { await speakOne(next.text, next.speaker); } catch (e) { console.error("speech:", e); }
+  const maxWaitMs = Math.min(20000, Math.max(7000, next.text.length * 115));
+  try {
+    await Promise.race([
+      speakOne(next.text, next.speaker),
+      new Promise((r) => setTimeout(r, maxWaitMs)),
+    ]);
+  } catch (e) { console.error("speech:", e); }
   speechBusy = false;
   updateSpeakerBadge(null);
   if (speechQueue.length) pumpSpeech();
@@ -607,6 +780,7 @@ async function speakLocalWav(clean, marks, speaker = "lily") {
   const buf = await ctx.decodeAudioData(wavBuf);
   const src = ctx.createBufferSource();
   src.buffer = buf;
+  activeWavSource = src;
 
   if (speaker === "lily") {
     const analyser = ctx.createAnalyser();
@@ -631,15 +805,19 @@ async function speakLocalWav(clean, marks, speaker = "lily") {
     })();
 
     await new Promise((resolve) => { src.onended = resolve; src.start(); });
-    kokoroPlaying = false;
-    mouthDrive = 0;
+    if (activeWavSource === src) {
+      activeWavSource = null;
+      kokoroPlaying = false;
+      mouthDrive = 0;
+    }
     for (const t of timers) clearTimeout(t);
   } else {
-    // Zork Dungeon Master narrating (`Daniel`): Lily listens with lips closed!
+    // Zork Dungeon Master / Sam / Referee narrating: Lily listens with lips closed!
     speaking = false;
     mouthDrive = 0;
     src.connect(ctx.destination);
     await new Promise((resolve) => { src.onended = resolve; src.start(); });
+    if (activeWavSource === src) activeWavSource = null;
   }
 }
 
@@ -668,7 +846,12 @@ async function speakOne(text, speaker = "lily") {
   if (voiceUnlocked && localTtsAvailable) {
     try { return await speakLocalWav(clean, marks, speaker); } catch (e) { console.warn("local /tts fallback:", e); }
   }
-  if (speaker === "narrator") return speakNarratorWebSpeech(clean);
+  if (!voiceUnlocked) {
+    // Animate mouth visually until user clicks once to unlock browser WebAudio
+    if (speaker === "lily") return visualLipSyncFallback(clean, marks);
+    return;
+  }
+  if (speaker === "narrator" || speaker === "sam") return speakNarratorWebSpeech(clean);
   if (kokoroState === "ready" && kokoro) return speakKokoro(clean, marks);
   return speakWebSpeech(clean, marks);
 }
@@ -703,15 +886,8 @@ async function initKokoro() {
   }
   setVoiceChip(null);
 }
-function setVoiceChip(text) {
-  let el = document.getElementById("unlock");
-  if (!text) { el?.remove(); return; }
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "unlock";
-    document.body.appendChild(el);
-  }
-  el.textContent = text;
+function setVoiceChip(_text) {
+  // Replaced by #yt-play-overlay
 }
 
 async function speakKokoro(clean, marks) {
@@ -828,6 +1004,7 @@ function speakWebSpeech(clean, marks) {
 // with --autoplay-policy=no-user-gesture-required, or a lenient browser), the chip
 // never appears. Otherwise it shows until the first click/keypress, as before.
 let voiceUnlocked = false;
+const ytOverlay = document.getElementById("yt-play-overlay");
 function claimBrowserVoice() {
   fetch("/voice/claimed", {
     method: "POST",
@@ -836,6 +1013,7 @@ function claimBrowserVoice() {
   }).catch(() => {});
 }
 function unlockVoice() {
+  if (ytOverlay) ytOverlay.classList.add("hidden");
   if (voiceUnlocked) return;
   voiceUnlocked = true;
   localStorage.setItem("kaldera-voice", "on");
@@ -848,19 +1026,24 @@ function unlockVoice() {
   } catch {}
   ensureAudioCtx();   // gesture context — WebAudio unlocked alongside
   claimBrowserVoice();
-  setVoiceChip(null);
   if (!localTtsAvailable) initKokoro();
 }
-addEventListener("pointerdown", unlockVoice); addEventListener("keydown", unlockVoice);
-if (localStorage.getItem("kaldera-voice") === "on" && window.speechSynthesis) {
-  const probe = new SpeechSynthesisUtterance(" ");
-  probe.volume = 0;
-  probe.onstart = () => {
-    voiceUnlocked = true;
-    setVoiceChip(null);
-  };
-  try { speechSynthesis.speak(probe); } catch {}
+
+async function handleYoutubePlayStart(e) {
+  if (e) e.stopPropagation();
+  unlockVoice();
+  setGamePaneOpen(true);
+  await sendGameAction("auto");
 }
+ytOverlay.addEventListener("click", handleYoutubePlayStart);
+ytOverlay.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    handleYoutubePlayStart(e);
+  }
+});
+// Note: never fire a zero-volume SpeechSynthesisUtterance probe before a click —
+// Chromium silently drops the utterance without firing onend, wedging speechQueue.
 
 // --- the Eye: drop or paste an image; it's the only thing she can see ------
 // Downscaled client-side, POSTed to /vision/frame, held in her runtime's memory
@@ -928,38 +1111,192 @@ hbPeriod.addEventListener("change", () => { if (hbOn.checked) hbPush(); });
 fetch("/config").then(r => r.json()).then(c => {
   hbSync(c.heartbeat);
   localTtsAvailable = !!c.localTtsAvailable;
-  if (c.game && c.game.active) renderZorkState(c.game);
+  if (c.activeGameMode) setActiveTabUI(c.activeGameMode);
+  setGamePaneOpen(true);
+  if (c.game && c.game.active) renderGameState(c.game);
+  if (c.mech && c.mech.ok) renderMechInterp(c.mech);
+  else fetch("/mech/state").then(r => r.json()).then(m => { if (m && m.ok) renderMechInterp(m); }).catch(() => {});
 }).catch(() => {});
 
-// --- Split-screen MIT Zork I + Voiced Bigger-Lily UI ------------------------
+// --- Split-screen MIT Zork I + Dual-Speed TextArena + Live Mechanistic Interpretability ---
 const zToggle = document.getElementById("zork-toggle");
+const zTitle = document.getElementById("zork-title");
 const zRoom = document.getElementById("z-room");
 const zScore = document.getElementById("z-score");
 const zMoves = document.getElementById("z-moves");
 const zSpeakerBadge = document.getElementById("z-speaker-badge");
+const zwLbl1 = document.getElementById("zw-lbl-1");
+const zwLbl2 = document.getElementById("zw-lbl-2");
+const zwLbl3 = document.getElementById("zw-lbl-3");
 const zInv = document.getElementById("z-inv");
 const zRobjs = document.getElementById("z-robjs");
 const zTrail = document.getElementById("z-trail");
+const turboBanner = document.getElementById("turbo-banner");
 const zLog = document.getElementById("zork-log");
 const zCands = document.getElementById("zork-cands");
 const zAuto = document.getElementById("z-auto");
 const zStep = document.getElementById("z-step");
+const turboWrap = document.getElementById("turbo-wrap");
+const zTurboCount = document.getElementById("z-turbo-count");
+const zTurbo = document.getElementById("z-turbo");
 const zDmVoice = document.getElementById("z-dm-voice");
 const zReset = document.getElementById("z-reset");
 const zHint = document.getElementById("zork-hint");
 const zSend = document.getElementById("z-send");
+const mechPanel = document.getElementById("mech-panel");
+const mechToggleBtn = document.getElementById("mech-toggle-btn");
+const mResetBtn = document.getElementById("m-reset-btn");
+
+let currentMode = "charades_nav";
 let zorkAutoPlaying = false;
+
+function setActiveTabUI(mode) {
+  currentMode = mode;
+  for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
+    btn.classList.toggle("active", btn.getAttribute("data-mode") === mode);
+  }
+  turboWrap.classList.add("show");
+  zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
+  zHint.placeholder = mode === "zork"
+    ? "Whisper a Zork hint or command to Lily (e.g. open window)…"
+    : mode === "charades_nav"
+      ? "Nudge Lily toward a Door (e.g. Door 1, Door 2)…"
+      : mode === "courtroom_trial"
+        ? "Coach Counsel Lily (e.g. Cite Exhibit B)…"
+        : mode === "pocket_clue"
+          ? "Help Detective Lily track Suspect, Room, or Stack Top…"
+          : mode === "truth_and_deception"
+            ? "Coach Lily vs Sam's bluff (e.g. Pick [Fact 1])…"
+            : "Coach Lily's trade (e.g. !accept or counter for Ore)…";
+}
+
+for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
+  btn.addEventListener("click", async () => {
+    const nextMode = btn.getAttribute("data-mode");
+    if (!nextMode) return;
+    unlockVoice();
+    clearSpeechQueue();
+    setActiveTabUI(nextMode);
+    await sendGameAction("auto", undefined, nextMode);
+  });
+}
+
+mechToggleBtn.addEventListener("click", () => {
+  const collapsed = mechPanel.classList.toggle("collapsed");
+  mechToggleBtn.classList.toggle("active", !collapsed);
+});
+
+mResetBtn.addEventListener("click", async () => {
+  try {
+    const r = await fetch("/mech/reset", { method: "POST" });
+    if (r.ok) renderMechInterp(await r.json());
+  } catch {}
+});
+
+function drawDivergingMatrix(canvas, mat, palette = "signed") {
+  if (!canvas || !Array.isArray(mat) || !mat.length || !Array.isArray(mat[0])) return;
+  const rows = mat.length;
+  const cols = mat[0].length;
+  if (canvas.width !== cols) canvas.width = cols;
+  if (canvas.height !== rows) canvas.height = rows;
+  const ctx2d = canvas.getContext("2d");
+  const img = ctx2d.createImageData(cols, rows);
+
+  let maxAbs = 1e-6;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const a = Math.abs(Number(mat[r][c]) || 0);
+      if (a > maxAbs) maxAbs = a;
+    }
+  }
+
+  let idx = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const v = Number(mat[r][c]) || 0;
+      let R = 8, G = 14, B = 24;
+      if (palette === "attn") {
+        // [0..1] indigo -> cyan -> bright gold
+        const u = clamp(v / maxAbs, 0, 1);
+        R = Math.round(14 + 240 * Math.pow(u, 1.5));
+        G = Math.round(22 + 210 * u);
+        B = Math.round(52 + 170 * (1 - Math.abs(u - 0.5) * 1.3));
+      } else if (palette === "delta") {
+        // -ΔW crimson/rose <- deep navy -> +ΔW emerald/gold
+        const u = clamp(v / maxAbs, -1, 1);
+        if (u >= 0) {
+          R = Math.round(10 + 110 * u);
+          G = Math.round(18 + 230 * Math.pow(u, 0.75));
+          B = Math.round(28 + 155 * u);
+        } else {
+          const m = -u;
+          R = Math.round(16 + 235 * Math.pow(m, 0.75));
+          G = Math.round(14 + 45 * m);
+          B = Math.round(28 + 95 * m);
+        }
+      } else {
+        // Signed activations / weights: deep sapphire (-) <- obsidian -> electric cyan/amber (+)
+        const u = clamp(v / maxAbs, -1, 1);
+        if (u >= 0) {
+          R = Math.round(10 + 120 * Math.pow(u, 1.2));
+          G = Math.round(18 + 220 * Math.pow(u, 0.8));
+          B = Math.round(30 + 210 * Math.pow(u, 0.75));
+        } else {
+          const m = -u;
+          R = Math.round(18 + 195 * Math.pow(m, 0.85));
+          G = Math.round(14 + 75 * m);
+          B = Math.round(38 + 210 * Math.pow(m, 0.8));
+        }
+      }
+      img.data[idx++] = R;
+      img.data[idx++] = G;
+      img.data[idx++] = B;
+      img.data[idx++] = 255;
+    }
+  }
+  ctx2d.putImageData(img, 0, 0);
+}
+
+function renderMechInterp(m) {
+  if (!m || !m.ok) return;
+  document.getElementById("m-arch").textContent = `${m.layers}L × ${m.d_model}d × ${m.n_heads}H`;
+  document.getElementById("m-updates").textContent = `Updates: ${m.update_count ?? 0}`;
+  const rEl = document.getElementById("m-reward");
+  const rv = Number(m.last_reward ?? 0);
+  rEl.textContent = `Last r: ${rv >= 0 ? "+" + rv.toFixed(1) : rv.toFixed(1)}`;
+  rEl.className = "m-pill" + (rv > 0 ? " pos" : rv < 0 ? " neg" : "");
+  document.getElementById("m-norm").textContent = `‖ΔW‖_F: ${Number(m.delta_w_frobenius ?? 0).toFixed(5)}`;
+  document.getElementById("m-seq-lbl").textContent = `${m.seq_tokens ?? 0} tok`;
+  const reluArr = m.relu_active_pct || [];
+  const avgRelu = reluArr.length ? (reluArr.reduce((a, b) => a + b, 0) / reluArr.length).toFixed(1) : "0.0";
+  document.getElementById("m-relu-lbl").textContent = `ReLU ${avgRelu}%`;
+
+  drawDivergingMatrix(document.getElementById("cv-act"), m.activation_matrix, "signed");
+  drawDivergingMatrix(document.getElementById("cv-attn"), m.attention_head_matrix, "attn");
+  drawDivergingMatrix(document.getElementById("cv-w"), m.weight_matrix, "signed");
+  // Show cumulative ΔW (or step ΔW if first step) so plastic structure visibly accumulates!
+  const dwMat = (m.update_count > 0 && m.delta_w_matrix) ? m.delta_w_matrix : m.step_delta_w_matrix;
+  drawDivergingMatrix(document.getElementById("cv-dw"), dwMat, "delta");
+
+  if (Array.isArray(m.top_tokens) && m.top_tokens.length) {
+    const tStr = m.top_tokens.map((t) => `'${t.token}' ${(t.prob * 100).toFixed(1)}%`).join(" · ");
+    document.getElementById("m-tokens").textContent = `Action: ${m.last_action || "—"}  |  Top Readout Logits: ${tStr}`;
+  }
+}
 
 function updateSpeakerBadge(spk) {
   if (!zSpeakerBadge) return;
   if (spk === "lily") {
     zSpeakerBadge.textContent = "👧🔊 Lily speaking";
     zSpeakerBadge.style.color = "#7fffe8";
+  } else if (spk === "sam") {
+    zSpeakerBadge.textContent = "🕵️🔊 Sam speaking";
+    zSpeakerBadge.style.color = "#fcd34d";
   } else if (spk === "narrator") {
-    zSpeakerBadge.textContent = "🎲🔊 Zork DM narrating";
+    zSpeakerBadge.textContent = currentMode === "zork" ? "🎲🔊 Zork DM" : "⚖️🔊 Referee";
     zSpeakerBadge.style.color = "#fde68a";
   } else {
-    zSpeakerBadge.textContent = "🎲 Z-Machine Live";
+    zSpeakerBadge.textContent = currentMode === "zork" ? "🎲 Z-Machine Live" : "🎭 TextArena Live";
     zSpeakerBadge.style.color = "#7ee2d1";
   }
 }
@@ -970,29 +1307,104 @@ function escapeHtml(s) {
 
 function setGamePaneOpen(open) {
   document.body.classList.toggle("game-open", !!open);
-  zToggle.textContent = open ? "✕ Hide Zork Pane" : "🗡 Play Zork I (MIT)";
+  zToggle.textContent = open ? "✕ Hide Game Pane" : "🗡 Open Game + Matrices";
   syncRendererViewport();
 }
 
-async function sendGameAction(action, hint) {
+async function sendGameAction(action, hint, modeOverride, episodes) {
   unlockVoice();
   try {
     const r = await fetch("/game/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, hint }),
+      body: JSON.stringify({ action, hint, mode: modeOverride || currentMode, episodes }),
     });
-    if (r.ok) renderZorkState(await r.json());
-  } catch (e) { console.error("zork:", e); }
+    if (r.ok) renderGameState(await r.json());
+  } catch (e) { console.error("game:", e); }
 }
 
-function renderZorkState(st) {
+function renderArenaState(st) {
+  const gk = st.gameKey || "charades_nav";
+  setActiveTabUI(gk);
+  const icon = gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
+  const tag = (gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
+  zTitle.innerHTML = `${icon} ${escapeHtml(st.title)} <span style="opacity:.6;font-weight:400">${tag}</span>`;
+  zRoom.textContent = `${icon} ` + (st.room || "Arena");
+  const stats = st.stats || {};
+  const winPct = stats.episodes_zipped > 0 ? ((100 * stats.wins) / stats.episodes_zipped).toFixed(0) + "% win" : "0 games";
+  const netPts = stats.net_points ?? 0;
+  zScore.textContent = `★ Net ${netPts >= 0 ? "+" + netPts : netPts} pts (${winPct})`;
+  zMoves.textContent = `Zipped: ${stats.episodes_zipped ?? 0} · BPE: ${stats.saved_bpe_trajectories ?? 0}`;
+
+  if (st.lastTurboSummary) {
+    turboBanner.textContent = st.lastTurboSummary;
+    turboBanner.classList.add("visible");
+  }
+
+  const b = st.board || {};
+  zwLbl1.textContent = b.row1_label || "📜 Row 1:";
+  zInv.textContent = b.row1_val || b.fact1 || b.lily_resources || "—";
+  zwLbl2.textContent = b.row2_label || "📜 Row 2:";
+  zRobjs.textContent = b.row2_val || b.fact2 || b.sam_resources || "—";
+  zwLbl3.textContent = b.row3_label || "⚖️ Stakes:";
+  zTrail.textContent = b.row3_val || b.roles || "—";
+
+  zorkAutoPlaying = !!st.autoPlaying;
+  zAuto.textContent = zorkAutoPlaying ? "⏸ Pause Voiced" : "▶ Voiced Showcase";
+  zAuto.classList.toggle("active", zorkAutoPlaying);
+  zStep.textContent = st.thinking ? "◌ Thinking…" : (st.done ? "↻ Next Match" : `⏭ Step (${st.currentPlayer || "turn"})`);
+  zStep.disabled = !!st.thinking;
+
+  const turns = st.transcript || [];
+  zLog.innerHTML = turns.map((t) => {
+    const d = Number(t.delta || 0);
+    const badge = d > 0
+      ? `<span class="z-delta">+${d} PTS!</span>`
+      : d < 0
+        ? `<span class="z-delta neg">${d} PTS PENALTY</span>`
+        : "";
+    if (t.speaker === "lily") {
+      return `<div class="z-entry"><div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
+    }
+    if (t.speaker === "sam") {
+      return `<div class="z-entry"><div class="z-sam" style="margin:0">🕵️🔊 <b>Sam:</b> "${escapeHtml(t.text)}"</div></div>`;
+    }
+    return `<div class="z-entry"><div class="z-ref">⚖️ <b>Referee:</b> ${escapeHtml(t.text)}${badge}</div></div>`;
+  }).join("");
+  zLog.scrollTop = zLog.scrollHeight;
+
+  const cands = st.candidates || [];
+  zCands.innerHTML = `<span style="font-size:11px;opacity:.6">Quick coach:</span>` + cands.map((c) =>
+    `<button class="z-cand-btn" data-cmd="${escapeHtml(c)}">${escapeHtml(c)}</button>`
+  ).join("");
+  for (const btn of zCands.querySelectorAll(".z-cand-btn")) {
+    btn.addEventListener("click", () => sendGameAction("step", btn.getAttribute("data-cmd")));
+  }
+}
+
+function renderGameState(st) {
   if (!st) return;
   if (st.active && !document.body.classList.contains("game-open")) {
     setGamePaneOpen(true);
   }
+  if (st.gameKind === "arena") {
+    renderArenaState(st);
+    return;
+  }
+  setActiveTabUI("zork");
+  if (st.lastTurboSummary) {
+    turboBanner.textContent = st.lastTurboSummary;
+    turboBanner.classList.add("visible");
+  } else {
+    turboBanner.classList.remove("visible");
+  }
+  zTitle.innerHTML = `🗡 ZORK I: THE GREAT UNDERGROUND EMPIRE <span style="opacity:.6;font-weight:400">(MIT)</span>`;
+  zwLbl1.textContent = "🎒 Inventory:";
+  zwLbl2.textContent = "👁 Room RAM:";
+  zwLbl3.textContent = "🗺 Map Trail:";
   zRoom.textContent = "📍 " + (st.room || "West of House");
-  zScore.textContent = `★ ${st.score ?? 0} / ${st.maxScore ?? 350}`;
+  const penTxt = (st.totalPenalties && st.totalPenalties < 0) ? ` (Net ${st.netScore >= 0 ? "+" + st.netScore : st.netScore} · ${st.totalPenalties} pen)` : "";
+  zScore.textContent = `★ ${st.score ?? 0} / ${st.maxScore ?? 350}${penTxt}`;
   zMoves.textContent = `Moves: ${st.moves ?? 0}`;
   zInv.textContent = (st.inventory && st.inventory.length) ? st.inventory.join(" · ") : "(empty-handed)";
   zRobjs.textContent = (st.roomObjects && st.roomObjects.length) ? st.roomObjects.join(" · ") : "(none visible)";
@@ -1008,9 +1420,8 @@ function renderZorkState(st) {
     const lilyHtml = en.lilySpeech
       ? `<div class="z-lily">🔊 <b>Lily:</b> "${escapeHtml(en.lilySpeech)}"</div>`
       : "";
-    const deltaHtml = en.scoreDelta > 0
-      ? `<span class="z-delta">+${en.scoreDelta} PTS!</span>`
-      : (en.scoreDelta < 0 ? `<span class="z-delta">${en.scoreDelta} PTS</span>` : "");
+    const deltaHtml = (en.scoreDelta > 0 ? `<span class="z-delta">+${en.scoreDelta} PTS!</span>` : "")
+      + (en.penaltyDelta < 0 ? `<span class="z-delta neg">${en.penaltyDelta} PT (${escapeHtml(en.penaltyReason || "bad play")})</span>` : "");
     const cmdHtml = en.command
       ? `<div class="z-cmd">&gt; ${escapeHtml(en.command)}${en.userHint ? ` <span style="opacity:.6;font-weight:400">(co-op: ${escapeHtml(en.userHint)})</span>` : ""}${deltaHtml}</div>`
       : "";
@@ -1030,14 +1441,30 @@ function renderZorkState(st) {
 zToggle.addEventListener("click", () => {
   const willOpen = !document.body.classList.contains("game-open");
   setGamePaneOpen(willOpen);
-  if (willOpen) sendGameAction("start");
 });
-zAuto.addEventListener("click", () => sendGameAction(zorkAutoPlaying ? "pause" : "auto"));
+zAuto.addEventListener("click", () => {
+  if (zorkAutoPlaying) clearSpeechQueue();
+  sendGameAction(zorkAutoPlaying ? "pause" : "auto");
+});
 zStep.addEventListener("click", () => sendGameAction("step"));
+function getRequestedZipCount() {
+  const parsed = parseInt(zTurboCount.value, 10);
+  const clamped = Number.isFinite(parsed) ? Math.max(1, Math.min(10000, parsed)) : 25;
+  zTurboCount.value = String(clamped);
+  return clamped;
+}
+zTurbo.addEventListener("click", () => {
+  clearSpeechQueue();
+  sendGameAction("turbo", undefined, currentMode, getRequestedZipCount());
+});
+zTurboCount.addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (e.key === "Enter") zTurbo.click();
+});
 zDmVoice.addEventListener("click", () => {
   unlockVoice();
   narrateZorkDm = !narrateZorkDm;
-  zDmVoice.textContent = narrateZorkDm ? "🔊 Zork DM: ON" : "🔇 Zork DM: OFF";
+  zDmVoice.textContent = narrateZorkDm ? "🔊 Voices: ON" : "🔇 Voices: OFF";
 });
 zReset.addEventListener("click", () => sendGameAction("reset"));
 zSend.addEventListener("click", () => {
@@ -1072,95 +1499,92 @@ let tPrev = 0;
 function frame() {
   requestAnimationFrame(frame);
   const t = clock.getElapsedTime(), dt = Math.min(0.05, t - tPrev); tPrev = t;
-  const k = 1 - Math.pow(0.001, dt); // smoothing
+  // Frame-rate-independent exponential smoothing (silky-smooth on 60Hz and 120Hz ProMotion alike)
+  const kPose = 1 - Math.exp(-dt * 1.75);
+  const kExpr = 1 - Math.exp(-dt * 3.0);
+  const kGaze = 1 - Math.exp(-dt * 2.8);
+  const kHead = 1 - Math.exp(-dt * 2.2);
 
-  for (const key in tgt) cur[key] = lerp(cur[key], tgt[key], key === "breath" ? k*0.5 : k);
+  for (const key in tgt) cur[key] = lerp(cur[key], tgt[key], key === "breath" ? kPose * 0.5 : kPose);
 
-  // gaze target
-  let gx = 0, gy = 0;
-  if (gaze === "you") { gx = 0; gy = 0.02; }
-  else if (gaze === "inward") { gx = 0; gy = -0.16; }
-  else { gx = Math.sin(t * 0.5) * 0.12; gy = 0.05 + Math.cos(t * 0.37) * 0.06; } // adrift
+  // Smoothly interpolated gaze target (eliminates 1-frame eye/head snap between "inward" and "you")
+  let gxTgt = 0, gyTgt = 0;
+  if (gaze === "you") { gxTgt = 0; gyTgt = 0.02; }
+  else if (gaze === "inward") { gxTgt = 0.04; gyTgt = -0.11; }
+  else { gxTgt = Math.sin(t * 0.42) * 0.09; gyTgt = 0.03 + Math.cos(t * 0.31) * 0.045; } // adrift
+  gazeCurX = lerp(gazeCurX, gxTgt, kGaze);
+  gazeCurY = lerp(gazeCurY, gyTgt, kGaze);
 
-  // saccades: tiny fast gaze darts layered on the smooth drift above (eyes only, not head)
+  // Gentle, natural eye micro-saccades (subtle amplitude, long calm cadence)
   if (t > nextSaccadeT) {
-    nextSaccadeT = t + 0.4 + Math.random() * 1.8;
-    saccadeTX = (Math.random() * 2 - 1) * 0.05;
-    saccadeTY = (Math.random() * 2 - 1) * 0.035;
+    nextSaccadeT = t + 1.8 + Math.random() * 2.6;
+    saccadeTX = (Math.random() * 2 - 1) * 0.022;
+    saccadeTY = (Math.random() * 2 - 1) * 0.015;
   }
-  gazeMicroX = lerp(gazeMicroX, saccadeTX, Math.min(1, dt * 14));
-  gazeMicroY = lerp(gazeMicroY, saccadeTY, Math.min(1, dt * 14));
+  const kSac = 1 - Math.exp(-dt * 4.2);
+  gazeMicroX = lerp(gazeMicroX, saccadeTX, kSac);
+  gazeMicroY = lerp(gazeMicroY, saccadeTY, kSac);
 
   // blinking: periodic, affect-modulated cadence (see scheduleBlink)
   if (t > nextBlinkT && blinkStartT < 0) { blinkStartT = t; scheduleBlink(t); }
   const blink = blinkEnvelope(t);
 
   // --- shared interface: compute once, feed whichever renderer is active ---
-  // expressions: degree-weighted sum of every active emotion's preset contribution.
   const w = { happy: 0, angry: 0, sad: 0, relaxed: 0, surprised: 0 };
   for (const kk in lastAffect) {
     const contrib = EXPR[kk]; if (!contrib) continue;
     const v = lastAffect[kk];
     for (const name in contrib) w[name] += v * contrib[name];
   }
-  // L1 micro-expression pulses: fast spike-and-fade layered on top of the
-  // standing blend above, triggered by speak()'s word-boundary timing.
   pulses = pulses.filter((p) => t - p.startT < p.dur);
   for (const p of pulses) {
     const age = t - p.startT;
     const env = age < p.dur * 0.25 ? age / (p.dur * 0.25) : 1 - (age - p.dur * 0.25) / (p.dur * 0.75);
     w[p.name] = clamp(w[p.name] + p.peak * env, 0, 1);
   }
-  for (const name of EXPR_NAMES) curExpr[name] = lerp(curExpr[name], clamp(w[name], 0, 1), k);
+  for (const name of EXPR_NAMES) curExpr[name] = lerp(curExpr[name], clamp(w[name], 0, 1), kExpr);
 
-  // mouth — a light baseline openness from surprise/joy, speech drives the rest while
-  // talking. Kokoro playback drives mouthDrive from the real audio envelope instead
-  // of this synthetic wobble.
-  if (speaking && !kokoroPlaying) mouthDrive = Math.max(mouthDrive * 0.82, 0.26 + 0.20 * Math.abs(Math.sin(t * 15)));
-  const baseOpen = clamp(0.15 * curExpr.surprised + 0.08 * curExpr.happy, 0, 1);
-  const aa = speaking ? Math.max(baseOpen, clamp(mouthDrive, 0, 1)) : baseOpen;
+  // Smooth syllable attack/release envelope on mouth openness (eliminates 60-120Hz RMS jaw chatter)
+  if (speaking && !kokoroPlaying) mouthDrive = Math.max(mouthDrive * 0.86, 0.24 + 0.16 * Math.abs(Math.sin(t * 11)));
+  const baseOpen = clamp(0.12 * curExpr.surprised + 0.06 * curExpr.happy, 0, 1);
+  const rawMouthTgt = speaking ? Math.max(baseOpen, clamp(mouthDrive * 0.88, 0, 0.88)) : baseOpen;
+  const kMouth = rawMouthTgt > mouthSmooth ? (1 - Math.exp(-dt * 20)) : (1 - Math.exp(-dt * 10));
+  mouthSmooth = lerp(mouthSmooth, rawMouthTgt, kMouth);
+  const aa = mouthSmooth;
 
   if (vrm) {
-    // EXPR_DAMP scales the emotional presets only — blink must still fully close
-    // and aa must still fully open during speech.
     for (const name of EXPR_NAMES) vrm.expressionManager?.setValue(name, curExpr[name] * EXPR_DAMP);
     vrm.expressionManager?.setValue("aa", aa);
     vrm.expressionManager?.setValue("blink", blink);
 
-    // gaze — move the lookAt target in world space around her head (drift + saccades)
-    gazeTargetObj.position.x = gazeBase.x + (gx + gazeMicroX) * 1.3;
-    gazeTargetObj.position.y = gazeBase.y + (gy + gazeMicroY) * 1.3;
+    // Smooth world-space gaze target
+    gazeTargetObj.position.x = gazeBase.x + (gazeCurX + gazeMicroX) * 1.15;
+    gazeTargetObj.position.y = gazeBase.y + (gazeCurY + gazeMicroY) * 1.15;
 
-    // jitter as smoothed micro-sway, not per-frame noise — white noise on a
-    // realistic mesh reads as shuddering. New random sway target a few times a
-    // second, lerped toward; amplitude still scales with the jitter affect.
-    if (t > nextSwayT) {
-      nextSwayT = t + 0.25 + Math.random() * 0.35;
-      swayTgt = (Math.random() - 0.5) * cur.jitter * 0.05;
-    }
-    swayCur = lerp(swayCur, swayTgt, Math.min(1, dt * 6));
+    // Continuous dual-sine organic sway (zero random step discontinuities!)
+    const organicSway = Math.sin(t * 0.33) * 0.010 + Math.sin(t * 0.71) * 0.004;
 
-    // head pose (tilt only — gaze is handled by lookAt above, not head yaw)
+    // Gracefully damped head pose
     if (headBone) {
-      headPitchCur = lerp(headPitchCur, -cur.pitch + Math.sin(t * 0.4) * 0.02, 0.2);
-      headRollCur = lerp(headRollCur, cur.roll + Math.sin(t * 0.3) * 0.015, 0.2);
+      const pitchGoal = -cur.pitch * 0.58 + Math.sin(t * 0.38) * 0.014;
+      const rollGoal = cur.roll * 0.58 + organicSway;
+      headPitchCur = lerp(headPitchCur, pitchGoal, kHead);
+      headRollCur = lerp(headRollCur, rollGoal, kHead);
       headBone.rotation.x = headPitchCur;
-      headBone.rotation.z = headRollCur + swayCur;
+      headBone.rotation.z = headRollCur;
     }
 
-    // breath on the chest bone (scaling the whole scene makes a full-body mesh
-    // throb) + a gentle idle float
     const breathe = Math.sin(t * (2 * Math.PI * 1000 / cur.breath));
-    if (chestBone) chestBone.rotation.x = breathe * 0.015;
-    vrm.scene.position.y = Math.sin(t * 0.5) * 0.006;
+    if (chestBone) chestBone.rotation.x = breathe * 0.012;
+    vrm.scene.position.y = Math.sin(t * 0.45) * 0.0045;
 
     key.intensity = 1.4 + Math.max(0, curExpr.happy) * 0.5;
     vrm.update(dt);
   } else {
     primitiveFace.apply({
       weights: curExpr, aa, blink,
-      gazeX: gx + gazeMicroX, gazeY: gy + gazeMicroY,
-      pitch: cur.pitch, roll: cur.roll, breathMs: cur.breath, jitter: cur.jitter, t,
+      gazeX: gazeCurX + gazeMicroX, gazeY: gazeCurY + gazeMicroY,
+      pitch: cur.pitch * 0.6, roll: cur.roll * 0.6, breathMs: cur.breath, jitter: cur.jitter * 0.3, t,
     });
   }
 

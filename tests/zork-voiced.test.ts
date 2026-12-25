@@ -1,12 +1,14 @@
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { cleanSpeechText, estimateSpeechDurationMs } from "../src/local-voice.js";
-import { zorkPlayer } from "../src/games/zork-player.js";
+import { evaluateBadPlayPenalty, zorkPlayer } from "../src/games/zork-player.js";
+import { arenaPlayer } from "../src/games/arena-player.js";
 import { assembleSystemPrompt, discoverExtensions, loadRuntimeBoot } from "../src/boot/system-prompt.js";
 
 describe("Kindera system prompt & MIT Zork I voiced integration", () => {
   after(() => {
     zorkPlayer.shutdown();
+    arenaPlayer.shutdown();
   });
 
   it("sets Lily's system prompt strictly to 'You are Lily, you like to play.'", () => {
@@ -44,5 +46,42 @@ describe("Kindera system prompt & MIT Zork I voiced integration", () => {
     assert.ok(kitchen.inventory.some((o) => o.includes("leaflet")));
     const last = kitchen.entries[kitchen.entries.length - 1];
     assert.equal(last?.scoreDelta, 10);
+
+    // Verify small negative penalty on blocked / bad play ("open door" on boarded front door -> -1 pt)
+    const bad = evaluateBadPlayPenalty({
+      command: "open door",
+      zorkText: "The door cannot be opened. You can't go that way.",
+      prevRoom: "West of House",
+      newRoom: "West of House",
+      prevInventory: [],
+      newInventory: [],
+      recentCommands: [],
+      recentRooms: ["West of House"],
+    });
+    assert.equal(bad.penalty, -1);
+  });
+
+  it("zips 10 multi-turn MIT TextArena games headlessly at >100 games/sec and steps voiced turns", async () => {
+    process.env.KINDERA_MUTE = "1";
+    const zipped = await arenaPlayer.turboZip(10, "truth_and_deception", false);
+    assert.equal(zipped.gameKind, "arena");
+    assert.equal(zipped.stats.episodes_zipped >= 10, true);
+    assert.equal(zipped.stats.last_batch_games_per_sec > 100, true);
+
+    const neg = await arenaPlayer.turboZip(10, "simple_negotiation", false);
+    assert.equal(neg.gameKey, "simple_negotiation");
+    assert.equal(neg.stats.episodes_zipped >= 20, true);
+
+    // Verify our own 3 zero-distillation Menagerie games + Zork I Turbo Zip!
+    for (const customKey of ["charades_nav", "courtroom_trial", "pocket_clue"] as const) {
+      const customSnap = await arenaPlayer.turboZip(10, customKey, false);
+      assert.equal(customSnap.gameKey, customKey);
+      assert.ok(customSnap.stats.last_batch_games_per_sec > 200);
+    }
+
+    const zorkZipped = await zorkPlayer.turboZip(20, false);
+    assert.equal(zorkZipped.active, true);
+    assert.ok(zorkZipped.moves >= 20);
+    assert.ok(zorkZipped.lastTurboSummary?.includes("Zipped 20 Zork moves"));
   });
 });

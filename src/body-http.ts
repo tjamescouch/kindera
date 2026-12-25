@@ -19,8 +19,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bodyStream } from "./body-stream.js";
+import { bodyStream, type VoiceSpeaker } from "./body-stream.js";
 import { zorkPlayer } from "./games/zork-player.js";
+import { arenaPlayer, type ArenaGameKey } from "./games/arena-player.js";
+import { fetchAndBroadcastMechInterp, resetLiveWeightsToAnchor } from "./games/mech-bridge.js";
 import {
   detectMacVoice,
   resetBrowserVoiceClaimsIfNoClients,
@@ -32,6 +34,19 @@ import { heartbeat } from "./heartbeat.js";
 import { Logger } from "./logger.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
+const SERVER_BOOT_ID = String(Date.now());
+const VALID_ARENA_MODES = new Set<ArenaGameKey>([
+  "charades_nav",
+  "courtroom_trial",
+  "pocket_clue",
+  "truth_and_deception",
+  "simple_negotiation",
+]);
+let activeGameMode: "zork" | ArenaGameKey = "charades_nav";
+
+function currentGameState(): unknown {
+  return activeGameMode === "zork" ? zorkPlayer.getState() : arenaPlayer.getState();
+}
 
 function avatarHtml(): string {
   const candidates = [
@@ -98,11 +113,14 @@ export function startBodyServer(port: number): void {
       const avatarModel = /^[A-Za-z0-9._-]+\.(vrm|glb)$/.test(chosen) ? `/models/${chosen}` : null;
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify({
+        bootId: SERVER_BOOT_ID,
         avatarModel,
         heartbeat: heartbeat.status(),
         localTtsAvailable: !!detectMacVoice(),
         voiceName: detectMacVoice() || null,
-        game: zorkPlayer.getState(),
+        activeGameMode,
+        game: currentGameState(),
+        mech: bodyStream.latestMech(),
       }));
       return;
     }
@@ -133,18 +151,26 @@ export function startBodyServer(port: number): void {
         "Access-Control-Allow-Origin": "*",
       });
       res.write("retry: 1000\n\n");
+      try { res.write(`event: boot\ndata: ${JSON.stringify({ bootId: SERVER_BOOT_ID })}\n\n`); } catch { /* ignore */ }
       const send = (state: unknown) => {
         try { res.write(`data: ${JSON.stringify(state)}\n\n`); } catch { /* client gone */ }
       };
-      const sendSpeech = (payload: { text: string; speaker: "lily" | "narrator" }) => {
+      const sendSpeech = (payload: { text: string; speaker: VoiceSpeaker }) => {
         try { res.write(`event: speak\ndata: ${JSON.stringify(payload)}\n\n`); } catch { /* client gone */ }
       };
       const sendGame = (gameState: unknown) => {
         try { res.write(`event: game\ndata: ${JSON.stringify(gameState)}\n\n`); } catch { /* client gone */ }
       };
+      const sendMech = (mechState: unknown) => {
+        try { res.write(`event: mech\ndata: ${JSON.stringify(mechState)}\n\n`); } catch { /* client gone */ }
+      };
       const unsubscribe = bodyStream.subscribe(send);
       const unsubscribeSpeech = bodyStream.subscribeSpeech(sendSpeech);
       const unsubscribeGame = bodyStream.subscribeGame(sendGame);
+      const unsubscribeMech = bodyStream.subscribeMech(sendMech);
+      if (!bodyStream.latestMech()) {
+        void fetchAndBroadcastMechInterp();
+      }
       const pingTimer = setInterval(() => { try { res.write(": ping\n\n"); } catch { /* ignore */ } }, 15000);
       pingTimer.unref?.();
       req.on("close", () => {
@@ -152,20 +178,21 @@ export function startBodyServer(port: number): void {
         unsubscribe();
         unsubscribeSpeech();
         unsubscribeGame();
+        unsubscribeMech();
         resetBrowserVoiceClaimsIfNoClients(bodyStream.subscriberCount());
       });
       return;
     }
 
-    // Zero-API local TTS WAV endpoint (`Ava (Premium)` for Lily, `Daniel` for Zork Narrator)
+    // Zero-API local TTS WAV endpoint (`Ava (Premium)` for Lily, `Daniel` for Narrator/Referee, `Reed` for Sam)
     if (url === "/tts" && req.method === "POST") {
       let body = "";
       req.on("data", (c: Buffer) => { body += c; if (body.length > 16384) req.destroy(); });
       req.on("end", async () => {
         try {
           const { text, rate, speaker } = JSON.parse(body || "{}");
-          const spk = speaker === "narrator" ? "narrator" : "lily";
-          const baseWpm = spk === "narrator" ? 196 : 188;
+          const spk: VoiceSpeaker = speaker === "narrator" ? "narrator" : speaker === "sam" ? "sam" : "lily";
+          const baseWpm = spk === "narrator" ? 196 : spk === "sam" ? 192 : 188;
           const rateWpm = typeof rate === "number" ? Math.round(baseWpm * rate) : baseWpm;
           const wav = await synthesizeLocalWav(String(text || ""), rateWpm, spk);
           if (!wav) {
@@ -205,10 +232,29 @@ export function startBodyServer(port: number): void {
       return;
     }
 
-    // Live MIT Zork I (`zork1.z3` + `xyppy`) state & controls for split-screen voiced play
+    // Live Mechanistic Interpretability endpoints (`W`, `A`, `Attn`, `ΔW` & Anchor Reset)
+    if (url === "/mech/state" && req.method === "GET") {
+      void (async () => {
+        const latest = bodyStream.latestMech() || (await fetchAndBroadcastMechInterp());
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(latest || { ok: false }));
+      })();
+      return;
+    }
+
+    if (url === "/mech/reset" && req.method === "POST") {
+      void (async () => {
+        const snapped = await resetLiveWeightsToAnchor();
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(snapped || { ok: false }));
+      })();
+      return;
+    }
+
+    // Live MIT Games (`Zork I` + `TextArena` dual-speed Turbo Zip & Voiced Showcase)
     if (url === "/game/state" && req.method === "GET") {
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-      res.end(JSON.stringify(zorkPlayer.getState()));
+      res.end(JSON.stringify(currentGameState()));
       return;
     }
 
@@ -217,19 +263,57 @@ export function startBodyServer(port: number): void {
       req.on("data", (c: Buffer) => { body += c; if (body.length > 8192) req.destroy(); });
       req.on("end", async () => {
         try {
-          const { action, hint } = JSON.parse(body || "{}");
-          let st = zorkPlayer.getState();
-          if (action === "start") {
-            st = await zorkPlayer.start(true);
-          } else if (action === "reset") {
-            st = await zorkPlayer.reset();
-          } else if (action === "auto") {
-            await zorkPlayer.start(false);
-            st = zorkPlayer.setAutoPlay(true);
-          } else if (action === "pause") {
-            st = zorkPlayer.setAutoPlay(false);
-          } else if (action === "step") {
-            st = await zorkPlayer.step(typeof hint === "string" ? hint : undefined);
+          const { action, hint, mode, episodes } = JSON.parse(body || "{}");
+          if (mode === "zork" || VALID_ARENA_MODES.has(mode as ArenaGameKey)) {
+            if (mode !== activeGameMode) {
+              zorkPlayer.setAutoPlay(false);
+              arenaPlayer.setAutoPlay(false);
+              activeGameMode = mode as "zork" | ArenaGameKey;
+            }
+          }
+
+          let st: unknown = currentGameState();
+          if (activeGameMode === "zork") {
+            if (action === "start") {
+              st = await zorkPlayer.start(true);
+            } else if (action === "switch") {
+              st = await zorkPlayer.start(false);
+            } else if (action === "reset") {
+              st = await zorkPlayer.reset();
+            } else if (action === "auto") {
+              await zorkPlayer.start(false);
+              st = zorkPlayer.setAutoPlay(true);
+            } else if (action === "pause") {
+              st = zorkPlayer.setAutoPlay(false);
+            } else if (action === "step") {
+              st = await zorkPlayer.step(typeof hint === "string" ? hint : undefined);
+            } else if (action === "turbo") {
+              st = await zorkPlayer.turboZip(typeof episodes === "number" ? episodes : 25, true);
+            }
+          } else {
+            const arenaKey: ArenaGameKey = activeGameMode;
+            if (action === "start" || action === "reset") {
+              st = await arenaPlayer.start(arenaKey, true);
+            } else if (action === "switch") {
+              st = await arenaPlayer.start(arenaKey, false);
+            } else if (action === "auto") {
+              let firstDelay = 500;
+              const cur = arenaPlayer.getState();
+              if (!cur.active || cur.gameKey !== arenaKey || cur.done) {
+                const booted = await arenaPlayer.start(arenaKey, true, false);
+                firstDelay = Math.max(3000, (booted.transcript[0]?.text?.length || 60) * 52);
+              } else if (cur.moves === 0 && cur.transcript[0]?.text) {
+                bodyStream.publishSpeech(cur.transcript[0].text, "narrator");
+                firstDelay = Math.max(3000, cur.transcript[0].text.length * 52);
+              }
+              st = arenaPlayer.setAutoPlay(true, firstDelay);
+            } else if (action === "pause") {
+              st = arenaPlayer.setAutoPlay(false);
+            } else if (action === "step") {
+              st = await arenaPlayer.step(typeof hint === "string" ? hint : undefined);
+            } else if (action === "turbo") {
+              st = await arenaPlayer.turboZip(typeof episodes === "number" ? episodes : 25, arenaKey, true);
+            }
           }
           res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
           res.end(JSON.stringify(st));

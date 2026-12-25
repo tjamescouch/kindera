@@ -1,22 +1,23 @@
 #!/usr/bin/env node
 /**
- * Live Voiced Split-Screen Dashboard Daemon (`http://localhost:5173`).
+ * Live Voiced Split-Screen Dashboard Daemon (`http://localhost:5180`).
  *
- * Serves Lily's 3D human VRM avatar (`kaldera.vrm`) alongside the live MIT-licensed
- * Zork I (`zork1.z3` + `xyppy`) split-screen terminal, connected directly to
- * Bigger-Lily (`201.94M`, `http://127.0.0.1:8421`) with local zero-API speech (`Ava (Premium)`).
+ * Serves Lily's 3D human VRM avatar (`kaldera.vrm`) alongside live MIT-licensed
+ * games (`TextArena: Truth & Deception`, `Simple Negotiation`, and `Zork I`) +
+ * live 201.94M `W / A / ΔW` Mechanistic Interpretability matrices, waiting quietly
+ * behind the centered YouTube-style Play Button overlay until clicked!
  */
 import { startBodyServer } from "../dist/body-http.js";
-import { zorkPlayer } from "../dist/games/zork-player.js";
+import { arenaPlayer } from "../dist/games/arena-player.js";
 
-const port = Number(process.env.KINDERA_BODY_PORT || process.env.KALDERA_BODY_PORT || 5173);
+const port = Number(process.argv[2] || process.env.KINDERA_BODY_PORT || process.env.KALDERA_BODY_PORT || 5180);
 startBodyServer(port);
 
 // Keep daemon event loop alive cleanly
 setInterval(() => {}, 60_000);
 
 setTimeout(async () => {
-  await zorkPlayer.start(true);
-  zorkPlayer.setAutoPlay(true);
-  console.log(`[voiced-zork] Live split-screen Lily + Zork I running at http://localhost:${port}`);
-}, 1200);
+  // Stage our Taboo Charades World Navigation ready on screen (paused until user clicks the centered Play button!)
+  await arenaPlayer.start("charades_nav", false);
+  console.log(`[voiced-dashboard] Live split-screen Lily + Custom Games / TextArena / Zork I + Mech Interp ready at http://localhost:${port}`);
+}, 500);

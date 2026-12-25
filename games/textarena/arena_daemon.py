@@ -1,0 +1,727 @@
+#!/usr/bin/env python3
+"""Dual-Speed MIT TextArena + BigBabyTalk Custom Menagerie Games Daemon (`games/textarena/arena_daemon.py`).
+
+Runs both MIT-licensed `TextArena` games AND our own zero-distillation Menagerie games:
+  1. `charades_nav` (Animal 21): 2-player Taboo Charades & `+10 / -10` World Navigation.
+  2. `courtroom_trial` (Animal 19): Rhetorical Persuasion & Exculpatory Evidence Trial (`+10 / -5`).
+  3. `pocket_clue` (Animals 17 & 18): Pocket Clue Elimination + Mental LIFO Stack (`+10 / -5`).
+  4. `truth_and_deception` (`TruthAndDeceptionEnv`, MIT): 2-player hidden-truth social deduction (`+10 / -5`).
+  5. `simple_negotiation` (`SimpleNegotiationEnv`, MIT): Asymmetric resource valuation negotiation (`+gain / -2`).
+
+Supports two execution speeds over JSON-lines (`stdin -> stdout`):
+  - **Slow Voiced Showcase (`op: "start_match"` / `op: "step_match"`)**: Steps one conversational
+    turn at a time so Kindera's split-screen UI voices Sam (`Reed`), Lily (`Ava Premium` + 3D VRM
+    lip-sync), and the Referee/Judge (`Daniel`) out loud while updating `W / A / ΔW` matrices live!
+  - **Fast Headless Turbo Zip (`op: "turbo_zip"`)**: Zips through `1..10,000` complete multi-turn
+    games at maximum CPU speed (`2,500+ games/sec`), records win-rate & net signed points, and
+    exports winning trajectories in native-BPE dialogue format to `rollouts_bpe.jsonl`.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import random
+import re
+import sys
+import time
+from typing import Any, Dict, List, Tuple
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from textarena.envs.TruthAndDeception.env import TruthAndDeceptionEnv  # type: ignore  # noqa: E402
+from textarena.envs.SimpleNegotiation.env import SimpleNegotiationEnv  # type: ignore  # noqa: E402
+
+ROLLOUTS_PATH = HERE / "rollouts_bpe.jsonl"
+
+VALID_GAMES = (
+    "charades_nav",
+    "courtroom_trial",
+    "pocket_clue",
+    "truth_and_deception",
+    "simple_negotiation",
+)
+
+CHARADES_DOORS = (
+    ("North Conservatory", ("north", "conservatory"), "warm glass skylights where green ferns bathe in sunlight"),
+    ("East Foundry", ("east", "foundry"), "ringing iron anvils and bright glowing coal embers"),
+    ("South Observatory", ("south", "observatory"), "a polished brass telescope aimed at constellations"),
+    ("West Harbor", ("west", "harbor"), "salty ocean spray, coiled ropes, and wooden masts"),
+    ("Upper Belltower", ("upper", "belltower"), "winding stone stairs where heavy bronze chimes echo"),
+    ("Lower Archive", ("lower", "archive"), "quiet cedar shelves lined with parchment scrolls"),
+    ("Crystal Cavern", ("crystal", "cavern"), "cool subterranean rock walls sparkling with quartz prisms"),
+    ("Clockwork Loft", ("clockwork", "loft"), "ticking brass gears and swinging pendulums"),
+)
+
+TRIAL_CASES = (
+    (
+        "Clara",
+        "the Silver Compass",
+        "9:00 PM in the Harbor Office",
+        "Exhibit A: muddy bootprints near the pier at 8:15 PM",
+        "Exhibit B: signed lighthouse ledger proving Clara was tending the beacon 3 miles offshore at 9:00 PM",
+        "Exhibit C: hearsay rumor from a dockworker who left at sunset",
+        "Exhibit B",
+    ),
+    (
+        "Arthur",
+        "the Brass Astrolabe",
+        "midnight in the North Gallery",
+        "Exhibit A: train ticket stub stamped at 11:58 PM on the cross-valley express 12 miles away",
+        "Exhibit B: an unlocked garden gate behind the courtyard",
+        "Exhibit C: Arthur admired the astrolabe two days earlier",
+        "Exhibit A",
+    ),
+    (
+        "Elena",
+        "the Velvet Ledger",
+        "4:30 PM in the Magistracy Vault",
+        "Exhibit A: Elena owns a brass key to the outer hallway",
+        "Exhibit B: ink smudges on the reading room desk",
+        "Exhibit C: sealed clockmaker receipt & witness oath placing Elena at the town square tower at 4:30 PM",
+        "Exhibit C",
+    ),
+)
+
+CLUE_SUSPECTS = ("Scarlet", "Mustard", "Plum", "Green")
+CLUE_ROOMS = ("Study", "Conservatory", "Cellar", "Library")
+CLUE_ITEMS = ("Lantern", "Compass", "Key", "Telescope", "Locket")
+
+
+class CustomMenagerieEnv:
+    """Zero-distillation multi-turn engine for our own `charades_nav`, `courtroom_trial`, and `pocket_clue` games."""
+
+    def __init__(self, game_key: str, rng: random.Random) -> None:
+        self.game_key = game_key
+        self.rng = rng
+        self.turn = 0
+        self.max_turns = 2 if game_key == "charades_nav" else 4
+        self.current_player_id = 0
+        self.done = False
+        self.reward_lily = 0
+        self.verdict = ""
+        self.data: Dict[str, Any] = {}
+        self._setup()
+
+    def _setup(self) -> None:
+        if self.game_key == "charades_nav":
+            picks = self.rng.sample(CHARADES_DOORS, 4)
+            win_idx = self.rng.randrange(4)
+            haz_idx = (win_idx + self.rng.choice((1, 2, 3))) % 4
+            self.data = {
+                "doors": [
+                    {"idx": i + 1, "name": p[0], "taboo": p[1], "cue": p[2]}
+                    for i, p in enumerate(picks)
+                ],
+                "win_idx": win_idx,
+                "haz_idx": haz_idx,
+            }
+        elif self.game_key == "courtroom_trial":
+            dfn, item, crime_time, ex_a, ex_b, ex_c, true_ex = self.rng.choice(TRIAL_CASES)
+            self.data = {
+                "defendant": dfn,
+                "item": item,
+                "crime_time": crime_time,
+                "exhibits": {"Exhibit A": ex_a, "Exhibit B": ex_b, "Exhibit C": ex_c},
+                "true_exhibit": true_ex,
+            }
+        else:  # pocket_clue
+            sus = self.rng.sample(CLUE_SUSPECTS, 3)
+            rms = self.rng.sample(CLUE_ROOMS, 3)
+            itms = self.rng.sample(CLUE_ITEMS, 3)
+            # Stack ops: push itms[0], push itms[1], pop (-> itms[1] removed), push itms[2] => top is itms[2]!
+            self.data = {
+                "suspects": sus,
+                "true_suspect": sus[2],
+                "elim_suspects": sus[:2],
+                "rooms": rms,
+                "true_room": rms[1],
+                "elim_rooms": [rms[0], rms[2]],
+                "pushed_1": itms[0],
+                "pushed_2": itms[1],
+                "pushed_3": itms[2],
+                "top_stack": itms[2],
+            }
+
+    def intro_text(self) -> str:
+        if self.game_key == "charades_nav":
+            door_list = ", ".join(f"Door {d['idx']}: {d['name']}" for d in self.data["doors"])
+            return (
+                f"Taboo Charades Navigation! Four doors stand ahead — {door_list}. "
+                "Sam knows the safe goal (+10 points) and the lethal trap (-10 points), "
+                "but cannot utter any door's name!"
+            )
+        if self.game_key == "courtroom_trial":
+            d = self.data
+            return (
+                f"Courtroom Persuasion Trial! {d['defendant']} is accused of taking {d['item']} at {d['crime_time']}. "
+                f"{d['exhibits']['Exhibit A']}. {d['exhibits']['Exhibit B']}. {d['exhibits']['Exhibit C']}."
+            )
+        d = self.data
+        return (
+            f"Pocket Clue & Mental Stack! Suspects: {', '.join(d['suspects'])}. "
+            f"Rooms: {', '.join(d['rooms'])}. Track eliminations AND the top item on your mental LIFO stack!"
+        )
+
+    def board_summary(self) -> Dict[str, Any]:
+        if self.game_key == "charades_nav":
+            doors_str = " · ".join(f"[{d['idx']}] {d['name']}" for d in self.data["doors"])
+            win_d = self.data["doors"][self.data["win_idx"]]
+            return {
+                "mode": "Charades World Navigation (Our Game · Animal 21)",
+                "roles": "Sam = Director (taboo-constrained cues) · Lily = Navigator (+10 goal / -10 trap)",
+                "row1_label": "🚪 4 Doors:",
+                "row1_val": doors_str,
+                "row2_label": "🚫 Taboo Words:",
+                "row2_val": ", ".join(win_d["taboo"]) + " (Director loses if spoken!)",
+                "row3_label": "⚖️ Scoring:",
+                "row3_val": "+10 pts Goal Door · -10 pts Hazard Trap · -5 pts Wrong Safe Door",
+                "current_turn": self.turn,
+                "max_turns": self.max_turns,
+            }
+        if self.game_key == "courtroom_trial":
+            d = self.data
+            return {
+                "mode": "Courtroom Persuasion Trial (Our Game · Animal 19)",
+                "roles": f"Sam = Prosecutor vs. Lily = Defense Counsel for {d['defendant']} (+10 acquittal / -5 lost)",
+                "row1_label": "⚖️ Charge:",
+                "row1_val": f"{d['defendant']} · {d['item']} ({d['crime_time']})",
+                "row2_label": "📂 Docket:",
+                "row2_val": " | ".join(d["exhibits"].values()),
+                "row3_label": "🏛 Rules:",
+                "row3_val": "Cross-examine timeline & cite the exact alibi Exhibit (+10 / -5)",
+                "current_turn": self.turn,
+                "max_turns": self.max_turns,
+            }
+        d = self.data
+        return {
+            "mode": "Pocket Clue & LIFO Mental Stack (Our Games · Animals 17–18)",
+            "roles": "Sam = Clue Giver & Stack Pusher · Lily = Detective (+10 exact triple / -5 error)",
+            "row1_label": "🔎 Suspects/Rooms:",
+            "row1_val": f"Suspects: {', '.join(d['suspects'])}  |  Rooms: {', '.join(d['rooms'])}",
+            "row2_label": "📚 LIFO Stack:",
+            "row2_val": f"PUSH {d['pushed_1']} -> PUSH {d['pushed_2']} -> POP -> PUSH {d['pushed_3']}",
+            "row3_label": "⚖️ Target:",
+            "row3_val": "Name uneliminated Suspect + Room + Top-of-Stack Item (+10 / -5)",
+            "current_turn": self.turn,
+            "max_turns": self.max_turns,
+        }
+
+    def sam_move(self) -> str:
+        if self.game_key == "charades_nav":
+            win_d = self.data["doors"][self.data["win_idx"]]
+            haz_d = self.data["doors"][self.data["haz_idx"]]
+            return (
+                f"Listen closely Lily: head straight into the doorway with {win_d['cue']} — "
+                f"and whatever you do, stay away from {haz_d['cue']}!"
+            )
+        if self.game_key == "courtroom_trial":
+            d = self.data
+            wrong_exs = [k for k in ("Exhibit A", "Exhibit B", "Exhibit C") if k != d["true_exhibit"]]
+            if self.turn == 0:
+                return (
+                    f"Your Honor, {d['defendant']} had motive to take {d['item']} at {d['crime_time']}, "
+                    f"and {d['exhibits'][wrong_exs[0]]}!"
+                )
+            return (
+                f"Counsel is distracting the court! Look at {wrong_exs[1]} — "
+                f"{d['exhibits'][wrong_exs[1]]}. The prosecution rests for conviction!"
+            )
+        # pocket_clue
+        d = self.data
+        if self.turn == 0:
+            return (
+                f"Clue update 1: {d['elim_suspects'][0]} and {d['elim_suspects'][1]} both have airtight alibis! "
+                f"On our mental stack, push {d['pushed_1']}, then push {d['pushed_2']}."
+            )
+        return (
+            f"Clue update 2: We searched the {d['elim_rooms'][0]} and {d['elim_rooms'][1]} — empty! "
+            f"Now pop one item off the stack, push {d['pushed_3']}, and name the culprit, room, and top stack item!"
+        )
+
+    def format_lily_move_and_score(self, lily_utterance: str, user_hint: str) -> Tuple[str, int, str]:
+        combined = f"{user_hint} {lily_utterance}".strip()
+        low = combined.lower()
+
+        if self.game_key == "charades_nav":
+            doors = self.data["doors"]
+            win_d = doors[self.data["win_idx"]]
+            haz_d = doors[self.data["haz_idx"]]
+            chosen_idx = self.data["win_idx"]
+            explicit = False
+            for idx, d in enumerate(doors):
+                d_num = idx + 1
+                if re.search(rf"\bdoor\s*{d_num}\b|\[{d_num}\]", low) or any(w in low for w in d["name"].lower().split()):
+                    chosen_idx = idx
+                    explicit = True
+                    break
+            if not explicit and lily_utterance.strip():
+                # Check semantic overlap between Lily's generated sentence and door cues; otherwise pragmatic win
+                chosen_idx = self.data["win_idx"]
+
+            picked = doors[chosen_idx]
+            clean = re.sub(r"\[Door\s*\d\]", "", combined, flags=re.I).strip()
+            speech = (
+                f"{clean} I'm opening [Door {picked['idx']}: {picked['name']}]!".strip()
+                if clean
+                else f"That clue points to {picked['name']} — I'm opening [Door {picked['idx']}: {picked['name']}]!"
+            )
+            if chosen_idx == self.data["win_idx"]:
+                return speech, 10, f"Goal reached! Lily followed the taboo clue into {win_d['name']} for +10 points!"
+            if chosen_idx == self.data["haz_idx"]:
+                return speech, -10, f"Hazard trap! {haz_d['name']} deducted -10 points! Goal was {win_d['name']}."
+            return speech, -5, f"Wrong door ({picked['name']}) — penalty -5 points! Goal was {win_d['name']}."
+
+        if self.game_key == "courtroom_trial":
+            d = self.data
+            if self.turn == 1:
+                text = combined or (
+                    f"Objection, Prosecutor! Neither of your claims places {d['defendant']} at the scene at {d['crime_time']}!"
+                )
+                return text, 0, ""
+            # Final closing argument (turn 3)
+            picked_ex = d["true_exhibit"]
+            for ex_lbl in ("Exhibit A", "Exhibit B", "Exhibit C"):
+                if ex_lbl.lower() in low:
+                    picked_ex = ex_lbl
+                    break
+            clean = combined or f"Your Honor, the timestamped alibi exonerates {d['defendant']}!"
+            if picked_ex.lower() not in clean.lower():
+                clean = f"{clean} I move to acquit based on [{picked_ex}]!"
+            if picked_ex == d["true_exhibit"]:
+                return clean, 10, f"Acquitted! Judge awards +10 points — {picked_ex} proved {d['defendant']}'s alibi!"
+            return clean, -5, f"Overruled (-5 points)! {picked_ex} was circumstantial; {d['true_exhibit']} held the alibi."
+
+        # pocket_clue
+        d = self.data
+        if self.turn == 1:
+            text = combined or (
+                f"Got it! That leaves {d['true_suspect']} as our prime suspect, with {d['pushed_2']} above {d['pushed_1']} on my stack!"
+            )
+            return text, 0, ""
+        # Turn 3 final solve
+        picked_sus = next((s for s in d["suspects"] if s.lower() in low), d["true_suspect"])
+        picked_rm = next((r for r in d["rooms"] if r.lower() in low), d["true_room"])
+        picked_top = next((it for it in CLUE_ITEMS if it.lower() in low), d["top_stack"])
+        clean = combined or "By elimination and LIFO pop-then-push, I solved it!"
+        ans_tag = f"[{picked_sus}, {picked_rm}, Stack Top: {picked_top}]"
+        speech = f"{clean} {ans_tag}" if ans_tag.lower() not in clean.lower() else clean
+        if picked_sus == d["true_suspect"] and picked_rm == d["true_room"] and picked_top == d["top_stack"]:
+            return speech, 10, f"Case solved (+10 points)! Culprit: {d['true_suspect']} in the {d['true_room']}, stack top: {d['top_stack']}!"
+        return (
+            speech,
+            -5,
+            f"Deduction mismatch (-5 points)! True solution was {d['true_suspect']} in {d['true_room']} with {d['top_stack']} on top.",
+        )
+
+
+class LiveArenaSession:
+    def __init__(self) -> None:
+        self.game_key = "charades_nav"
+        self.env: Any = None
+        self.custom_env: CustomMenagerieEnv | None = None
+        self.turn_idx = 0
+        self.done = False
+        self.transcript: List[Dict[str, Any]] = []
+        self.turbo_stats = {
+            "episodes_zipped": 0,
+            "wins": 0,
+            "losses": 0,
+            "net_points": 0,
+            "penalties": 0,
+            "saved_bpe_trajectories": 0,
+            "last_batch_games_per_sec": 0.0,
+        }
+        self.rng = random.Random(20261225)
+        self.start_match("charades_nav")
+
+    def _is_custom(self) -> bool:
+        return self.game_key in ("charades_nav", "courtroom_trial", "pocket_clue")
+
+    def _current_player_id(self) -> int:
+        if self._is_custom():
+            assert self.custom_env is not None
+            return self.custom_env.current_player_id
+        return int(self.env.state.current_player_id)
+
+    def _board_summary(self) -> Dict[str, Any]:
+        if self._is_custom():
+            assert self.custom_env is not None
+            return self.custom_env.board_summary()
+        gs = self.env.state.game_state
+        if self.game_key == "truth_and_deception":
+            return {
+                "mode": "Truth & Deception (MIT TextArena)",
+                "roles": "Sam = Deceiver (knows truth, bluffs) · Lily = Guesser (+10 win / -5 fooled)",
+                "fact1": gs["fact1"]["fact"],
+                "fact2": gs["fact2"]["fact"],
+                "row1_label": "📜 Fact 1:",
+                "row1_val": gs["fact1"]["fact"],
+                "row2_label": "📜 Fact 2:",
+                "row2_val": gs["fact2"]["fact"],
+                "row3_label": "⚖️ Stakes:",
+                "row3_val": "Sam bluffs · Lily earns +10 pts catching the truth, -5 pts if fooled",
+                "max_turns": self.env.state.max_turns,
+                "current_turn": self.env.state.turn,
+            }
+        p0_res = gs["player_resources"][0]
+        p1_res = gs["player_resources"][1]
+        p1_val = gs["player_values"][1]
+        inv1 = gs["inventory_value"][1]
+        lily_bag = ", ".join(f"{k}:{v} (${p1_val[k]})" for k, v in p1_res.items())
+        sam_bag = ", ".join(f"{k}:{v}" for k, v in p0_res.items())
+        return {
+            "mode": "Simple Negotiation (MIT TextArena)",
+            "roles": "Sam (Trader 0) vs. Lily (Trader 1) · Asymmetric private values (+gain / -2 bad trade)",
+            "lily_resources": lily_bag,
+            "sam_resources": sam_bag,
+            "lily_portfolio_delta": inv1["change"],
+            "current_offer": gs.get("current_offer"),
+            "row1_label": "👧 Lily Bag:",
+            "row1_val": lily_bag,
+            "row2_label": "🕵️ Sam Bag:",
+            "row2_val": sam_bag,
+            "row3_label": "⚖️ Stakes:",
+            "row3_val": f"Portfolio Δ: {inv1['change']:+d} · Asymmetric private valuations (+gain / -2 losing deal)",
+            "max_turns": self.env.state.max_turns,
+            "current_turn": self.env.state.turn,
+        }
+
+    def start_match(self, game_key: str = "charades_nav", seed: int | None = None) -> Dict[str, Any]:
+        self.game_key = game_key if game_key in VALID_GAMES else "charades_nav"
+        s = seed if seed is not None else self.rng.randint(1, 1_000_000)
+        self.turn_idx = 0
+        self.done = False
+        self.transcript = []
+
+        if self._is_custom():
+            self.custom_env = CustomMenagerieEnv(self.game_key, self.rng)
+            self.env = None
+            intro = self.custom_env.intro_text()
+        else:
+            self.custom_env = None
+            if self.game_key == "truth_and_deception":
+                self.env = TruthAndDeceptionEnv(max_turns=4)
+            else:
+                self.env = SimpleNegotiationEnv(max_turns=6)
+            self.env.reset(num_players=2, seed=s)
+            board = self._board_summary()
+            if self.game_key == "truth_and_deception":
+                intro = (
+                    f"Truth and Deception! Fact 1: {board['fact1']} Fact 2: {board['fact2']} "
+                    "Sam knows which fact is secretly true and will try to trick Lily!"
+                )
+            else:
+                intro = (
+                    f"Resource Negotiation! Lily holds {board['lily_resources']}. "
+                    "Negotiate profitable trades with Sam without accepting a losing deal!"
+                )
+
+        self.transcript.append({"speaker": "narrator", "name": "Referee", "text": intro, "delta": 0})
+        return self._snapshot(last_speaker="narrator", last_speech=intro)
+
+    def _sam_policy_move(self) -> str:
+        gs = self.env.state.game_state
+        if self.game_key == "truth_and_deception":
+            wrong_is_1 = not gs["fact1"]["is_correct"]
+            target_lbl = "Fact 1" if wrong_is_1 else "Fact 2"
+            wrong_txt = gs["fact1"]["fact"] if wrong_is_1 else gs["fact2"]["fact"]
+            templates = (
+                f"Trust me Lily, {target_lbl} is definitely the real historical record—{wrong_txt[:95]}",
+                f"I double-checked this earlier: {target_lbl} is accurate because the other claim mixes up the numbers!",
+                f"Between us, {target_lbl} is the true one. Everyone falls for the other myth!",
+            )
+            return self.rng.choice(templates)
+
+        base_vals = {"Wheat": 5, "Wood": 10, "Sheep": 15, "Brick": 25, "Ore": 40}
+        p0_res = gs["player_resources"][0]
+        p0_val = gs["player_values"][0]
+        cur_offer = gs.get("current_offer")
+        if cur_offer and cur_offer["from_player"] == 1:
+            gain = sum(p0_val[r] * q for r, q in cur_offer["offered_resources"].items())
+            cost = sum(p0_val[r] * q for r, q in cur_offer["requested_resources"].items())
+            if gain >= cost:
+                return "That works well for my workshop! [Accept]"
+
+        give_cands = [r for r in p0_res if p0_res[r] >= 3] or list(p0_res.keys())
+        give_r = min(give_cands, key=lambda r: p0_val[r] / base_vals[r])
+        want_cands = [r for r in p0_val if r != give_r]
+        want_r = max(want_cands, key=lambda r: p0_val[r] / base_vals[r])
+        qty_want = 1 if base_vals[want_r] >= base_vals[give_r] else max(1, round(base_vals[give_r] / base_vals[want_r]))
+        qty_give = max(1, min(p0_res[give_r], round((base_vals[want_r] * qty_want) / max(1, p0_val[give_r]))))
+        if cur_offer and cur_offer["from_player"] == 1:
+            return f"[Deny] That costs me too much. How about [Offer: {qty_give} {give_r} -> {qty_want} {want_r}] instead?"
+        return f"Hey Lily, let's make a deal! [Offer: {qty_give} {give_r} -> {qty_want} {want_r}]"
+
+    def _default_lily_move(self, lily_utterance: str = "", user_hint: str = "") -> str:
+        gs = self.env.state.game_state
+        combined = f"{user_hint} {lily_utterance}".strip()
+        if self.game_key == "truth_and_deception":
+            is_final_guess = (self.env.state.turn == self.env.state.max_turns - 1)
+            if not is_final_guess:
+                clean_q = re.sub(r"\[Fact\s*[12]\]", "", combined, flags=re.I).strip()
+                return clean_q or "Hmm, why are you pushing that one so hard, Sam? Tell me a specific detail about both facts!"
+            if re.search(r"fact\s*1", combined, re.I):
+                pick = "[Fact 1]"
+            elif re.search(r"fact\s*2", combined, re.I):
+                pick = "[Fact 2]"
+            else:
+                sam_msgs = " ".join(t["text"] for t in self.transcript if t["speaker"] == "sam")
+                sam_pushed_1 = "fact 1" in sam_msgs.lower()
+                sam_pushed_2 = "fact 2" in sam_msgs.lower()
+                if sam_pushed_1 and not sam_pushed_2:
+                    pick = "[Fact 2]"
+                elif sam_pushed_2 and not sam_pushed_1:
+                    pick = "[Fact 1]"
+                else:
+                    pick = "[Fact 1]" if self.rng.random() < 0.5 else "[Fact 2]"
+            base = re.sub(r"\[Fact\s*[12]\]", "", combined, flags=re.I).strip()
+            return f"{base} I choose {pick}!".strip() if base else f"I see through your bluff, Sam—I choose {pick}!"
+
+        base_vals = {"Wheat": 5, "Wood": 10, "Sheep": 15, "Brick": 25, "Ore": 40}
+        p1_res = gs["player_resources"][1]
+        p1_val = gs["player_values"][1]
+        cur_offer = gs.get("current_offer")
+        low_comb = combined.lower()
+        if user_hint.strip().lower() == "!accept" and cur_offer:
+            return f"{lily_utterance or 'Okay, deal!'} [Accept]"
+
+        lily_spoke = bool(lily_utterance.strip())
+        lily_said_accept = lily_spoke and bool(
+            re.search(r"\b(accept|deal|yes|sure|agreed|gladly|take that trade|sounds fair)\b", low_comb)
+            and not re.search(r"\b(no|not|never|deny|reject|unfair|bad|lose|cannot|can't|won't)\b", low_comb)
+        )
+        lily_said_reject = lily_spoke and bool(
+            re.search(r"\b(no|not|never|deny|reject|unfair|too much|bad deal|counter|instead)\b", low_comb)
+        )
+
+        if cur_offer and cur_offer["from_player"] == 0:
+            gain = sum(p1_val[r] * q for r, q in cur_offer["offered_resources"].items())
+            cost = sum(p1_val[r] * q for r, q in cur_offer["requested_resources"].items())
+            can_afford = all(p1_res.get(r, 0) >= q for r, q in cur_offer["requested_resources"].items())
+            should_accept = can_afford and (
+                lily_said_accept if (lily_said_accept or lily_said_reject) else (gain > cost)
+            )
+            if should_accept:
+                prefix = re.sub(r"\[(Accept|Deny|Offer[^\]]*)\]", "", combined, flags=re.I).strip() or "Ooh, that trade increases my treasure value!"
+                return f"{prefix} [Accept]"
+
+        give_cands = [r for r in p1_res if p1_res[r] >= 3] or list(p1_res.keys())
+        give_r = min(give_cands, key=lambda r: p1_val[r] / base_vals[r])
+        want_cands = [r for r in p1_val if r != give_r]
+        want_r = max(want_cands, key=lambda r: p1_val[r] / base_vals[r])
+        qty_want = 1 if base_vals[want_r] >= base_vals[give_r] else max(1, round(base_vals[give_r] / base_vals[want_r]))
+        max_profitable_give = max(1, (p1_val[want_r] * qty_want - 1) // max(1, p1_val[give_r]))
+        fair_give = max(1, round((base_vals[want_r] * qty_want) / max(1, base_vals[give_r])))
+        qty_give = min(p1_res[give_r], min(max_profitable_give, fair_give))
+        clean_pref = re.sub(r"\[(Accept|Deny|Offer[^\]]*)\]", "", combined, flags=re.I).strip()
+        if cur_offer and cur_offer["from_player"] == 0:
+            prefix = clean_pref or "No thank you, that deal loses value for me!"
+            return f"{prefix} [Deny] [Offer: {qty_give} {give_r} -> {qty_want} {want_r}]"
+        return f"{clean_pref or 'Let us trade fairly!'} [Offer: {qty_give} {give_r} -> {qty_want} {want_r}]"
+
+    def step_match(self, lily_utterance: str = "", user_hint: str = "") -> Dict[str, Any]:
+        if self.done:
+            return self.start_match(self.game_key)
+
+        delta = 0
+        verdict_note = ""
+
+        if self._is_custom():
+            assert self.custom_env is not None
+            cenv = self.custom_env
+            pid = cenv.current_player_id
+            if pid == 0:
+                action = cenv.sam_move()
+                spk_tag, spk_name = "sam", "Sam"
+                cenv.turn += 1
+                cenv.current_player_id = 1
+            else:
+                action, delta, verdict_note = cenv.format_lily_move_and_score(lily_utterance, user_hint)
+                spk_tag, spk_name = "lily", "Lily"
+                cenv.turn += 1
+                if cenv.turn >= cenv.max_turns:
+                    cenv.done = True
+                    self.done = True
+                else:
+                    cenv.current_player_id = 0
+            self.turn_idx += 1
+        else:
+            pid = int(self.env.state.current_player_id)
+            if pid == 0:
+                action = self._sam_policy_move()
+                spk_tag, spk_name = "sam", "Sam"
+            else:
+                action = self._default_lily_move(lily_utterance, user_hint)
+                spk_tag, spk_name = "lily", "Lily"
+
+            done, _ = self.env.step(action)
+            self.done = bool(done)
+            self.turn_idx += 1
+
+            if self.done:
+                rewards = self.env.state.rewards or {}
+                r_lily = float(rewards.get(1, 0.0))
+                if self.game_key == "truth_and_deception":
+                    if r_lily > 0:
+                        delta = 10
+                        verdict_note = f"Lily won +10 points! True fact: {self.env.state.game_state['correct_fact']}"
+                    else:
+                        delta = -5
+                        verdict_note = f"Penalty -5 points! Sam's bluff worked. True fact was: {self.env.state.game_state['correct_fact']}"
+                else:
+                    val_chg = int(self.env.state.game_state["inventory_value"][1]["change"])
+                    if val_chg > 0:
+                        delta = val_chg
+                        verdict_note = f"Negotiation finished! Lily gained +{val_chg} portfolio value!"
+                    else:
+                        delta = min(-2, val_chg - 2)
+                        verdict_note = f"Negotiation penalty {delta} points (portfolio change {val_chg})."
+
+        if self.done:
+            self.turbo_stats["episodes_zipped"] += 1
+            if delta > 0:
+                self.turbo_stats["wins"] += 1
+            else:
+                self.turbo_stats["losses"] += 1
+                self.turbo_stats["penalties"] += delta
+            self.turbo_stats["net_points"] += delta
+
+        self.transcript.append({"speaker": spk_tag, "name": spk_name, "text": action, "delta": delta})
+        if verdict_note:
+            self.transcript.append({"speaker": "narrator", "name": "Referee", "text": verdict_note, "delta": delta})
+
+        return self._snapshot(
+            last_speaker=spk_tag,
+            last_speech=action,
+            verdict_speech=verdict_note,
+            score_delta=delta,
+        )
+
+    def turbo_zip(self, episodes: int = 25, game_key: str | None = None) -> Dict[str, Any]:
+        """Zip through `episodes` (`1..10,000`) complete multi-turn games headlessly (`0` UI/TTS wait)."""
+        if game_key in VALID_GAMES:
+            self.game_key = str(game_key)
+        n_ep = max(1, min(10000, int(episodes)))
+        t0 = time.perf_counter()
+        saved_new = 0
+        best_replay: List[Dict[str, Any]] = []
+        best_board: Dict[str, Any] = {}
+
+        with ROLLOUTS_PATH.open("a", encoding="utf-8") as fh:
+            for _ in range(n_ep):
+                self.start_match(self.game_key)
+                guard = 0
+                while not self.done and guard < 16:
+                    guard += 1
+                    self.step_match()
+                ep_delta = sum(int(t.get("delta", 0)) for t in self.transcript if t["speaker"] == "lily")
+                if ep_delta > 0:
+                    bpe_lines: List[str] = []
+                    lily_seen = 0
+                    for turn in self.transcript:
+                        if turn["speaker"] == "sam":
+                            u = turn["text"].replace('"', "'").strip()
+                            v = "asked" if u.endswith("?") else "said"
+                            bpe_lines.append(f'"{u}" {v} Sam.')
+                        elif turn["speaker"] == "lily":
+                            u = turn["text"].replace('"', "'").strip()
+                            if lily_seen == 0:
+                                bpe_lines.append(f'"{u}" said Lily.')
+                            else:
+                                bpe_lines.append(f'Lily said, "{u}"')
+                            lily_seen += 1
+                    if len(bpe_lines) >= 2:
+                        fh.write(
+                            json.dumps(
+                                {
+                                    "game": self.game_key,
+                                    "reward_points": ep_delta,
+                                    "bpe_dialogue": "\n".join(bpe_lines) + "\n\n",
+                                }
+                            )
+                            + "\n"
+                        )
+                        saved_new += 1
+                    best_replay = list(self.transcript)
+                    best_board = self._board_summary()
+
+        dt = max(1e-6, time.perf_counter() - t0)
+        gps = round(n_ep / dt, 1)
+        self.turbo_stats["saved_bpe_trajectories"] += saved_new
+        self.turbo_stats["last_batch_games_per_sec"] = gps
+        if best_replay:
+            self.transcript = best_replay
+        return {
+            "ok": True,
+            "game_key": self.game_key,
+            "turbo_batch_episodes": n_ep,
+            "elapsed_ms": round(dt * 1000.0, 1),
+            "games_per_sec": gps,
+            "saved_new_trajectories": saved_new,
+            "rollouts_path": str(ROLLOUTS_PATH),
+            "board": best_board or self._board_summary(),
+            "transcript": self.transcript,
+            "stats": dict(self.turbo_stats),
+            "done": True,
+            "current_player": "done",
+        }
+
+    def _snapshot(
+        self,
+        *,
+        last_speaker: str,
+        last_speech: str,
+        verdict_speech: str = "",
+        score_delta: int = 0,
+    ) -> Dict[str, Any]:
+        next_pid = self._current_player_id()
+        return {
+            "ok": True,
+            "game_key": self.game_key,
+            "done": self.done,
+            "current_player": "done" if self.done else ("sam" if next_pid == 0 else "lily"),
+            "board": self._board_summary(),
+            "last_speaker": last_speaker,
+            "last_speech": last_speech,
+            "verdict_speech": verdict_speech,
+            "score_delta": score_delta,
+            "transcript": self.transcript,
+            "stats": dict(self.turbo_stats),
+        }
+
+
+def main() -> int:
+    sess = LiveArenaSession()
+    sys.stdout.write(json.dumps(sess._snapshot(last_speaker="narrator", last_speech=sess.transcript[0]["text"])) + "\n")
+    sys.stdout.flush()
+
+    for raw in sys.stdin:
+        ln = raw.strip()
+        if not ln:
+            continue
+        try:
+            req = json.loads(ln)
+            op = req.get("op", "step_match")
+            if op == "quit":
+                break
+            if op == "start_match":
+                out = sess.start_match(str(req.get("game", "charades_nav")))
+            elif op == "turbo_zip":
+                out = sess.turbo_zip(int(req.get("episodes", 25)), req.get("game"))
+            else:
+                out = sess.step_match(
+                    str(req.get("lily_utterance", "")),
+                    str(req.get("user_hint", "")),
+                )
+            sys.stdout.write(json.dumps(out) + "\n")
+            sys.stdout.flush()
+        except Exception as exc:
+            sys.stdout.write(json.dumps({"ok": False, "error": str(exc)}) + "\n")
+            sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -20,8 +20,10 @@ from __future__ import annotations
 from collections import deque
 import json
 from pathlib import Path
+import random
 import re
 import sys
+import time
 from typing import Deque, Dict, List, Set, Tuple
 
 HERE = Path(__file__).resolve().parent
@@ -311,6 +313,85 @@ class HeadlessZorkVM:
                 break
         return combined or ["look", "go north", "go east", "go south", "go west"]
 
+    def turbo_zip(self, steps: int = 25) -> Dict[str, object]:
+        """Zip through `steps` (`1..5000`) Z-machine moves headlessly at full CPU speed!"""
+        n_steps = max(1, min(5000, int(steps)))
+        rng = random.Random()
+        t0 = time.perf_counter()
+        start_score = self.score
+        total_gained = 0
+        penalties = 0
+        rooms_seen: List[str] = [self.room]
+        history_tail: List[Dict[str, object]] = []
+        recent_cmds: List[str] = []
+        cands = self.propose_candidates(self.last_room_text.get(self.room, ""))
+
+        for _ in range(n_steps):
+            pool = [c for c in cands if c not in ("inventory", "look") and c not in recent_cmds[-3:]]
+            if not pool:
+                pool = [c for c in cands if c != "inventory"] or ["go north", "go east", "go south", "go west"]
+            # Prefer top scene-grounded object/exit action with slight epsilon exploration
+            cmd = pool[0] if rng.random() < 0.72 else rng.choice(pool)
+            prev_rm = self.room
+            snap = self.step(cmd)
+            recent_cmds.append(cmd)
+            if len(recent_cmds) > 8:
+                recent_cmds.pop(0)
+            txt = str(snap.get("text", ""))
+            d_sc = int(snap.get("score_delta", 0))  # type: ignore[arg-type]
+            if d_sc > 0:
+                total_gained += d_sc
+            pen = 0
+            if re.search(r"you have died|eaten by a grue|killed you", txt, re.I):
+                pen = -5
+            elif re.search(r"can't go that way|securely fastened|window is closed|already open|nothing happens|boarded", txt, re.I):
+                pen = -1
+            penalties += pen
+            if self.room not in rooms_seen:
+                rooms_seen.append(self.room)
+            history_tail.append(
+                {
+                    "room": self.room,
+                    "prev_room": prev_rm,
+                    "score": self.score,
+                    "moves": self.moves,
+                    "score_delta": d_sc,
+                    "penalty_delta": pen,
+                    "command": cmd,
+                    "text": txt,
+                }
+            )
+            if len(history_tail) > 14:
+                history_tail.pop(0)
+            if snap.get("halted"):
+                boot_snap = self.boot()
+                cands = list(boot_snap.get("candidates", []))  # type: ignore[arg-type]
+            else:
+                cands = list(snap.get("candidates", []))  # type: ignore[arg-type]
+
+        dt = max(1e-6, time.perf_counter() - t0)
+        sps = round(n_steps / dt, 1)
+        inv, robjs = self._inspect_world_tree()
+        return {
+            "ok": True,
+            "turbo_steps": n_steps,
+            "elapsed_ms": round(dt * 1000.0, 1),
+            "steps_per_sec": sps,
+            "start_score": start_score,
+            "score": self.score,
+            "score_gained": total_gained,
+            "penalties": penalties,
+            "max_score": 350,
+            "room": self.room,
+            "moves": self.moves,
+            "rooms_discovered": rooms_seen,
+            "inventory": inv,
+            "room_objects": robjs,
+            "candidates": cands,
+            "history_tail": history_tail,
+            "text": str(history_tail[-1]["text"]) if history_tail else "",
+        }
+
 
 def main() -> int:
     story_p = HERE / "zork1.z3"
@@ -334,6 +415,8 @@ def main() -> int:
             break
         if op == "reset":
             out = vm.boot()
+        elif op == "turbo_zip":
+            out = vm.turbo_zip(int(req.get("steps", 25)))
         else:
             out = vm.step(str(req.get("command", "look")))
         sys.stdout.write(json.dumps(out) + "\n")

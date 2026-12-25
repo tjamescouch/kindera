@@ -21,10 +21,12 @@ import { join } from "node:path";
 const SAY_BIN = "/usr/bin/say";
 let cachedVoiceName: string | null = null;
 let cachedNarratorVoice: string | null = null;
+let cachedSamVoice: string | null = null;
 let browserClaimedCount = 0;
 let activeSayProc: ChildProcess | null = null;
 let hostQueue: string[] = [];
 let pumpingHost = false;
+let ttsSynthChain: Promise<void> = Promise.resolve();
 
 export function cleanSpeechText(raw: string): string {
   return String(raw || "")
@@ -85,6 +87,32 @@ export function detectNarratorVoice(): string {
   }
   cachedNarratorVoice = "Daniel";
   return cachedNarratorVoice;
+}
+
+export function detectSamVoice(): string {
+  if (cachedSamVoice !== null) return cachedSamVoice;
+  const envSam = (process.env.KINDERA_SAM_VOICE || "").trim();
+  if (envSam) {
+    cachedSamVoice = envSam;
+    return cachedSamVoice;
+  }
+  if (process.platform !== "darwin" || !existsSync(SAY_BIN)) {
+    cachedSamVoice = "";
+    return "";
+  }
+  try {
+    const out = execFileSync(SAY_BIN, ["-v", "?"], { encoding: "utf-8", timeout: 2500 });
+    for (const preferred of ["Reed (English (US))", "Eddy (English (US))", "Aaron", "Alex", "Fred"]) {
+      if (out.includes(preferred)) {
+        cachedSamVoice = preferred;
+        return cachedSamVoice;
+      }
+    }
+  } catch {
+    // fallback below
+  }
+  cachedSamVoice = "Fred";
+  return cachedSamVoice;
 }
 
 export function setBrowserVoiceClaimed(claimed: boolean): void {
@@ -168,29 +196,52 @@ async function pumpHostSpeech(): Promise<void> {
 export async function synthesizeLocalWav(
   rawText: string,
   rateWpm = 188,
-  speaker: "lily" | "narrator" = "lily",
+  speaker: "lily" | "narrator" | "sam" = "lily",
 ): Promise<Buffer | null> {
   if (process.platform !== "darwin" || !existsSync(SAY_BIN)) return null;
   const clean = cleanSpeechText(rawText);
   if (!clean) return null;
-  const voice = speaker === "narrator" ? detectNarratorVoice() : detectMacVoice();
+  const voice = speaker === "narrator"
+    ? detectNarratorVoice()
+    : speaker === "sam"
+      ? detectSamVoice()
+      : detectMacVoice();
   const tmpWav = join(tmpdir(), `kindera_tts_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.wav`);
   const clampedRate = String(Math.max(130, Math.min(260, Math.round(rateWpm))));
   const args = voice
     ? ["-v", voice, "-r", clampedRate, "-o", tmpWav, "--data-format=LEI16@22050", clean]
     : ["-r", clampedRate, "-o", tmpWav, "--data-format=LEI16@22050", clean];
 
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const child = spawn(SAY_BIN, args, { stdio: "ignore" });
-      child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`say exited ${code}`))));
-      child.on("error", reject);
-    });
-    if (!existsSync(tmpWav)) return null;
-    return readFileSync(tmpWav);
-  } catch {
-    return null;
-  } finally {
-    try { unlinkSync(tmpWav); } catch { /* ignore */ }
-  }
+  const runOne = async (): Promise<Buffer | null> => {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(SAY_BIN, args, { stdio: "ignore" });
+        const killTimer = setTimeout(() => {
+          try { child.kill("SIGKILL"); } catch { /* ignore */ }
+          reject(new Error("say timed out"));
+        }, 7000);
+        killTimer.unref?.();
+        child.on("close", (code) => {
+          clearTimeout(killTimer);
+          if (code === 0) resolve();
+          else reject(new Error(`say exited ${code}`));
+        });
+        child.on("error", (err) => {
+          clearTimeout(killTimer);
+          reject(err);
+        });
+      });
+      if (!existsSync(tmpWav)) return null;
+      return readFileSync(tmpWav);
+    } catch {
+      return null;
+    } finally {
+      try { unlinkSync(tmpWav); } catch { /* ignore */ }
+    }
+  };
+
+  // Serialize macOS /usr/bin/say invocations so speechsynthesisd never wedges under concurrent spawns
+  const resultPromise = ttsSynthChain.then(runOne, runOne);
+  ttsSynthChain = resultPromise.then(() => undefined, () => undefined);
+  return resultPromise;
 }
