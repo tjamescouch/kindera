@@ -35,8 +35,10 @@ from textarena.envs.SimpleNegotiation.env import SimpleNegotiationEnv  # type: i
 
 ROLLOUTS_PATH = HERE / "rollouts_bpe.jsonl"
 SOCIAL_STATE_PATH = HERE / "lily_social_state.json"
+CHESS_LADDER_PATH = HERE / "whisper_chess_ladder.json"
 
 VALID_GAMES = (
+    "whisper_chess",
     "family_social",
     "charades_nav",
     "courtroom_trial",
@@ -44,6 +46,274 @@ VALID_GAMES = (
     "truth_and_deception",
     "simple_negotiation",
 )
+
+# ---------------------------------------------------------------------------
+# Animal 4: Hand-and-Brain Whisper Chess vs Escalating Elo Engine (700 -> 2000+)
+# ---------------------------------------------------------------------------
+
+CHESS_FILES = "abcdefgh"
+CHESS_PIECE_CP = {"P": 100, "N": 320, "B": 330, "R": 500, "Q": 900, "K": 20000}
+CHESS_PIECE_NAMES = {"P": "pawn", "N": "knight", "B": "bishop", "R": "rook", "Q": "queen", "K": "king"}
+CHESS_WHISPER_MOTIFS = {
+    "P": ("push the central pawn wedge", "strike diagonally with our pawn"),
+    "N": ("leap our knight toward an outpost fork", "swing the knight onto an undefended target"),
+    "B": ("slice along the open diagonal with our bishop", "aim our bishop across the weak flank"),
+    "R": ("seize the open file with our rook", "invade the seventh rank with our rook"),
+    "Q": ("bring our queen onto an active attacking line", "raid the exposed target with our queen"),
+    "K": ("step our king to safety", "tuck our king away from checks"),
+}
+
+WHISPER_CHESS_STARTS: Tuple[Tuple[str, str], ...] = (
+    ("Italian Opening Middlegame", "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R"),
+    ("Open Center Outpost", "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1"),
+    ("Queen's Gambit Tension", "rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N2N2/PP2PPPP/R1BQKB1R"),
+    ("Knight Fork Arena", "r2qk2r/ppp2ppp/2np1n2/4N3/2B1P3/2N5/PPPP1PPP/R1BQK2R"),
+    ("Seventh-Rank Rook Fight", "2kr3r/ppp2ppp/2n1bn2/3p4/2B1P3/2N2N2/PPP2PPP/R2QR1K1"),
+    ("Scotch Tactical Clash", "r1bqkb1r/pppp1ppp/2n5/4p3/3NP3/8/PPP2PPP/RNBQKB1R"),
+)
+
+
+def _sq_alg(r: int, c: int) -> str:
+    return f"{CHESS_FILES[c]}{8 - r}"
+
+
+class MiniChessBoard:
+    """Self-contained 8x8 legal chess board (White uppercase, Black lowercase, '.' empty)."""
+
+    def __init__(self, grid: List[List[str]], white_to_move: bool = True) -> None:
+        self.grid = [row[:] for row in grid]
+        self.white_to_move = white_to_move
+
+    @classmethod
+    def from_fen_rows(cls, fen_rows: str, white_to_move: bool = True) -> "MiniChessBoard":
+        grid: List[List[str]] = []
+        for r_str in fen_rows.split("/"):
+            row: List[str] = []
+            for ch in r_str:
+                if ch.isdigit():
+                    row.extend(["."] * int(ch))
+                else:
+                    row.append(ch)
+            grid.append(row)
+        return cls(grid, white_to_move=white_to_move)
+
+    def to_fen_rows(self) -> str:
+        out: List[str] = []
+        for row in self.grid:
+            s = ""
+            empty = 0
+            for ch in row:
+                if ch == ".":
+                    empty += 1
+                else:
+                    if empty:
+                        s += str(empty)
+                        empty = 0
+                    s += ch
+            if empty:
+                s += str(empty)
+            out.append(s)
+        return "/".join(out)
+
+    def copy(self) -> "MiniChessBoard":
+        return MiniChessBoard(self.grid, self.white_to_move)
+
+    @staticmethod
+    def _own(p: str, w: bool) -> bool:
+        return p != "." and (p.isupper() if w else p.islower())
+
+    @staticmethod
+    def _enemy(p: str, w: bool) -> bool:
+        return p != "." and (p.islower() if w else p.isupper())
+
+    def pseudo_moves(self, white: bool | None = None) -> List[Tuple[Tuple[int, int], Tuple[int, int], str, str, str]]:
+        w = self.white_to_move if white is None else white
+        mvs: List[Tuple[Tuple[int, int], Tuple[int, int], str, str, str]] = []
+        for r in range(8):
+            for c in range(8):
+                p = self.grid[r][c]
+                if not self._own(p, w):
+                    continue
+                pu = p.upper()
+                if pu == "P":
+                    dr = -1 if w else 1
+                    sr = 6 if w else 1
+                    pr_r = 0 if w else 7
+                    nr = r + dr
+                    if 0 <= nr < 8 and self.grid[nr][c] == ".":
+                        pr = "Q" if nr == pr_r else ""
+                        mvs.append(((r, c), (nr, c), pu, "", pr))
+                        nr2 = r + 2 * dr
+                        if r == sr and self.grid[nr2][c] == ".":
+                            mvs.append(((r, c), (nr2, c), pu, "", ""))
+                    for dc in (-1, 1):
+                        nc = c + dc
+                        if 0 <= nr < 8 and 0 <= nc < 8 and self._enemy(self.grid[nr][nc], w):
+                            pr = "Q" if nr == pr_r else ""
+                            mvs.append(((r, c), (nr, nc), pu, self.grid[nr][nc].upper(), pr))
+                elif pu == "N":
+                    for dr, dc in ((-2, -1), (-2, 1), (-1, -2), (-1, 2), (1, -2), (1, 2), (2, -1), (2, 1)):
+                        nr, nc = r + dr, c + dc
+                        if 0 <= nr < 8 and 0 <= nc < 8 and not self._own(self.grid[nr][nc], w):
+                            cap = self.grid[nr][nc].upper() if self.grid[nr][nc] != "." else ""
+                            mvs.append(((r, c), (nr, nc), pu, cap, ""))
+                elif pu == "K":
+                    for dr in (-1, 0, 1):
+                        for dc in (-1, 0, 1):
+                            if dr == 0 and dc == 0:
+                                continue
+                            nr, nc = r + dr, c + dc
+                            if 0 <= nr < 8 and 0 <= nc < 8 and not self._own(self.grid[nr][nc], w):
+                                cap = self.grid[nr][nc].upper() if self.grid[nr][nc] != "." else ""
+                                mvs.append(((r, c), (nr, nc), pu, cap, ""))
+                else:
+                    rays: List[Tuple[int, int]] = []
+                    if pu in ("B", "Q"):
+                        rays.extend([(-1, -1), (-1, 1), (1, -1), (1, 1)])
+                    if pu in ("R", "Q"):
+                        rays.extend([(-1, 0), (1, 0), (0, -1), (0, 1)])
+                    for dr, dc in rays:
+                        nr, nc = r + dr, c + dc
+                        while 0 <= nr < 8 and 0 <= nc < 8:
+                            t = self.grid[nr][nc]
+                            if t == ".":
+                                mvs.append(((r, c), (nr, nc), pu, "", ""))
+                            elif self._enemy(t, w):
+                                mvs.append(((r, c), (nr, nc), pu, t.upper(), ""))
+                                break
+                            else:
+                                break
+                            nr += dr
+                            nc += dc
+        return mvs
+
+    def apply_move(self, mv: Tuple[Tuple[int, int], Tuple[int, int], str, str, str]) -> "MiniChessBoard":
+        nxt = self.copy()
+        fr, to, _, _, pr = mv
+        p = nxt.grid[fr[0]][fr[1]]
+        nxt.grid[fr[0]][fr[1]] = "."
+        if pr:
+            p = pr.upper() if self.white_to_move else pr.lower()
+        nxt.grid[to[0]][to[1]] = p
+        nxt.white_to_move = not self.white_to_move
+        return nxt
+
+    def in_check(self, white: bool) -> bool:
+        kt = "K" if white else "k"
+        ksq = None
+        for r in range(8):
+            for c in range(8):
+                if self.grid[r][c] == kt:
+                    ksq = (r, c)
+                    break
+        if ksq is None:
+            return True
+        for emv in self.pseudo_moves(not white):
+            if emv[1] == ksq:
+                return True
+        return False
+
+    def legal_moves(self) -> List[Tuple[Tuple[int, int], Tuple[int, int], str, str, str]]:
+        w = self.white_to_move
+        return [mv for mv in self.pseudo_moves(w) if not self.apply_move(mv).in_check(w)]
+
+    def eval_white_cp(self) -> int:
+        sc = 0
+        for r in range(8):
+            for c in range(8):
+                p = self.grid[r][c]
+                if p == ".":
+                    continue
+                pu = p.upper()
+                v = CHESS_PIECE_CP[pu]
+                ctr = int(7 * (3.5 - abs(3.5 - c)) + (7 * (6 - r) if p == "P" else (7 * (r - 1) if p == "p" else 0)))
+                if p.isupper():
+                    sc += v + ctr
+                else:
+                    sc -= v + ctr
+        return sc
+
+
+def _move_uci(mv: Tuple[Tuple[int, int], Tuple[int, int], str, str, str]) -> str:
+    return f"{_sq_alg(*mv[0])}{_sq_alg(*mv[1])}{mv[4].lower()}"
+
+
+def _move_english(mv: Tuple[Tuple[int, int], Tuple[int, int], str, str, str]) -> str:
+    pn = CHESS_PIECE_NAMES[mv[2]]
+    s0, s1 = _sq_alg(*mv[0]), _sq_alg(*mv[1])
+    if mv[3]:
+        return f"{pn} {s0} takes {CHESS_PIECE_NAMES[mv[3]]} on {s1}"
+    return f"{pn} {s0} to {s1}"
+
+
+def _alphabeta_cp(board: MiniChessBoard, depth: int, alpha: int = -99999, beta: int = 99999) -> int:
+    sign = 1 if board.white_to_move else -1
+    if depth <= 0:
+        return sign * board.eval_white_cp()
+    legal = board.legal_moves()
+    if not legal:
+        return (-30000 - depth * 100) if board.in_check(board.white_to_move) else 0
+    legal.sort(key=lambda m: CHESS_PIECE_CP.get(m[3], 0) * 10 - CHESS_PIECE_CP.get(m[2], 0), reverse=True)
+    best = -99999
+    for mv in legal:
+        val = -_alphabeta_cp(board.apply_move(mv), depth - 1, -beta, -alpha)
+        if val > best:
+            best = val
+        if best > alpha:
+            alpha = best
+        if alpha >= beta:
+            break
+    return best
+
+
+def _rank_moves_cp(board: MiniChessBoard, depth: int = 2) -> List[Tuple[Tuple[Tuple[int, int], Tuple[int, int], str, str, str], int]]:
+    scored = [(mv, -_alphabeta_cp(board.apply_move(mv), max(0, depth - 1))) for mv in board.legal_moves()]
+    scored.sort(key=lambda x: (-x[1], _move_uci(x[0])))
+    return scored
+
+
+def _pick_engine_move_by_elo(
+    board: MiniChessBoard,
+    elo: int,
+    rng: random.Random,
+) -> Tuple[Tuple[int, int], Tuple[int, int], str, str, str] | None:
+    """Escalating Black opponent engine: ~700 Elo blunders realistically; 1400+ Elo plays sharp depth-2/3 alpha-beta!"""
+    legal = board.legal_moves()
+    if not legal:
+        return None
+    depth = 1 if elo < 1050 else (2 if elo < 1550 else 3)
+    noise_sd = max(10.0, 280.0 * (0.72 ** max(0.0, (elo - 700) / 150.0)))
+    scored = _rank_moves_cp(board, depth=depth)
+    best_mv = scored[0][0]
+    best_noisy = -1e9
+    for mv, cp in scored:
+        noisy = float(cp) + rng.gauss(0.0, noise_sd)
+        if noisy > best_noisy:
+            best_noisy = noisy
+            best_mv = mv
+    return best_mv
+
+
+def load_chess_ladder() -> Dict[str, Any]:
+    if CHESS_LADDER_PATH.exists():
+        try:
+            d = json.loads(CHESS_LADDER_PATH.read_text(encoding="utf-8"))
+            if isinstance(d, dict) and "engine_elo" in d:
+                return d
+        except Exception:
+            pass
+    init = {"engine_elo": 700, "peak_elo": 700, "level": 1, "games_played": 0, "wins": 0}
+    save_chess_ladder(init)
+    return init
+
+
+def save_chess_ladder(state: Dict[str, Any]) -> None:
+    state["engine_elo"] = max(700, min(2200, int(state.get("engine_elo", 700))))
+    state["peak_elo"] = max(int(state.get("peak_elo", 700)), state["engine_elo"])
+    state["level"] = 1 + (state["engine_elo"] - 700) // 125
+    tmp = CHESS_LADDER_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    tmp.replace(CHESS_LADDER_PATH)
 
 LILY_FAMILY_KIN: Tuple[Tuple[str, str, str, str], ...] = (
     ("Clara", "immediate", "mother", "a greenhouse botanist who tends rare orchids"),
@@ -161,7 +431,7 @@ class CustomMenagerieEnv:
         self.game_key = game_key
         self.rng = rng
         self.turn = 0
-        self.max_turns = 2 if game_key == "charades_nav" else 4
+        self.max_turns = 2 if game_key == "charades_nav" else (8 if game_key == "whisper_chess" else 4)
         self.current_player_id = 0
         self.done = False
         self.reward_lily = 0
@@ -170,7 +440,27 @@ class CustomMenagerieEnv:
         self._setup()
 
     def _setup(self) -> None:
-        if self.game_key == "family_social":
+        if self.game_key == "whisper_chess":
+            ladder = load_chess_ladder()
+            opening_name, fen_rows = self.rng.choice(WHISPER_CHESS_STARTS)
+            board = MiniChessBoard.from_fen_rows(fen_rows, white_to_move=True)
+            self.data = {
+                "opening_name": opening_name,
+                "board": board,
+                "start_cp": board.eval_white_cp(),
+                "engine_elo": int(ladder["engine_elo"]),
+                "peak_elo": int(ladder["peak_elo"]),
+                "level": int(ladder["level"]),
+                "last_whisper_piece": "N",
+                "last_whisper_word": "knight",
+                "last_best_uci": "",
+                "last_white_uci": "",
+                "last_black_uci": "",
+                "last_black_desc": "awaiting White's opening move",
+                "total_cpl": 0,
+                "white_moves_played": 0,
+            }
+        elif self.game_key == "family_social":
             state = load_or_init_social_state()
             state["episode"] = int(state.get("episode", 0)) + 1
             kin_name, kin_tier, kin_rel, kin_bio = self.rng.choice(LILY_FAMILY_KIN)
@@ -244,6 +534,15 @@ class CustomMenagerieEnv:
             }
 
     def intro_text(self) -> str:
+        if self.game_key == "whisper_chess":
+            d = self.data
+            legal_n = len(d["board"].legal_moves())
+            ent = round(__import__("math").log2(max(2, legal_n)), 2)
+            return (
+                f"Hand & Brain Whisper Chess (Animal 4) — {d['opening_name']} vs {d['engine_elo']} Elo Engine (Level {d['level']})! "
+                f"Sam (Brain) sees the full board ({legal_n} legal moves = {ent} bits) and sends a 3.0-bit piece whisper; "
+                "Lily (Hand) makes White's moves to beat the escalating Engine!"
+            )
         if self.game_key == "family_social":
             st = load_or_init_social_state()
             fr = ", ".join(f"{n} ({st['peers'][n]['bond']:+d})" for n in st["friends"]) or "none"
@@ -273,6 +572,31 @@ class CustomMenagerieEnv:
         )
 
     def board_summary(self) -> Dict[str, Any]:
+        if self.game_key == "whisper_chess":
+            d = self.data
+            b: MiniChessBoard = d["board"]
+            cp_now = b.eval_white_cp() - int(d["start_cp"])
+            legal_n = len(b.legal_moves())
+            ent = round(__import__("math").log2(max(2, legal_n)), 2)
+            return {
+                "mode": f"Whisper Chess · Hand & Brain vs {d['engine_elo']} Elo Engine (Level {d['level']})",
+                "roles": f"Sam = Brain (3.0-bit piece whisper < {ent}-bit move list) · Lily = Hand vs {d['engine_elo']} Elo Black Engine",
+                "chess_fen": b.to_fen_rows(),
+                "last_white_uci": d["last_white_uci"],
+                "last_black_uci": d["last_black_uci"],
+                "engine_elo": d["engine_elo"],
+                "peak_elo": d["peak_elo"],
+                "level": d["level"],
+                "eval_cp": cp_now,
+                "row1_label": "🤖 Opponent Elo:",
+                "row1_val": f"{d['engine_elo']} Elo (Level {d['level']} · Peak {d['peak_elo']} Elo) · Opening: {d['opening_name']}",
+                "row2_label": "📡 Brain Channel:",
+                "row2_val": f"Last whisper: '{d['last_whisper_word']}' (3.00 bits < {ent} bits across {legal_n} legal moves) · Avg CPL: {round(d['total_cpl'] / max(1, d['white_moves_played']))} cp",
+                "row3_label": "♟️ Board Eval:",
+                "row3_val": f"Net Eval: {cp_now:+d} cp ({cp_now/100.0:+.2f} pawns) · Black Engine: {d['last_black_desc']}",
+                "current_turn": self.turn,
+                "max_turns": self.max_turns,
+            }
         if self.game_key == "family_social":
             st = load_or_init_social_state()
             fr = ", ".join(f"{n} ({st['peers'][n]['bond']:+d})" for n in st["friends"]) or "None"
@@ -333,6 +657,25 @@ class CustomMenagerieEnv:
         }
 
     def sam_move(self) -> str:
+        if self.game_key == "whisper_chess":
+            d = self.data
+            b: MiniChessBoard = d["board"]
+            ranked = _rank_moves_cp(b, depth=2)
+            if not ranked:
+                return "No legal moves left on the board, Lily!"
+            best_mv, _ = ranked[0]
+            p_code = best_mv[2]
+            w_word = CHESS_PIECE_NAMES[p_code]
+            d["last_whisper_piece"] = p_code
+            d["last_whisper_word"] = w_word
+            d["last_best_uci"] = _move_uci(best_mv)
+            motifs = CHESS_WHISPER_MOTIFS.get(p_code, ("activate that piece carefully",))
+            motif = motifs[1 if best_mv[3] else 0]
+            same_piece_cnt = sum(1 for mv, _ in ranked if mv[2] == p_code)
+            return (
+                f"[Whisper: {w_word}] Psst Lily — activate your {w_word} ({same_piece_cnt} legal {w_word} moves on the board; "
+                f"{motif}, watch out for hanging squares!)"
+            )
         if self.game_key == "family_social":
             d = self.data
             st = load_or_init_social_state()
@@ -399,6 +742,128 @@ class CustomMenagerieEnv:
     def format_lily_move_and_score(self, lily_utterance: str, user_hint: str) -> Tuple[str, int, str]:
         combined = f"{user_hint} {lily_utterance}".strip()
         low = combined.lower()
+
+        if self.game_key == "whisper_chess":
+            d = self.data
+            b: MiniChessBoard = d["board"]
+            ranked = _rank_moves_cp(b, depth=2)
+            if not ranked:
+                self.turn = self.max_turns
+                return "Stalemate on the board!", 0, "Draw!"
+            eval_map = {_move_uci(mv): cp for mv, cp in ranked}
+            best_mv, best_cp = ranked[0]
+
+            chosen_mv = None
+            uci_m = re.search(r"\b([a-h][1-8])\s*(?:to|-|x|takes)?\s*([a-h][1-8])\b", low)
+            if uci_m:
+                want_u = uci_m.group(1) + uci_m.group(2)
+                for mv, _ in ranked:
+                    if _move_uci(mv)[:4] == want_u:
+                        chosen_mv = mv
+                        break
+            if chosen_mv is None and user_hint.strip():
+                for p_let, p_nm in CHESS_PIECE_NAMES.items():
+                    if p_nm in low:
+                        for mv, _ in ranked:
+                            if mv[2] == p_let:
+                                chosen_mv = mv
+                                break
+                        break
+            if chosen_mv is None:
+                w_piece = d.get("last_whisper_piece", best_mv[2])
+                cands = [mv for mv, _ in ranked if mv[2] == w_piece]
+                chosen_mv = cands[0] if cands else best_mv
+
+            cpl = max(0, int(best_cp - eval_map[_move_uci(chosen_mv)]))
+            d["total_cpl"] += cpl
+            d["white_moves_played"] += 1
+            d["last_white_uci"] = _move_uci(chosen_mv)
+            white_desc = _move_english(chosen_mv)
+            b_after_white = b.apply_move(chosen_mv)
+
+            black_legal = b_after_white.legal_moves()
+            clean_talk = re.sub(r"\[[^\]]*\]", "", lily_utterance).strip()
+            if not black_legal:
+                d["board"] = b_after_white
+                self.turn = self.max_turns
+                if b_after_white.in_check(False):
+                    lad = load_chess_ladder()
+                    old_elo = int(lad["engine_elo"])
+                    lad["games_played"] = int(lad.get("games_played", 0)) + 1
+                    lad["wins"] = int(lad.get("wins", 0)) + 1
+                    lad["engine_elo"] = old_elo + 150
+                    save_chess_ladder(lad)
+                    d["engine_elo"] = lad["engine_elo"]
+                    d["peak_elo"] = lad["peak_elo"]
+                    d["level"] = lad["level"]
+                    return (
+                        f"{clean_talk} Playing [{white_desc}] — Checkmate!".strip(),
+                        12,
+                        f"Checkmate (+12 points)! Sam & Lily defeated the {old_elo} Elo Engine — Engine levels up to {lad['engine_elo']} Elo!",
+                    )
+                return f"{clean_talk} Playing [{white_desc}] — Stalemate.".strip(), 2, "Stalemate draw (+2 points)."
+
+            blk_mv = _pick_engine_move_by_elo(b_after_white, int(d["engine_elo"]), self.rng)
+            assert blk_mv is not None
+            b_after_black = b_after_white.apply_move(blk_mv)
+            d["board"] = b_after_black
+            d["last_black_uci"] = _move_uci(blk_mv)
+            blk_desc = _move_english(blk_mv)
+            d["last_black_desc"] = f"{blk_desc} ({_move_uci(blk_mv)})"
+
+            step_pts = 3 if cpl == 0 else (1 if cpl <= 45 else -3)
+            speech = (
+                f"{clean_talk} Decoding '{d['last_whisper_word']}' -> [{white_desc}] ({cpl} cp loss); "
+                f"{d['engine_elo']} Elo Engine plays [{blk_desc}]."
+            ).strip()
+
+            net_cp = b_after_black.eval_white_cp() - int(d["start_cp"])
+            white_mated = (not b_after_black.legal_moves()) and b_after_black.in_check(True)
+            is_final = (self.turn >= self.max_turns - 1) or abs(net_cp) >= 340 or white_mated
+            if not is_final:
+                return speech, step_pts, ""
+
+            self.turn = self.max_turns - 1
+            lad = load_chess_ladder()
+            old_elo = int(lad["engine_elo"])
+            lad["games_played"] = int(lad.get("games_played", 0)) + 1
+            avg_cpl = round(d["total_cpl"] / max(1, d["white_moves_played"]))
+            if not white_mated and net_cp >= 40:
+                lad["wins"] = int(lad.get("wins", 0)) + 1
+                lad["engine_elo"] = old_elo + 150
+                save_chess_ladder(lad)
+                d["engine_elo"] = lad["engine_elo"]
+                d["peak_elo"] = lad["peak_elo"]
+                d["level"] = lad["level"]
+                return (
+                    speech,
+                    10,
+                    f"Hand & Brain Victory (+10 points, {net_cp:+d} cp advantage, avg {avg_cpl} CPL)! "
+                    f"Defeated {old_elo} Elo Engine -> Next opponent escalates to {lad['engine_elo']} Elo (Level {lad['level']})!",
+                )
+            if not white_mated and net_cp >= -35 and avg_cpl <= 35:
+                lad["wins"] = int(lad.get("wins", 0)) + 1
+                lad["engine_elo"] = old_elo + 75
+                save_chess_ladder(lad)
+                d["engine_elo"] = lad["engine_elo"]
+                d["peak_elo"] = lad["peak_elo"]
+                d["level"] = lad["level"]
+                return (
+                    speech,
+                    6,
+                    f"Precision Hand & Brain Edge (+6 points, avg {avg_cpl} CPL vs {old_elo} Elo)! "
+                    f"Engine climbs to {lad['engine_elo']} Elo (Level {lad['level']})!",
+                )
+            lad["engine_elo"] = max(700, old_elo - 75)
+            save_chess_ladder(lad)
+            d["engine_elo"] = lad["engine_elo"]
+            d["level"] = lad["level"]
+            return (
+                speech,
+                -6,
+                f"Engine held firm (-6 points, {net_cp:+d} cp, avg {avg_cpl} CPL vs {old_elo} Elo). "
+                f"Engine adjusts to {lad['engine_elo']} Elo for rematch.",
+            )
 
         if self.game_key == "family_social":
             d = self.data
@@ -550,7 +1015,7 @@ class LiveArenaSession:
         self.start_match("charades_nav")
 
     def _is_custom(self) -> bool:
-        return self.game_key in ("family_social", "charades_nav", "courtroom_trial", "pocket_clue")
+        return self.game_key in ("whisper_chess", "family_social", "charades_nav", "courtroom_trial", "pocket_clue")
 
     def _current_player_id(self) -> int:
         if self._is_custom():

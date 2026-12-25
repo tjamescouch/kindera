@@ -37,6 +37,7 @@ import { Logger } from "./logger.js";
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const SERVER_BOOT_ID = String(Date.now());
 const VALID_ARENA_MODES = new Set<ArenaGameKey>([
+  "whisper_chess",
   "family_social",
   "charades_nav",
   "courtroom_trial",

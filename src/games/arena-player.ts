@@ -28,6 +28,7 @@ import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
 export type ArenaGameKey =
+  | "whisper_chess"
   | "family_social"
   | "charades_nav"
   | "courtroom_trial"
@@ -127,6 +128,8 @@ function publishAvatarMood(
 
 function gameTitle(key: ArenaGameKey): string {
   switch (key) {
+    case "whisper_chess":
+      return "WHISPER CHESS: HAND & BRAIN VS ENGINE";
     case "family_social":
       return "LILY'S FAMILY & EVOLVING FRIENDSHIPS";
     case "charades_nav":
@@ -143,6 +146,9 @@ function gameTitle(key: ArenaGameKey): string {
 }
 
 function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Record<string, unknown>): string[] {
+  if (key === "whisper_chess") {
+    return ["Follow Brain's whisper!", "Play knight tactic", "Play bishop diagonal", "Play rook file", "Play queen strike"];
+  }
   if (key === "family_social") {
     return ["Answer family relation!", "Update Friends vs Not Friends!", "Forgive & rebuild trust", "Hold firm boundary"];
   }
@@ -364,7 +370,9 @@ class ArenaGameController {
     // Pure natural-English dialogue prompts (zero raw JSON braces or colon/dollar syntax so Bigger-Lily stays squarely in-distribution!)
     const cleanSam = lastSam.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 130);
     const negCue = String(board.lily_coaching_cue || "Tell Sam cheerfully that you want to make a fair trade at the market.");
-    const prompt = this.state.gameKey === "family_social"
+    const prompt = this.state.gameKey === "whisper_chess"
+      ? `We are playing Hand and Brain chess as teammates against a computer chess engine. Sam is the Brain and whispered: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Reply as Lily the Hand in one short confident sentence about moving that chess piece safely.`
+      : this.state.gameKey === "family_social"
       ? `Your twin brother Sam just told you about your family and friends: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Reply warmly as Lily in one short clear sentence about your family or who is truly your friend today.`
       : this.state.gameKey === "charades_nav"
         ? `We are playing a guessing game with four doors. Sam gave you this clue: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Tell Sam in one short cheerful sentence which door matches his clue.`

@@ -270,6 +270,7 @@
 <aside id="zork-pane">
   <div id="game-tabs">
     <button class="g-tab active" data-mode="chat" title="Chat directly face-to-face with Voiced Biggest-Lily (Default)">💬 Chat</button>
+    <button class="g-tab" data-mode="whisper_chess" title="Animal 4: Hand & Brain Whisper Chess vs Escalating 700+ Elo Engine">♟️ Whisper Chess</button>
     <button class="g-tab" data-mode="family_social" title="Lily's Family, Extended Family & Evolving Friendships Game">🏡 Family &amp; Friends</button>
     <button class="g-tab" data-mode="charades_nav" title="Our 2-Player Taboo Charades & +10/-10 World Navigation">🧭 Charades Nav</button>
     <button class="g-tab" data-mode="courtroom_trial" title="Our Rhetorical Persuasion & Alibi Trial Game">⚖️ Courtroom</button>
@@ -329,6 +330,7 @@
     </div>
     <div id="m-tokens" style="font-size:10.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Top next BPE tokens: awaiting turn…</div>
   </div>
+  <div id="chess-board-wrap" style="display:none;padding:8px 14px;border-bottom:1px solid rgba(111,220,203,.16);background:rgba(7,14,22,.72);align-items:center;gap:14px;flex-wrap:wrap"></div>
   <div id="zork-log"></div>
   <div id="zork-cands"></div>
   <div id="zork-controls">
@@ -357,6 +359,7 @@
 <script type="module">
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 
 // --- scene ---------------------------------------------------------------
@@ -385,6 +388,30 @@ renderer.domElement.style.left = "0";
 renderer.domElement.style.top = "0";
 document.body.appendChild(renderer.domElement);
 addEventListener("resize", syncRendererViewport);
+
+const orbitControls = new OrbitControls(camera, renderer.domElement);
+orbitControls.enableDamping = true;
+orbitControls.dampingFactor = 0.08;
+orbitControls.enablePan = true;
+orbitControls.enableZoom = true;
+orbitControls.screenSpacePanning = true;
+orbitControls.rotateSpeed = 0.65;
+orbitControls.panSpeed = 0.70;
+orbitControls.zoomSpeed = 0.75;
+orbitControls.minDistance = 0.30;
+orbitControls.maxDistance = 6.5;
+orbitControls.target.set(0, 0, 0);
+orbitControls.update();
+const defaultCamPos = camera.position.clone();
+const defaultCamTarget = new THREE.Vector3(0, 0, 0);
+renderer.domElement.style.cursor = "grab";
+renderer.domElement.addEventListener("pointerdown", () => { renderer.domElement.style.cursor = "grabbing"; });
+addEventListener("pointerup", () => { renderer.domElement.style.cursor = "grab"; });
+renderer.domElement.addEventListener("dblclick", () => {
+  camera.position.copy(defaultCamPos);
+  orbitControls.target.copy(defaultCamTarget);
+  orbitControls.update();
+});
 
 // --- lights --------------------------------------------------------------
 // Tuned for the built-in teal face's own emissive glow (its actual "lighting" is
@@ -584,7 +611,10 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
         const headPos = new THREE.Vector3();
         headBone.getWorldPosition(headPos);
         camera.position.set(0, headPos.y - 0.05, headPos.z + FACING * 0.9);
-        camera.lookAt(0, headPos.y - 0.05, headPos.z);
+        orbitControls.target.set(0, headPos.y - 0.05, headPos.z);
+        orbitControls.update();
+        defaultCamPos.copy(camera.position);
+        defaultCamTarget.copy(orbitControls.target);
         gazeBase.set(0, headPos.y, headPos.z + FACING * 2);
         gazeTargetObj.position.copy(gazeBase);
 
@@ -1329,9 +1359,15 @@ function setActiveTabUI(mode, forceExitCt = false) {
     zReset.textContent = "↻ Reset";
   }
   zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
+  const chessWrapEl = document.getElementById("chess-board-wrap");
+  if (chessWrapEl && mode !== "whisper_chess") {
+    chessWrapEl.style.display = "none";
+  }
   zHint.placeholder = isChat
     ? "Message Lily directly (ask about her family, friends, or anything!)…"
-    : mode === "family_social"
+    : mode === "whisper_chess"
+      ? "Whisper a piece or move to Hand Lily (e.g. knight, bishop, e5d7)…"
+      : mode === "family_social"
       ? "Coach Lily on family kinship or who is Friends vs Not Friends…"
       : mode === "zork"
       ? "Whisper a Zork hint or command to Lily (e.g. open window)…"
@@ -1569,12 +1605,75 @@ function renderChatState(st) {
   }
 }
 
+function renderChessBoardCard(b) {
+  const wrap = document.getElementById("chess-board-wrap");
+  if (!wrap) return;
+  if (!b || !b.chess_fen) {
+    wrap.style.display = "none";
+    return;
+  }
+  const glyphs = {
+    K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙",
+    k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟",
+  };
+  const files = "abcdefgh";
+  const wUci = String(b.last_white_uci || "");
+  const bUci = String(b.last_black_uci || "");
+  const wSqs = wUci.length >= 4 ? new Set([wUci.slice(0, 2), wUci.slice(2, 4)]) : new Set();
+  const bSqs = bUci.length >= 4 ? new Set([bUci.slice(0, 2), bUci.slice(2, 4)]) : new Set();
+  const rows = String(b.chess_fen).split("/");
+  let gridHtml = `<div style="display:grid;grid-template-columns:repeat(8,24px);grid-template-rows:repeat(8,24px);border:1px solid rgba(111,220,203,.38);border-radius:4px;overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.45)">`;
+  for (let r = 0; r < 8; r++) {
+    const rankStr = rows[r] || "8";
+    const cells = [];
+    for (const ch of rankStr) {
+      if (ch >= "1" && ch <= "8") {
+        for (let k = 0; k < Number(ch); k++) cells.push(".");
+      } else {
+        cells.push(ch);
+      }
+    }
+    for (let c = 0; c < 8; c++) {
+      const sq = files[c] + String(8 - r);
+      const isLight = (r + c) % 2 === 0;
+      let bg = isLight ? "#2a3b4c" : "#15202b";
+      if (wSqs.has(sq)) bg = "rgba(16,185,129,.48)";
+      else if (bSqs.has(sq)) bg = "rgba(245,158,11,.42)";
+      const pc = cells[c] || ".";
+      const isWhitePc = pc !== "." && pc === pc.toUpperCase();
+      const fg = isWhitePc ? "#f8fafc" : "#fcd34d";
+      const gl = glyphs[pc] || "";
+      gridHtml += `<div title="${sq}" style="width:24px;height:24px;display:flex;align-items:center;justify-content:center;background:${bg};color:${fg};font-size:17px;line-height:1;user-select:none;text-shadow:0 1px 2px rgba(0,0,0,.85)">${gl}</div>`;
+    }
+  }
+  gridHtml += `</div>`;
+  const elo = Number(b.engine_elo || 700);
+  const peak = Number(b.peak_elo || elo);
+  const lvl = Number(b.level || 1);
+  const cp = Number(b.eval_cp || 0);
+  const pct = Math.max(4, Math.min(100, Math.round(((elo - 700) / 1100) * 100)));
+  wrap.style.display = "flex";
+  wrap.innerHTML =
+    gridHtml +
+    `<div style="flex:1;min-width:190px;font-size:11.5px;line-height:1.5;color:#cbd5e1">` +
+      `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">` +
+        `<b style="color:#7fffe8">♟️ Hand &amp; Brain vs ${elo} Elo Engine</b>` +
+        `<span style="color:#fcd34d;font-weight:600">Level ${lvl} (Peak ${peak})</span>` +
+      `</div>` +
+      `<div style="height:6px;background:rgba(30,41,59,.9);border-radius:999px;overflow:hidden;margin:4px 0 6px">` +
+        `<div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#14b8a6,#f59e0b)"></div>` +
+      `</div>` +
+      `<div>🤍 <b>White (Sam Brain + Lily Hand):</b> <span style="color:#6ee7b7">${escapeHtml(wUci || "ready")}</span> · Eval <b>${cp >= 0 ? "+" + cp : cp} cp</b></div>` +
+      `<div>🖤 <b>Black Engine (${elo} Elo):</b> <span style="color:#fcd34d">${escapeHtml(bUci || "waiting")}</span></div>` +
+    `</div>`;
+}
+
 function renderArenaState(st) {
   const gk = st.gameKey || "charades_nav";
   if (currentMode === "chat") return; // keep Chat on screen when Arena warms in background!
   setActiveTabUI(gk);
-  const icon = gk === "family_social" ? "🏡" : gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
-  const tag = (gk === "family_social" || gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
+  const icon = gk === "whisper_chess" ? "♟️" : gk === "family_social" ? "🏡" : gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
+  const tag = (gk === "whisper_chess" || gk === "family_social" || gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
   zTitle.innerHTML = `${icon} ${escapeHtml(st.title)} <span style="opacity:.6;font-weight:400">${tag}</span>`;
   zRoom.textContent = `${icon} ` + (st.room || "Arena");
   const stats = st.stats || {};
@@ -1589,6 +1688,7 @@ function renderArenaState(st) {
   }
 
   const b = st.board || {};
+  renderChessBoardCard(gk === "whisper_chess" ? b : null);
   zwLbl1.textContent = b.row1_label || "📜 Row 1:";
   zInv.textContent = b.row1_val || b.fact1 || b.lily_resources || "—";
   zwLbl2.textContent = b.row2_label || "📜 Row 2:";
@@ -1868,7 +1968,8 @@ function frame() {
     + `<br><span style="opacity:.7">${mode}</span>`
     + `<br><span style="opacity:.7">in: ${aff}</span>`
     + `<br><span style="opacity:.55">expr: ${EXPR_NAMES.map(n => `${n} ${curExpr[n].toFixed(2)}`).join(" · ")}${vrm ? "" : (vrmConfigured ? " (loading custom mesh…)" : " (built-in face)")}</span>`
-    + `<br><span style="opacity:.4">keys j c a s f u x d r v z · space=live</span>`;
+    + `<br><span style="opacity:.4">drag=orbit · right-drag/shift-drag=pan · scroll=zoom · dblclick=reset</span>`;
+  orbitControls.update();
   renderer.render(scene, camera);
 }
 frame();
