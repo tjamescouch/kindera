@@ -140,6 +140,16 @@
     color: #c7d2fe; background: rgba(79, 70, 229, 0.15); border-left: 3px solid #818cf8;
     padding: 6px 10px; border-radius: 6px; font-size: 12px;
   }
+  .z-user {
+    color: #e0f2fe; background: rgba(14, 116, 144, 0.22); border-left: 3px solid #38bdf8;
+    padding: 7px 10px; border-radius: 6px; font-size: 12.5px;
+  }
+  .g-tab[data-mode="chat"] {
+    color: #fde68a; border-color: rgba(251,191,36,.48); background: rgba(52,38,12,.55);
+  }
+  .g-tab[data-mode="chat"].active {
+    background: rgba(251,191,36,.26); color: #fef3c7; border-color: #fbbf24;
+  }
   #turbo-wrap {
     display: none; align-items: center; gap: 0; border: 1px solid #10b981; border-radius: 7px;
     overflow: hidden; background: rgba(6, 46, 36, 0.55);
@@ -259,7 +269,9 @@
 <button id="zork-toggle" title="Toggle split-screen MIT Games & Live Mechanistic Interpretability">🗡 Hide Game Pane</button>
 <aside id="zork-pane">
   <div id="game-tabs">
-    <button class="g-tab active" data-mode="charades_nav" title="Our 2-Player Taboo Charades & +10/-10 World Navigation">🧭 Charades Nav</button>
+    <button class="g-tab active" data-mode="chat" title="Chat directly face-to-face with Voiced Biggest-Lily (Default)">💬 Chat</button>
+    <button class="g-tab" data-mode="family_social" title="Lily's Family, Extended Family & Evolving Friendships Game">🏡 Family &amp; Friends</button>
+    <button class="g-tab" data-mode="charades_nav" title="Our 2-Player Taboo Charades & +10/-10 World Navigation">🧭 Charades Nav</button>
     <button class="g-tab" data-mode="courtroom_trial" title="Our Rhetorical Persuasion & Alibi Trial Game">⚖️ Courtroom</button>
     <button class="g-tab" data-mode="pocket_clue" title="Our Pocket Clue Deduction + Mental LIFO Stack">🔎 Clue &amp; Stack</button>
     <button class="g-tab" data-mode="truth_and_deception" title="MIT TextArena Social Deduction">🕵️ Deception</button>
@@ -1122,7 +1134,13 @@ async function handleYoutubePlayStart(e) {
   if (e) e.stopPropagation();
   unlockVoice();
   setGamePaneOpen(true);
-  await sendGameAction("auto");
+  if (currentMode === "chat") {
+    await sendGameAction("switch", undefined, "chat");
+    speak("Hi! I am Lily. Ask me about my family and friends, or pick any game to play!", "lily");
+    zHint.focus();
+  } else {
+    await sendGameAction("auto");
+  }
 }
 ytOverlay.addEventListener("click", handleYoutubePlayStart);
 ytOverlay.addEventListener("keydown", (e) => {
@@ -1202,7 +1220,11 @@ fetch("/config").then(r => r.json()).then(c => {
   localTtsAvailable = !!c.localTtsAvailable;
   if (c.activeGameMode) setActiveTabUI(c.activeGameMode);
   setGamePaneOpen(true);
-  if (c.game && c.game.active) renderGameState(c.game);
+  if (c.game && c.game.active && (c.activeGameMode !== "chat" || c.game.gameKind === "chat")) {
+    renderGameState(c.game);
+  } else if (c.activeGameMode === "chat") {
+    sendGameAction("switch", undefined, "chat");
+  }
   if (c.mech && c.mech.ok) renderMechInterp(c.mech);
   else fetch("/mech/state").then(r => r.json()).then(m => { if (m && m.ok) renderMechInterp(m); }).catch(() => {});
 }).catch(() => {});
@@ -1239,7 +1261,7 @@ const ctTabBtn = document.getElementById("ct-tab-btn");
 const ctFrame = document.getElementById("ct-frame");
 const mOpenCtBtn = document.getElementById("m-open-ct-btn");
 
-let currentMode = "charades_nav";
+let currentMode = "chat";
 let zorkAutoPlaying = false;
 let ctTabActive = false;
 
@@ -1296,19 +1318,32 @@ function setActiveTabUI(mode, forceExitCt = false) {
       btn.classList.toggle("active", btn.getAttribute("data-mode") === mode);
     }
   }
-  turboWrap.classList.add("show");
+  const isChat = mode === "chat";
+  zAuto.style.display = isChat ? "none" : "";
+  zStep.style.display = isChat ? "none" : "";
+  if (isChat) {
+    turboWrap.classList.remove("show");
+    zReset.textContent = "↻ Clear Chat";
+  } else {
+    turboWrap.classList.add("show");
+    zReset.textContent = "↻ Reset";
+  }
   zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
-  zHint.placeholder = mode === "zork"
-    ? "Whisper a Zork hint or command to Lily (e.g. open window)…"
-    : mode === "charades_nav"
-      ? "Nudge Lily toward a Door (e.g. Door 1, Door 2)…"
-      : mode === "courtroom_trial"
-        ? "Coach Counsel Lily (e.g. Cite Exhibit B)…"
-        : mode === "pocket_clue"
-          ? "Help Detective Lily track Suspect, Room, or Stack Top…"
-          : mode === "truth_and_deception"
-            ? "Coach Lily vs Sam's bluff (e.g. Pick [Fact 1])…"
-            : "Coach Lily's trade (e.g. !accept or counter for Ore)…";
+  zHint.placeholder = isChat
+    ? "Message Lily directly (ask about her family, friends, or anything!)…"
+    : mode === "family_social"
+      ? "Coach Lily on family kinship or who is Friends vs Not Friends…"
+      : mode === "zork"
+      ? "Whisper a Zork hint or command to Lily (e.g. open window)…"
+      : mode === "charades_nav"
+        ? "Nudge Lily toward a Door (e.g. Door 1, Door 2)…"
+        : mode === "courtroom_trial"
+          ? "Coach Counsel Lily (e.g. Cite Exhibit B)…"
+          : mode === "pocket_clue"
+            ? "Help Detective Lily track Suspect, Room, or Stack Top…"
+            : mode === "truth_and_deception"
+              ? "Coach Lily vs Sam's bluff (e.g. Pick [Fact 1])…"
+              : "Coach Lily's trade (e.g. !accept or counter for Ore)…";
 }
 
 for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
@@ -1318,7 +1353,12 @@ for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
     unlockVoice();
     clearSpeechQueue();
     setActiveTabUI(nextMode, true);
-    await sendGameAction("auto", undefined, nextMode);
+    if (nextMode === "chat") {
+      await sendGameAction("switch", undefined, "chat");
+      zHint.focus();
+    } else {
+      await sendGameAction("auto", undefined, nextMode);
+    }
   });
 }
 
@@ -1461,23 +1501,80 @@ function setGamePaneOpen(open) {
   syncRendererViewport();
 }
 
-async function sendGameAction(action, hint, modeOverride, episodes) {
+async function sendGameAction(action, hint, modeOverride, episodes, reward) {
   unlockVoice();
   try {
     const r = await fetch("/game/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, hint, mode: modeOverride || currentMode, episodes }),
+      body: JSON.stringify({ action, hint, mode: modeOverride || currentMode, episodes, reward }),
     });
     if (r.ok) renderGameState(await r.json());
   } catch (e) { console.error("game:", e); }
 }
 
+function renderChatState(st) {
+  setActiveTabUI("chat");
+  turboBanner.classList.remove("visible");
+  zTitle.innerHTML = `💬 DIRECT CHAT WITH LILY <span style="opacity:.6;font-weight:400">(VOICED 3D + LIVE MATRICES)</span>`;
+  zRoom.textContent = "💬 Face-to-Face";
+  const fb = Number(st.feedbackScore || 0);
+  zScore.textContent = `★ Feedback ${fb >= 0 ? "+" + fb : fb} ΔW`;
+  const turns = st.turns || [];
+  zMoves.textContent = `Turns: ${turns.length}`;
+
+  zwLbl1.textContent = "🧠 Active Brain:";
+  zInv.textContent = `${st.modelLabel || "Biggest-Lily 943.41M"} (auto-hot-reloading latest DiLoCo checkpoint)`;
+  zwLbl2.textContent = "📜 Context:";
+  zRobjs.textContent = `${st.charCount ?? 0} / ${st.maxChars ?? 6000} chars in sliding window`;
+  zwLbl3.textContent = "🌱 Runtime:";
+  zTrail.textContent = `"${st.systemPrompt || "You are Lily, you like to play."}"`;
+
+  zSend.textContent = st.thinking ? "◌ Thinking…" : "Send";
+  zSend.disabled = !!st.thinking;
+
+  zLog.innerHTML = turns.map((t) => {
+    const d = Number(t.delta || 0);
+    const badge = d > 0
+      ? `<span class="z-delta">+${d} ΔW</span>`
+      : d < 0
+        ? `<span class="z-delta neg">${d} ΔW</span>`
+        : "";
+    if (t.speaker === "user") {
+      return `<div class="z-entry"><div class="z-user">🧑 <b>You:</b> "${escapeHtml(t.text)}"</div></div>`;
+    }
+    if (t.speaker === "lily") {
+      return `<div class="z-entry"><div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
+    }
+    return `<div class="z-entry"><div class="z-ref">ℹ️ ${escapeHtml(t.text)}</div></div>`;
+  }).join("");
+  zLog.scrollTop = zLog.scrollHeight;
+
+  const starters = [
+    "Who is in your family and extended family?",
+    "Who are you friends with right now, and who are you not friends with?",
+    "Tell me about Great-Uncle Tobias and your cousins!",
+  ];
+  zCands.innerHTML =
+    `<span style="font-size:11px;opacity:.6">Prompts &amp; ΔW:</span>` +
+    starters.map((p) => `<button class="z-cand-btn" data-chat-msg="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join("") +
+    `<button class="z-cand-btn" data-chat-rew="2" style="border-color:rgba(52,211,153,.55);color:#6ee7b7">👍 Good reply (+2 ΔW)</button>` +
+    `<button class="z-cand-btn" data-chat-rew="-1" style="border-color:rgba(248,113,113,.55);color:#fca5a5">👎 Off-track (-1 ΔW)</button>`;
+
+  for (const btn of zCands.querySelectorAll("[data-chat-msg]")) {
+    btn.addEventListener("click", () => sendGameAction("send", btn.getAttribute("data-chat-msg"), "chat"));
+  }
+  for (const btn of zCands.querySelectorAll("[data-chat-rew]")) {
+    btn.addEventListener("click", () => sendGameAction("feedback", undefined, "chat", undefined, Number(btn.getAttribute("data-chat-rew"))));
+  }
+}
+
 function renderArenaState(st) {
   const gk = st.gameKey || "charades_nav";
+  if (currentMode === "chat") return; // keep Chat on screen when Arena warms in background!
   setActiveTabUI(gk);
-  const icon = gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
-  const tag = (gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
+  const icon = gk === "family_social" ? "🏡" : gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
+  const tag = (gk === "family_social" || gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
   zTitle.innerHTML = `${icon} ${escapeHtml(st.title)} <span style="opacity:.6;font-weight:400">${tag}</span>`;
   zRoom.textContent = `${icon} ` + (st.room || "Arena");
   const stats = st.stats || {};
@@ -1536,6 +1633,10 @@ function renderGameState(st) {
   if (!st) return;
   if (st.active && !document.body.classList.contains("game-open")) {
     setGamePaneOpen(true);
+  }
+  if (st.gameKind === "chat") {
+    renderChatState(st);
+    return;
   }
   if (st.gameKind === "arena") {
     renderArenaState(st);
@@ -1620,7 +1721,11 @@ zReset.addEventListener("click", () => sendGameAction("reset"));
 zSend.addEventListener("click", () => {
   const h = zHint.value.trim();
   zHint.value = "";
-  sendGameAction("step", h || undefined);
+  if (currentMode === "chat") {
+    if (h) sendGameAction("send", h, "chat");
+  } else {
+    sendGameAction("step", h || undefined);
+  }
 });
 zHint.addEventListener("keydown", (e) => {
   e.stopPropagation(); // don't trigger emotion test hotkeys while typing a Zork command!

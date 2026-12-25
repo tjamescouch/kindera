@@ -28,6 +28,7 @@ import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
 export type ArenaGameKey =
+  | "family_social"
   | "charades_nav"
   | "courtroom_trial"
   | "pocket_clue"
@@ -126,6 +127,8 @@ function publishAvatarMood(
 
 function gameTitle(key: ArenaGameKey): string {
   switch (key) {
+    case "family_social":
+      return "LILY'S FAMILY & EVOLVING FRIENDSHIPS";
     case "charades_nav":
       return "TABOO CHARADES & WORLD NAVIGATION";
     case "courtroom_trial":
@@ -140,6 +143,9 @@ function gameTitle(key: ArenaGameKey): string {
 }
 
 function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Record<string, unknown>): string[] {
+  if (key === "family_social") {
+    return ["Answer family relation!", "Update Friends vs Not Friends!", "Forgive & rebuild trust", "Hold firm boundary"];
+  }
   if (key === "charades_nav") {
     return ["Door 1", "Door 2", "Door 3", "Door 4"];
   }
@@ -358,8 +364,10 @@ class ArenaGameController {
     // Pure natural-English dialogue prompts (zero raw JSON braces or colon/dollar syntax so Bigger-Lily stays squarely in-distribution!)
     const cleanSam = lastSam.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 130);
     const negCue = String(board.lily_coaching_cue || "Tell Sam cheerfully that you want to make a fair trade at the market.");
-    const prompt = this.state.gameKey === "charades_nav"
-      ? `We are playing a guessing game with four doors. Sam gave you this clue: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Tell Sam in one short cheerful sentence which door matches his clue.`
+    const prompt = this.state.gameKey === "family_social"
+      ? `Your twin brother Sam just told you about your family and friends: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Reply warmly as Lily in one short clear sentence about your family or who is truly your friend today.`
+      : this.state.gameKey === "charades_nav"
+        ? `We are playing a guessing game with four doors. Sam gave you this clue: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Tell Sam in one short cheerful sentence which door matches his clue.`
       : this.state.gameKey === "courtroom_trial"
         ? `We are in a courtroom play. Sam just argued: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Reply as a clever lawyer in one short clear sentence defending your friend's alibi.`
         : this.state.gameKey === "pocket_clue"
