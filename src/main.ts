@@ -99,9 +99,10 @@ let _shutdownSessionPersistence = false;
 /** Last AgentChat send target — relay LLM text output to this destination */
 let _lastChatSendTarget: string | null = null;
 
-/** Awareness trackers — module-level so they persist across turns. */
+/** Awareness trackers & standalone embodiment — persist across turns even without SensoryMemory HUD. */
 const familiarityTracker = new FamiliarityTracker();
 const dejaVuTracker = new DejaVuTracker();
+const standaloneBodySource = new BodySource();
 
 /** Pending warm state from supervisor — set in main(), consumed in interactive()/singleShot(). */
 let _pendingWarmState: WarmState | null = null;
@@ -400,10 +401,10 @@ async function executeTurn(
     ? memory.getChannelSource("person") as PersonSource | undefined
     : undefined;
   if (personSource) tools.push(writePersonToolDefinition);
-  // [body] — rudimentary embodiment: her expressed affect feeds back so she feels it
-  const bodySource = memory instanceof SensoryMemory
-    ? memory.getChannelSource("body") as BodySource | undefined
-    : undefined;
+  // [body] — always active (standaloneBodySource when Sensory HUD is off) so her 3D face & voice stream respond every turn with zero 4K context bloat!
+  const bodySource: BodySource = (memory instanceof SensoryMemory
+    ? (memory.getChannelSource("body") as BodySource | undefined)
+    : undefined) ?? standaloneBodySource;
   // recall — full-fidelity lookup over the raw transcript (she is her own sub-agent)
   tools.push(recallToolDefinition);
   // set_mood — she maintains her own standing emotional baseline
@@ -1042,15 +1043,15 @@ async function executeTurn(
       }
     }
 
-    // Poll sensory sources (renders fresh context map)
+    // Decay affect toward resting baseline & publish live body SSE frame every round
+    bodySource.tick();
+    // Poll sensory sources when full Sensory HUD is opted in
     if (memory instanceof SensoryMemory) {
-      // Update temporal source with current round number
       const ts = memory.getChannelSource("time");
       if (ts && ts instanceof TemporalSource) {
         (ts as TemporalSource).setTurnCount(round);
         (ts as TemporalSource).setMaxTurns(cfg.maxToolRounds);
       }
-      bodySource?.tick();  // affect decays toward rest each turn
       await memory.pollSources();
     }
 
@@ -2448,8 +2449,10 @@ export async function main() {
 
   const driver = createDriver(cfg);
 
-  // Serve her avatar + stream her live body state over SSE (KALDERA_BODY_PORT=0 to disable).
-  startBodyServer(parseInt(process.env.KALDERA_BODY_PORT || "5173", 10));
+  // Serve her avatar + stream her live body state over SSE (KINDERA_BODY_PORT=0 to disable).
+  startBodyServer(parseInt(process.env.KINDERA_BODY_PORT || process.env.KALDERA_BODY_PORT || "5173", 10));
+  // Publish initial resting pose immediately so the browser face connects alive at startup.
+  standaloneBodySource.setDimension("calm", 0.45);
 
   // Connect to MCP servers
   const mcp = new McpManager();
