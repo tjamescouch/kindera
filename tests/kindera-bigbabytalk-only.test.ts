@@ -13,7 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inferProvider, resolveModelAlias } from "../src/model-config.js";
 import { createDriverForModel } from "../src/drivers/driver-factory.js";
-import { loadRuntimeBoot } from "../src/boot/system-prompt.js";
+import { loadRuntimeBoot, assembleSystemPrompt } from "../src/boot/system-prompt.js";
+import { loadConfig } from "../src/cli/config.js";
 import { SlidingMemory } from "../src/memory/sliding/sliding-memory.js";
 import {
   executeListFiles,
@@ -39,6 +40,44 @@ describe("Kindera 4,000-character memory & boot density", () => {
     const boot = loadRuntimeBoot();
     assert.ok(boot.length > 20, "runtime.md must load");
     assert.ok(boot.length <= 280, `runtime.md too dense for 4K window: ${boot.length} chars`);
+  });
+
+  it("hard-caps oversized multi-layer system prompts to <= 20% of the 4,000-character budget", () => {
+    const hugePrompt = assembleSystemPrompt(
+      {
+        runtime: loadRuntimeBoot(),
+        extensions: ["SKILL DOC: " + "A".repeat(6000), "LEARNED: " + "B".repeat(3000)],
+        role: ["WAKE NOTES: " + "C".repeat(4000)],
+      },
+      800, // 20% of 4,000 chars
+    );
+    assert.ok(hugePrompt.length <= 800, `System prompt flooded 4K budget: ${hugePrompt.length} chars > 800`);
+
+    // Verify loadConfig() enforces <= 20% system prompt budget even when passed a 10,000-char --system-prompt!
+    const origArgv = process.argv;
+    process.argv = ["node", "main.js", "--system-prompt", "Z".repeat(10_000), "-p", "hello"];
+    try {
+      const cfg = loadConfig();
+      const maxAllowed = Math.floor(cfg.contextTokens * 4 * 0.20);
+      assert.ok(
+        cfg.systemPrompt.length <= maxAllowed,
+        `loadConfig systemPrompt (${cfg.systemPrompt.length}) exceeded 20% cap (${maxAllowed})`,
+      );
+    } finally {
+      process.argv = origArgv;
+    }
+
+    // Verify SlidingMemory itself clamps direct giant system prompts to <= 20% of maxChars!
+    const mem = new SlidingMemory({
+      systemPrompt: "S".repeat(9000),
+      maxChars: 4000,
+    });
+    const sysMsg = mem.messages()[0];
+    assert.equal(sysMsg.role, "system");
+    assert.ok(
+      String(sysMsg.content).length <= 800,
+      `SlidingMemory system prompt (${String(sysMsg.content).length}) exceeded 800-char (20%) cap!`,
+    );
   });
 
   it("evicts old turns cleanly within 4,000 chars with ZERO summarizer calls and preserves tool pairs", async () => {

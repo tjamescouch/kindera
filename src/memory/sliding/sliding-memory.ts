@@ -19,6 +19,7 @@ import { join } from "node:path";
 import type { ChatDriver, ChatMessage } from "../../drivers/types.js";
 import { ensureGroDir, loadSession, saveSession } from "../../session.js";
 import { AgentMemory, type MemoryStats } from "../lib/agent-memory.js";
+import { capSystemPrompt, MAX_SYSTEM_PROMPT_RATIO } from "../../boot/system-prompt.js";
 
 export interface SlidingMemoryConfig {
   systemPrompt?: string;
@@ -72,9 +73,12 @@ export class SlidingMemory extends AgentMemory {
   private protectedSet = new Set<ChatMessage>();
 
   constructor(cfg: SlidingMemoryConfig = {}) {
-    super(cfg.systemPrompt);
+    const maxChars = Math.max(512, cfg.maxChars ?? 4000);
+    const maxSysChars = Math.max(128, Math.floor(maxChars * MAX_SYSTEM_PROMPT_RATIO));
+    const boundedSys = cfg.systemPrompt ? capSystemPrompt(cfg.systemPrompt, maxSysChars) : cfg.systemPrompt;
+    super(boundedSys);
     this.avgCharsPerToken = cfg.avgCharsPerToken ?? 4.0;
-    this.maxChars = Math.max(512, cfg.maxChars ?? 4000);
+    this.maxChars = maxChars;
     const basePages = cfg.pagesDir ?? join(homedir(), ".kindera", "pages");
     this.pagesDir = cfg.sessionId ? join(basePages, cfg.sessionId) : basePages;
     this.selfSummarize = cfg.selfSummarize ?? false;

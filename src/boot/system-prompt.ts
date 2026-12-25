@@ -39,29 +39,43 @@ export function loadRuntimeBoot(): string {
   return "";
 }
 
-export function assembleSystemPrompt(layers: BootLayers): string {
+/** Maximum share of the active character budget that a combined system prompt may occupy (20%). */
+export const MAX_SYSTEM_PROMPT_RATIO = 0.20;
+
+/**
+ * Hard-cap any combined system prompt so Layer 1 + Layer 2 (`SKILL.md`, `_learn.md`, `person.md`) +
+ * Layer 3 (`WAKE.md`, `--system-prompt`) can NEVER flood BigBabyTalk's 4,000-character window.
+ */
+export function capSystemPrompt(prompt: string, maxSystemChars = 800): string {
+  const trimmed = (prompt || "").trim();
+  const limit = Math.max(128, Math.floor(maxSystemChars));
+  if (trimmed.length <= limit) return trimmed;
+  return trimmed.slice(0, limit - 1).trimEnd() + "…";
+}
+
+export function assembleSystemPrompt(layers: BootLayers, maxSystemChars = 800): string {
   const sections: string[] = [];
 
   // Layer 1: Runtime (always first, non-negotiable)
   if (layers.runtime) {
-    sections.push(`<!-- LAYER 1: RUNTIME -->\n${layers.runtime}`);
+    sections.push(layers.runtime.trim());
   }
 
   // Layer 2: Extensions (additive)
   for (const ext of layers.extensions) {
     if (ext.trim()) {
-      sections.push(`<!-- LAYER 2: EXTENSION -->\n${ext.trim()}`);
+      sections.push(ext.trim());
     }
   }
 
   // Layer 3: Role/Personality
   for (const role of layers.role) {
     if (role.trim()) {
-      sections.push(`<!-- LAYER 3: ROLE -->\n${role.trim()}`);
+      sections.push(role.trim());
     }
   }
 
-  return sections.join("\n\n---\n\n");
+  return capSystemPrompt(sections.join("\n\n"), maxSystemChars);
 }
 
 /** Discover Layer 2 extension files from repo root and known locations. */
