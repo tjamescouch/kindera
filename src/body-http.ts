@@ -32,6 +32,7 @@ import { heartbeat } from "./heartbeat.js";
 import { Logger } from "./logger.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
+const SERVER_BOOT_ID = String(Date.now());
 
 function avatarHtml(): string {
   const candidates = [
@@ -98,6 +99,7 @@ export function startBodyServer(port: number): void {
       const avatarModel = /^[A-Za-z0-9._-]+\.(vrm|glb)$/.test(chosen) ? `/models/${chosen}` : null;
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify({
+        bootId: SERVER_BOOT_ID,
         avatarModel,
         heartbeat: heartbeat.status(),
         localTtsAvailable: !!detectMacVoice(),
@@ -133,6 +135,7 @@ export function startBodyServer(port: number): void {
         "Access-Control-Allow-Origin": "*",
       });
       res.write("retry: 1000\n\n");
+      try { res.write(`event: boot\ndata: ${JSON.stringify({ bootId: SERVER_BOOT_ID })}\n\n`); } catch { /* ignore */ }
       const send = (state: unknown) => {
         try { res.write(`data: ${JSON.stringify(state)}\n\n`); } catch { /* client gone */ }
       };

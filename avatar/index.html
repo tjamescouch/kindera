@@ -489,7 +489,18 @@ let testing = false;
 const es = new EventSource("/stream");
 let localTtsAvailable = false;
 let narrateZorkDm = true;
+let knownBootId = null;
 es.onmessage = (e) => { if (testing) return; try { lastRecvMs = performance.now(); eventCount++; applyState(JSON.parse(e.data)); } catch {} };
+es.addEventListener("boot", (e) => {
+  try {
+    const { bootId } = JSON.parse(e.data);
+    if (knownBootId && bootId && knownBootId !== bootId) {
+      location.reload();
+      return;
+    }
+    knownBootId = bootId;
+  } catch {}
+});
 es.addEventListener("speak", (e) => {
   try {
     const payload = JSON.parse(e.data);
@@ -587,7 +598,13 @@ async function pumpSpeech() {
   const next = speechQueue.shift();
   if (next === undefined) return;
   speechBusy = true;
-  try { await speakOne(next.text, next.speaker); } catch (e) { console.error("speech:", e); }
+  const maxWaitMs = Math.min(12000, Math.max(4500, next.text.length * 90));
+  try {
+    await Promise.race([
+      speakOne(next.text, next.speaker),
+      new Promise((r) => setTimeout(r, maxWaitMs)),
+    ]);
+  } catch (e) { console.error("speech:", e); }
   speechBusy = false;
   updateSpeakerBadge(null);
   if (speechQueue.length) pumpSpeech();
@@ -670,6 +687,11 @@ async function speakOne(text, speaker = "lily") {
   if (!speaking) mouthDrive = 0;
   if (voiceUnlocked && localTtsAvailable) {
     try { return await speakLocalWav(clean, marks, speaker); } catch (e) { console.warn("local /tts fallback:", e); }
+  }
+  if (!voiceUnlocked) {
+    // Animate mouth visually until user clicks once to unlock browser WebAudio
+    if (speaker === "lily") return visualLipSyncFallback(clean, marks);
+    return;
   }
   if (speaker === "narrator") return speakNarratorWebSpeech(clean);
   if (kokoroState === "ready" && kokoro) return speakKokoro(clean, marks);
@@ -855,15 +877,8 @@ function unlockVoice() {
   if (!localTtsAvailable) initKokoro();
 }
 addEventListener("pointerdown", unlockVoice); addEventListener("keydown", unlockVoice);
-if (localStorage.getItem("kaldera-voice") === "on" && window.speechSynthesis) {
-  const probe = new SpeechSynthesisUtterance(" ");
-  probe.volume = 0;
-  probe.onstart = () => {
-    voiceUnlocked = true;
-    setVoiceChip(null);
-  };
-  try { speechSynthesis.speak(probe); } catch {}
-}
+// Note: never fire a zero-volume SpeechSynthesisUtterance probe before a click —
+// Chromium silently drops the utterance without firing onend, wedging speechQueue.
 
 // --- the Eye: drop or paste an image; it's the only thing she can see ------
 // Downscaled client-side, POSTed to /vision/frame, held in her runtime's memory
