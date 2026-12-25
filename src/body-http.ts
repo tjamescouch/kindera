@@ -40,7 +40,21 @@ function avatarHtml(): string {
   return "<!doctype html><body style='background:#060a0f;color:#3f7d7a;font-family:monospace;padding:2em'>avatar/index.html not found</body>";
 }
 
-/** Avatar model assets (e.g. VRM head), served from avatar/models/. */
+/** Discover default .vrm / .glb mesh in avatar/models/ when no env var is set. */
+function defaultAvatarModelFilename(): string {
+  const dirs = [
+    join(__dirname_resolved, "..", "avatar", "models"),
+    join(process.cwd(), "avatar", "models"),
+    join(__dirname_resolved, "avatar", "models"),
+  ];
+  for (const d of dirs) {
+    if (!existsSync(d)) continue;
+    for (const preferred of ["kindera.vrm", "lily.vrm", "kaldera.vrm"]) {
+      if (existsSync(join(d, preferred))) return preferred;
+    }
+  }
+  return "";
+}
 function avatarModel(filename: string): Buffer | null {
   const candidates = [
     join(__dirname_resolved, "..", "avatar", "models", filename), // dist/ → repo/avatar/models
@@ -68,11 +82,13 @@ export function startBodyServer(port: number): void {
     }
 
     if (url === "/config") {
-      // KALDERA_AVATAR_MODEL is a bare filename under avatar/models/ (e.g.
-      // "myavatar.vrm") — same validation as the /models/ route below, so a
-      // malformed env var can't leak an arbitrary path into the response.
-      const envModel = process.env.KALDERA_AVATAR_MODEL || "";
-      const avatarModel = /^[A-Za-z0-9._-]+\.(vrm|glb)$/.test(envModel) ? `/models/${envModel}` : null;
+      // Auto-load shipped VRM human face (`kaldera.vrm` / `kindera.vrm`) by default unless
+      // KINDERA_AVATAR_MODEL / KALDERA_AVATAR_MODEL is set to "none" / "primitive".
+      const rawEnv = (process.env.KINDERA_AVATAR_MODEL || process.env.KALDERA_AVATAR_MODEL || "").trim();
+      const chosen = (rawEnv === "none" || rawEnv === "primitive")
+        ? ""
+        : (rawEnv || defaultAvatarModelFilename());
+      const avatarModel = /^[A-Za-z0-9._-]+\.(vrm|glb)$/.test(chosen) ? `/models/${chosen}` : null;
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ avatarModel, heartbeat: heartbeat.status() }));
       return;
