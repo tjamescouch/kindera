@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { bodyStream, type VoiceSpeaker } from "./body-stream.js";
 import { zorkPlayer } from "./games/zork-player.js";
 import { arenaPlayer, type ArenaGameKey } from "./games/arena-player.js";
+import { chatPlayer } from "./games/chat-player.js";
 import { fetchAndBroadcastMechInterp, resetLiveWeightsToAnchor } from "./games/mech-bridge.js";
 import {
   detectMacVoice,
@@ -36,15 +37,17 @@ import { Logger } from "./logger.js";
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const SERVER_BOOT_ID = String(Date.now());
 const VALID_ARENA_MODES = new Set<ArenaGameKey>([
+  "family_social",
   "charades_nav",
   "courtroom_trial",
   "pocket_clue",
   "truth_and_deception",
   "simple_negotiation",
 ]);
-let activeGameMode: "zork" | ArenaGameKey = "charades_nav";
+let activeGameMode: "chat" | "zork" | ArenaGameKey = "chat";
 
 function currentGameState(): unknown {
+  if (activeGameMode === "chat") return chatPlayer.getState();
   return activeGameMode === "zork" ? zorkPlayer.getState() : arenaPlayer.getState();
 }
 
@@ -301,17 +304,28 @@ export function startBodyServer(port: number): void {
       req.on("data", (c: Buffer) => { body += c; if (body.length > 8192) req.destroy(); });
       req.on("end", async () => {
         try {
-          const { action, hint, mode, episodes } = JSON.parse(body || "{}");
-          if (mode === "zork" || VALID_ARENA_MODES.has(mode as ArenaGameKey)) {
+          const { action, hint, mode, episodes, reward } = JSON.parse(body || "{}");
+          if (mode === "chat" || mode === "zork" || VALID_ARENA_MODES.has(mode as ArenaGameKey)) {
             if (mode !== activeGameMode) {
               zorkPlayer.setAutoPlay(false);
               arenaPlayer.setAutoPlay(false);
-              activeGameMode = mode as "zork" | ArenaGameKey;
+              activeGameMode = mode as "chat" | "zork" | ArenaGameKey;
             }
           }
 
           let st: unknown = currentGameState();
-          if (activeGameMode === "zork") {
+          if (activeGameMode === "chat") {
+            if (action === "send" || (action === "step" && typeof hint === "string" && hint.trim())) {
+              st = await chatPlayer.send(String(hint || ""));
+            } else if (action === "reset" || action === "clear") {
+              st = chatPlayer.clear(false);
+            } else if (action === "feedback") {
+              st = await chatPlayer.applyFeedback(typeof reward === "number" ? reward : 2.0);
+            } else {
+              st = chatPlayer.getState();
+              bodyStream.publishGame(st);
+            }
+          } else if (activeGameMode === "zork") {
             if (action === "start") {
               st = await zorkPlayer.start(true);
             } else if (action === "switch") {

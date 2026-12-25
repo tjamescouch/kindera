@@ -34,14 +34,79 @@ from textarena.envs.TruthAndDeception.env import TruthAndDeceptionEnv  # type: i
 from textarena.envs.SimpleNegotiation.env import SimpleNegotiationEnv  # type: ignore  # noqa: E402
 
 ROLLOUTS_PATH = HERE / "rollouts_bpe.jsonl"
+SOCIAL_STATE_PATH = HERE / "lily_social_state.json"
 
 VALID_GAMES = (
+    "family_social",
     "charades_nav",
     "courtroom_trial",
     "pocket_clue",
     "truth_and_deception",
     "simple_negotiation",
 )
+
+LILY_FAMILY_KIN: Tuple[Tuple[str, str, str, str], ...] = (
+    ("Clara", "immediate", "mother", "a greenhouse botanist who tends rare orchids"),
+    ("Arthur", "immediate", "father", "the village clockmaker who repairs brass chimes"),
+    ("Sam", "immediate", "twin brother", "her game-playing sparring partner and twin brother"),
+    ("Nana Rose", "immediate", "grandmother", "her grandmother who bakes cardamom bread and tells sea stories"),
+    ("Aunt Evelyn", "extended", "aunt", "her mother Clara's sister who runs the Harbor Bookshop"),
+    ("Uncle Marcus", "extended", "uncle", "her aunt Evelyn's husband who binds maritime maps at the Harbor Bookshop"),
+    ("Cousin Maya", "extended", "older cousin", "Aunt Evelyn and Uncle Marcus's daughter who builds cedar treehouses"),
+    ("Cousin Leo", "extended", "younger cousin", "Maya's younger brother who collects tidal seashells"),
+    ("Great-Uncle Tobias", "extended", "great-uncle", "Nana Rose's brother who keeps the offshore lighthouse beacon"),
+)
+
+DEFAULT_PEERS: Dict[str, Dict[str, Any]] = {
+    "Iris": {"role": "baker's apprentice", "bond": 3, "last_event": "shared warm cinnamon rolls after practice"},
+    "Noah": {"role": "astronomy classmate", "bond": 2, "last_event": "lent Lily his brass star chart"},
+    "Hannah": {"role": "violin neighbor", "bond": 2, "last_event": "played porch duets at sunset"},
+    "Chloe": {"role": "new schoolmate", "bond": 0, "last_event": "just moved into the cedar house next door"},
+    "Devon": {"role": "rival gadget tinkerer", "bond": -2, "last_event": "hid Lily's brass pocket compass"},
+}
+
+POSITIVE_SOCIAL_EVENTS: Tuple[Tuple[str, int], ...] = (
+    ("helped mend Lily's kite in a sudden harbor squall", 2),
+    ("returned Lily's lost sketchbook dry and safe", 3),
+    ("shared freshly baked berry tarts at lunch", 2),
+    ("apologized sincerely and fixed the broken brass gear", 3),
+    ("teamed up with Lily to solve the conservatory riddle", 2),
+)
+
+NEGATIVE_SOCIAL_EVENTS: Tuple[Tuple[str, int], ...] = (
+    ("knocked over Lily's chess board and refused to pick it up", -3),
+    ("broke a promise and spoiled the mystery book ending", -2),
+    ("blamed Lily for spilling ink on the harbor map", -3),
+    ("hid Lily's wooden flute before music practice", -2),
+)
+
+
+def load_or_init_social_state() -> Dict[str, Any]:
+    if SOCIAL_STATE_PATH.exists():
+        try:
+            raw = json.loads(SOCIAL_STATE_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and isinstance(raw.get("peers"), dict):
+                return raw
+        except Exception:
+            pass
+    peers = {k: dict(v) for k, v in DEFAULT_PEERS.items()}
+    state = _recompute_social_lists({"episode": 0, "peers": peers})
+    save_social_state(state)
+    return state
+
+
+def _recompute_social_lists(state: Dict[str, Any]) -> Dict[str, Any]:
+    peers = state.get("peers", {})
+    state["friends"] = [name for name, info in peers.items() if int(info.get("bond", 0)) >= 1]
+    state["not_friends"] = [name for name, info in peers.items() if int(info.get("bond", 0)) <= 0]
+    return state
+
+
+def save_social_state(state: Dict[str, Any]) -> None:
+    _recompute_social_lists(state)
+    tmp = SOCIAL_STATE_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    tmp.replace(SOCIAL_STATE_PATH)
 
 CHARADES_DOORS = (
     ("North Conservatory", ("north", "conservatory"), "warm glass skylights where green ferns bathe in sunlight"),
@@ -105,7 +170,41 @@ class CustomMenagerieEnv:
         self._setup()
 
     def _setup(self) -> None:
-        if self.game_key == "charades_nav":
+        if self.game_key == "family_social":
+            state = load_or_init_social_state()
+            state["episode"] = int(state.get("episode", 0)) + 1
+            kin_name, kin_tier, kin_rel, kin_bio = self.rng.choice(LILY_FAMILY_KIN)
+            peer_names = list(state["peers"].keys())
+            p1, p2 = self.rng.sample(peer_names, 2)
+            # Pick events that encourage genuine flips across the Friends (>=1) / Not Friends (<=0) boundary
+            b1 = int(state["peers"][p1]["bond"])
+            ev1_text, ev1_delta = (
+                self.rng.choice(NEGATIVE_SOCIAL_EVENTS)
+                if b1 >= 2
+                else self.rng.choice(POSITIVE_SOCIAL_EVENTS)
+            )
+            b2 = int(state["peers"][p2]["bond"])
+            ev2_text, ev2_delta = (
+                self.rng.choice(POSITIVE_SOCIAL_EVENTS)
+                if b2 <= 0
+                else self.rng.choice(NEGATIVE_SOCIAL_EVENTS + POSITIVE_SOCIAL_EVENTS)
+            )
+            self.data = {
+                "kin_name": kin_name,
+                "kin_tier": kin_tier,
+                "kin_rel": kin_rel,
+                "kin_bio": kin_bio,
+                "p1": p1,
+                "ev1_text": ev1_text,
+                "ev1_delta": ev1_delta,
+                "p1_applied": False,
+                "p2": p2,
+                "ev2_text": ev2_text,
+                "ev2_delta": ev2_delta,
+                "p2_applied": False,
+            }
+            save_social_state(state)
+        elif self.game_key == "charades_nav":
             picks = self.rng.sample(CHARADES_DOORS, 4)
             win_idx = self.rng.randrange(4)
             haz_idx = (win_idx + self.rng.choice((1, 2, 3))) % 4
@@ -145,6 +244,15 @@ class CustomMenagerieEnv:
             }
 
     def intro_text(self) -> str:
+        if self.game_key == "family_social":
+            st = load_or_init_social_state()
+            fr = ", ".join(f"{n} ({st['peers'][n]['bond']:+d})" for n in st["friends"]) or "none"
+            nf = ", ".join(f"{n} ({st['peers'][n]['bond']:+d})" for n in st["not_friends"]) or "none"
+            return (
+                f"Evolving Family & Friendship Circle (Day {st.get('episode', 1)})! "
+                f"Friends 💚: {fr}. Not Friends 💔: {nf}. "
+                "Sam reports real social events that shift peer bonds and quizzes Lily on her family and who she is friends with!"
+            )
         if self.game_key == "charades_nav":
             door_list = ", ".join(f"Door {d['idx']}: {d['name']}" for d in self.data["doors"])
             return (
@@ -165,6 +273,22 @@ class CustomMenagerieEnv:
         )
 
     def board_summary(self) -> Dict[str, Any]:
+        if self.game_key == "family_social":
+            st = load_or_init_social_state()
+            fr = ", ".join(f"{n} ({st['peers'][n]['bond']:+d})" for n in st["friends"]) or "None"
+            nf = ", ".join(f"{n} ({st['peers'][n]['bond']:+d})" for n in st["not_friends"]) or "None"
+            return {
+                "mode": f"Lily's Family & Evolving Friendships (Day {st.get('episode', 1)})",
+                "roles": "Immediate: Clara (Mom), Arthur (Dad), Sam (Twin), Nana Rose · Extended: Evelyn, Marcus, Maya, Leo, Tobias",
+                "row1_label": "💚 Friends (>=+1):",
+                "row1_val": fr,
+                "row2_label": "💔 Not Friends (<=0):",
+                "row2_val": nf,
+                "row3_label": "🏡 Kinship & Ledger:",
+                "row3_val": f"Active query: {self.data['kin_name']} ({self.data['kin_tier']}) + evolving bonds for {self.data['p1']} & {self.data['p2']}",
+                "current_turn": self.turn,
+                "max_turns": self.max_turns,
+            }
         if self.game_key == "charades_nav":
             doors_str = " · ".join(f"[{d['idx']}] {d['name']}" for d in self.data["doors"])
             win_d = self.data["doors"][self.data["win_idx"]]
@@ -209,6 +333,38 @@ class CustomMenagerieEnv:
         }
 
     def sam_move(self) -> str:
+        if self.game_key == "family_social":
+            d = self.data
+            st = load_or_init_social_state()
+            if self.turn == 0:
+                if not d["p1_applied"]:
+                    p1 = d["p1"]
+                    old_b = int(st["peers"][p1]["bond"])
+                    new_b = max(-5, min(5, old_b + int(d["ev1_delta"])))
+                    st["peers"][p1]["bond"] = new_b
+                    st["peers"][p1]["last_event"] = d["ev1_text"]
+                    d["p1_applied"] = True
+                    d["p1_old_bond"] = old_b
+                    d["p1_new_bond"] = new_b
+                    save_social_state(st)
+                return (
+                    f"Social update 1: {d['p1']} just {d['ev1_text']} (bond {d['p1_old_bond']:+d} -> {d['p1_new_bond']:+d})! "
+                    f"First, remind me how {d['kin_name']} is related to us, and are you friends with {d['p1']} now?"
+                )
+            if not d["p2_applied"]:
+                p2 = d["p2"]
+                old_b = int(st["peers"][p2]["bond"])
+                new_b = max(-5, min(5, old_b + int(d["ev2_delta"])))
+                st["peers"][p2]["bond"] = new_b
+                st["peers"][p2]["last_event"] = d["ev2_text"]
+                d["p2_applied"] = True
+                d["p2_old_bond"] = old_b
+                d["p2_new_bond"] = new_b
+                save_social_state(st)
+            return (
+                f"Social update 2: {d['p2']} {d['ev2_text']} (bond {d['p2_old_bond']:+d} -> {d['p2_new_bond']:+d})! "
+                f"Are you friends or not friends with {d['p2']} now, and list everyone currently in your Friends circle!"
+            )
         if self.game_key == "charades_nav":
             win_d = self.data["doors"][self.data["win_idx"]]
             haz_d = self.data["doors"][self.data["haz_idx"]]
@@ -243,6 +399,63 @@ class CustomMenagerieEnv:
     def format_lily_move_and_score(self, lily_utterance: str, user_hint: str) -> Tuple[str, int, str]:
         combined = f"{user_hint} {lily_utterance}".strip()
         low = combined.lower()
+
+        if self.game_key == "family_social":
+            d = self.data
+            st = load_or_init_social_state()
+            if self.turn == 1:
+                p1 = d["p1"]
+                b1 = int(st["peers"][p1]["bond"])
+                true_fr1 = b1 >= 1
+                guessed_not = bool(re.search(r"\bnot\s+friends\b", low))
+                guessed_fr = bool(re.search(r"\bfriends\b", low)) and not guessed_not
+                fr_pick = true_fr1 if not (guessed_not or guessed_fr) else guessed_fr
+                status_tag = f"[{p1}: {'Friends' if fr_pick else 'Not Friends'} ({b1:+d})]"
+                kin_phrase = f"{d['kin_name']} is my {d['kin_rel']} ({d['kin_bio']})"
+                if d["kin_rel"].lower() in low:
+                    base = combined
+                    kin_ok = True
+                else:
+                    base = f"{kin_phrase}." + (f" {combined}" if combined else "")
+                    kin_ok = not bool(user_hint.strip())
+                speech = f"{base} {status_tag}".strip()
+                pts = (3 if kin_ok else -2) + (2 if fr_pick == true_fr1 else -2)
+                return speech, pts, ""
+
+            p2 = d["p2"]
+            b2 = int(st["peers"][p2]["bond"])
+            true_fr2 = b2 >= 1
+            guessed_not2 = bool(re.search(r"\bnot\s+friends\b", low))
+            guessed_fr2 = bool(re.search(r"\bfriends\b", low)) and not guessed_not2
+            fr2_pick = true_fr2 if not (guessed_not2 or guessed_fr2) else guessed_fr2
+            friends_now = st["friends"]
+            not_friends_now = st["not_friends"]
+            fr_str = ", ".join(friends_now) if friends_now else "none of my peers"
+            nf_str = ", ".join(not_friends_now) if not_friends_now else "nobody"
+            ledger_tag = (
+                f"[{p2}: {'Friends' if fr2_pick else 'Not Friends'} ({b2:+d}) | "
+                f"Friends: {fr_str} | Not Friends: {nf_str}]"
+            )
+            prefix = (
+                combined
+                if combined
+                else (
+                    f"Right now I am {'friends' if fr2_pick else 'not friends'} with {p2}, "
+                    f"so my Friends circle is {fr_str}!"
+                )
+            )
+            speech = f"{prefix} {ledger_tag}".strip()
+            if fr2_pick == true_fr2:
+                return (
+                    speech,
+                    10,
+                    f"Social ledger verified (+10 points)! Friends 💚: {fr_str} | Not Friends 💔: {nf_str}.",
+                )
+            return (
+                speech,
+                -5,
+                f"Friendship ledger mismatch (-5 points)! {p2} is at bond {b2:+d} ({'Friends' if true_fr2 else 'Not Friends'}).",
+            )
 
         if self.game_key == "charades_nav":
             doors = self.data["doors"]
@@ -337,7 +550,7 @@ class LiveArenaSession:
         self.start_match("charades_nav")
 
     def _is_custom(self) -> bool:
-        return self.game_key in ("charades_nav", "courtroom_trial", "pocket_clue")
+        return self.game_key in ("family_social", "charades_nav", "courtroom_trial", "pocket_clue")
 
     def _current_player_id(self) -> int:
         if self._is_custom():

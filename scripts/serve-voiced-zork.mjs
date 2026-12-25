@@ -17,7 +17,7 @@ startBodyServer(port);
 setInterval(() => {}, 60_000);
 
 setTimeout(async () => {
-  // Stage our Taboo Charades World Navigation ready on screen (paused until user clicks the centered Play button!)
-  await arenaPlayer.start("charades_nav", false);
-  console.log(`[voiced-dashboard] Live split-screen Lily + Custom Games / TextArena / Zork I + Mech Interp ready at http://localhost:${port}`);
+  // Warm the background Arena daemon quietly without overriding the default `💬 Chat` landing tab!
+  await arenaPlayer.start("family_social", false);
+  console.log(`[voiced-dashboard] Live split-screen Lily (Default: Direct Chat + Family/Social Graph + Games + Neural CT) ready at http://localhost:${port}`);
 }, 500);
