@@ -37,8 +37,7 @@ const HNSW_DEFAULTS = {
 };
 
 /**
- * Placeholder embedding function — simple hash-based embedding.
- * Replace with real embedding model (OpenAI, Sentence Transformers, etc.)
+ * Placeholder embedding function — deterministic hash-based local embedding.
  */
 function defaultEmbedFn(text: string): Promise<number[]> {
   const hash = createHash("sha256").update(text).digest();
@@ -97,8 +96,8 @@ export class HNSWMemory extends VirtualMemory {
     this.similarityThreshold = config.similarityThreshold ?? HNSW_DEFAULTS.similarityThreshold;
     this.embedFn = config.embedFn ?? defaultEmbedFn;
     
-    // Index path: ~/.kaldera/indices/<session_id>.hnsw.json (determined on save/load)
-    const groDir = process.env.HOME ? join(process.env.HOME, ".kaldera") : "/tmp/gro";
+    // Index path: ~/.kindera/indices/<session_id>.hnsw.json (determined on save/load)
+    const groDir = process.env.HOME ? join(process.env.HOME, ".kindera") : "/tmp/kindera";
     this.hnswIndexPath = join(groDir, "indices");
     mkdirSync(this.hnswIndexPath, { recursive: true });
   }

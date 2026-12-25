@@ -1,7 +1,5 @@
 /**
- * Retry utilities for API drivers.
- *
- * Shared between Anthropic and OpenAI drivers to avoid duplication.
+ * Retry utilities for local BigBabyTalk HTTP driver calls.
  *
  * Configurable via environment variables:
  *   KALDERA_MAX_RETRIES     max retry attempts (default: 3)

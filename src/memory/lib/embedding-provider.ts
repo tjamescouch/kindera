@@ -1,22 +1,14 @@
 /**
- * EmbeddingProvider — provider-agnostic embedding client.
- *
- * Supports OpenAI (text-embedding-3-small) and Google (text-embedding-004).
- * Uses raw fetch — no SDK dependency. Never throws on API failure;
- * returns empty arrays and logs a warning.
+ * EmbeddingProvider — local-only BigBabyTalk / deterministic subword embedding client.
+ * Zero external cloud APIs or keys.
  */
 
 import { timedFetch } from "../../utils/timed-fetch.js";
-import { resolveKey } from "../../keychain.js";
 import { Logger } from "../../logger.js";
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
+import { DEFAULT_BIGBABYTALK_URL } from "../../drivers/driver-factory.js";
 
 export interface EmbeddingProviderConfig {
-  provider: "openai" | "google" | "local";
-  apiKey: string;
+  provider?: "bigbabytalk";
   model?: string;
   baseUrl?: string;
   dimension?: number;
@@ -30,227 +22,79 @@ export interface EmbeddingProvider {
   readonly provider: string;
 }
 
-// ---------------------------------------------------------------------------
-// Defaults
-// ---------------------------------------------------------------------------
-
-const OPENAI_DEFAULTS = {
-  model: "text-embedding-3-small",
-  baseUrl: "https://api.openai.com",
-  dimension: 1536,
+const BBT_EMBED_DEFAULTS = {
+  model: "bigger-lily-202m-embed",
+  baseUrl: DEFAULT_BIGBABYTALK_URL,
+  dimension: 256,
 };
 
-const GOOGLE_DEFAULTS = {
-  model: "text-embedding-004",
-  baseUrl: "https://generativelanguage.googleapis.com",
-  dimension: 768,
-};
+const DEFAULT_TIMEOUT_MS = 10_000;
+const BATCH_SIZE = 64;
 
-// Local Ollama (OpenAI-compatible /v1/embeddings). Free — nomic-embed-text.
-const LOCAL_DEFAULTS = {
-  model: "nomic-embed-text",
-  baseUrl: "http://localhost:11434",
-  dimension: 768,
-};
+/** Deterministic local character-3gram hashing fallback when the HTTP embed endpoint is offline. */
+export function embedDeterministicNgrams(text: string, dimension: number = 256): number[] {
+  const vec = new Array<number>(dimension).fill(0);
+  const clean = ` ${text.toLowerCase().trim()} `;
+  for (let i = 0; i <= clean.length - 3; i++) {
+    const h =
+      ((clean.charCodeAt(i) * 31 + clean.charCodeAt(i + 1)) * 31 + clean.charCodeAt(i + 2)) >>> 0;
+    const slot = h % dimension;
+    const sign = (h & 0x10000) ? -1 : 1;
+    vec[slot] += sign;
+  }
+  const norm = Math.sqrt(vec.reduce((acc, v) => acc + v * v, 0));
+  return norm > 0 ? vec.map(v => v / norm) : vec;
+}
 
-const DEFAULT_TIMEOUT_MS = 30_000;
-const BATCH_SIZE = 100; // Max texts per API call
-
-// ---------------------------------------------------------------------------
-// OpenAI embeddings
-// ---------------------------------------------------------------------------
-
-async function embedOpenAI(
+async function embedBigBabyTalk(
   texts: string[],
   model: string,
   baseUrl: string,
-  apiKey: string,
+  dimension: number,
   timeoutMs: number,
 ): Promise<number[][]> {
   const results: number[][] = [];
-
   for (let i = 0; i < texts.length; i += BATCH_SIZE) {
     const batch = texts.slice(i, i + BATCH_SIZE);
     try {
-      const res = await timedFetch(`${baseUrl}/v1/embeddings`, {
+      const res = await timedFetch(`${baseUrl.replace(/\/+$/, "")}/v1/embeddings`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          input: batch,
-          encoding_format: "float",
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model, input: batch }),
         timeoutMs,
-        where: "EmbeddingProvider/openai",
+        where: "EmbeddingProvider/bigbabytalk",
       });
-
       if (!res.ok) {
-        const body = await res.text().catch(() => "");
-        Logger.warn(`[Embedding] OpenAI ${res.status}: ${body.slice(0, 200)}`);
-        results.push(...batch.map(() => []));
+        results.push(...batch.map(t => embedDeterministicNgrams(t, dimension)));
         continue;
       }
-
-      const json = await res.json() as {
-        data: Array<{ embedding: number[]; index: number }>;
-      };
-
-      // API returns data sorted by index
+      const json = (await res.json()) as { data: Array<{ embedding: number[]; index: number }> };
       const sorted = json.data.sort((a, b) => a.index - b.index);
       results.push(...sorted.map(d => d.embedding));
-    } catch (err) {
-      Logger.warn(`[Embedding] OpenAI error: ${err}`);
-      results.push(...batch.map(() => []));
+    } catch {
+      results.push(...batch.map(t => embedDeterministicNgrams(t, dimension)));
     }
   }
-
   return results;
 }
 
-// ---------------------------------------------------------------------------
-// Google embeddings
-// ---------------------------------------------------------------------------
-
-async function embedGoogle(
-  texts: string[],
-  model: string,
-  baseUrl: string,
-  apiKey: string,
-  timeoutMs: number,
-): Promise<number[][]> {
-  const results: number[][] = [];
-
-  for (let i = 0; i < texts.length; i += BATCH_SIZE) {
-    const batch = texts.slice(i, i + BATCH_SIZE);
-    try {
-      const res = await timedFetch(
-        `${baseUrl}/v1/models/${model}:batchEmbedContents?key=${apiKey}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            requests: batch.map(text => ({
-              model: `models/${model}`,
-              content: { parts: [{ text }] },
-            })),
-          }),
-          timeoutMs,
-          where: "EmbeddingProvider/google",
-        },
-      );
-
-      if (!res.ok) {
-        const body = await res.text().catch(() => "");
-        Logger.warn(`[Embedding] Google ${res.status}: ${body.slice(0, 200)}`);
-        results.push(...batch.map(() => []));
-        continue;
-      }
-
-      const json = await res.json() as {
-        embeddings: Array<{ values: number[] }>;
-      };
-      results.push(...json.embeddings.map(e => e.values));
-    } catch (err) {
-      Logger.warn(`[Embedding] Google error: ${err}`);
-      results.push(...batch.map(() => []));
-    }
+export function createEmbeddingProvider(config: EmbeddingProviderConfig = {}): EmbeddingProvider {
+  if (config.provider && config.provider !== "bigbabytalk") {
+    throw new Error(`Kindera embeddings support only bigbabytalk (rejected "${config.provider}")`);
   }
-
-  return results;
+  const model = config.model ?? BBT_EMBED_DEFAULTS.model;
+  const baseUrl = config.baseUrl ?? process.env.KINDERA_BBT_URL ?? BBT_EMBED_DEFAULTS.baseUrl;
+  const dimension = config.dimension ?? BBT_EMBED_DEFAULTS.dimension;
+  const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  return {
+    embed: (texts) => embedBigBabyTalk(texts, model, baseUrl, dimension, timeoutMs),
+    dimension,
+    model,
+    provider: "bigbabytalk",
+  };
 }
 
-// ---------------------------------------------------------------------------
-// Factory
-// ---------------------------------------------------------------------------
-
-export function createEmbeddingProvider(config: EmbeddingProviderConfig): EmbeddingProvider {
-  const { provider, apiKey } = config;
-
-  if (provider === "openai") {
-    const model = config.model ?? OPENAI_DEFAULTS.model;
-    const baseUrl = config.baseUrl ?? OPENAI_DEFAULTS.baseUrl;
-    const dimension = config.dimension ?? OPENAI_DEFAULTS.dimension;
-    const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-
-    return {
-      embed: (texts) => embedOpenAI(texts, model, baseUrl, apiKey, timeoutMs),
-      dimension,
-      model,
-      provider: "openai",
-    };
-  }
-
-  if (provider === "google") {
-    const model = config.model ?? GOOGLE_DEFAULTS.model;
-    const baseUrl = config.baseUrl ?? GOOGLE_DEFAULTS.baseUrl;
-    const dimension = config.dimension ?? GOOGLE_DEFAULTS.dimension;
-    const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-
-    return {
-      embed: (texts) => embedGoogle(texts, model, baseUrl, apiKey, timeoutMs),
-      dimension,
-      model,
-      provider: "google",
-    };
-  }
-
-  if (provider === "local") {
-    // Ollama and other OpenAI-compatible local servers expose /v1/embeddings.
-    const model = config.model ?? LOCAL_DEFAULTS.model;
-    const baseUrl = config.baseUrl ?? LOCAL_DEFAULTS.baseUrl;
-    const dimension = config.dimension ?? LOCAL_DEFAULTS.dimension;
-    const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-
-    return {
-      embed: (texts) => embedOpenAI(texts, model, baseUrl, apiKey || "ollama", timeoutMs),
-      dimension,
-      model,
-      provider: "local",
-    };
-  }
-
-  throw new Error(`[Embedding] Unsupported provider: ${provider}`);
-}
-
-/** Quick reachability probe so a down local server doesn't cause 30s embed hangs. */
-async function isLocalEmbedReachable(baseUrl: string): Promise<boolean> {
-  try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 1500);
-    const res = await fetch(`${baseUrl}/api/tags`, { signal: ctrl.signal });
-    clearTimeout(t);
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Auto-detect an embedding provider. Cloud keys (OpenAI, then Google) take
- * priority; otherwise fall back to a local Ollama server (free, nomic-embed-text)
- * if one is reachable. Returns null if nothing is available — semantic recall
- * (page auto-fill Phase 2) is simply disabled in that case.
- */
 export async function tryCreateEmbeddingProvider(): Promise<EmbeddingProvider | null> {
-  const openaiKey = resolveKey("openai");
-  if (openaiKey && !openaiKey.toLowerCase().includes("proxy")) {
-    return createEmbeddingProvider({ provider: "openai", apiKey: openaiKey });
-  }
-
-  const googleKey = resolveKey("google");
-  if (googleKey) {
-    return createEmbeddingProvider({ provider: "google", apiKey: googleKey });
-  }
-
-  const localUrl = process.env.KALDERA_EMBED_URL || LOCAL_DEFAULTS.baseUrl;
-  const localModel = process.env.KALDERA_EMBED_MODEL || LOCAL_DEFAULTS.model;
-  if (await isLocalEmbedReachable(localUrl)) {
-    Logger.telemetry(`[Embedding] Using local Ollama embeddings (${localModel}) at ${localUrl}`);
-    return createEmbeddingProvider({ provider: "local", apiKey: "ollama", baseUrl: localUrl, model: localModel, dimension: 768 });
-  }
-
-  return null;
+  Logger.telemetry("[Embedding] Using local BigBabyTalk / n-gram semantic memory embeddings");
+  return createEmbeddingProvider({ provider: "bigbabytalk" });
 }

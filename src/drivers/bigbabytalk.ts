@@ -1,6 +1,6 @@
 /**
- * Streaming OpenAI-compatible chat driver.
- * Works with OpenAI, Anthropic (via proxy), LM Studio, Ollama, etc.
+ * Streaming local BigBabyTalk / sel2metal chat driver (`http://127.0.0.1:8421/v1/chat/completions`).
+ * Zero external APIs or third-party credentials.
  */
 import { Logger, C } from "../logger.js";
 import { spendMeter } from "../spend-meter.js";
@@ -11,10 +11,9 @@ import { getMaxRetries, isRetryable, retryDelay, sleep } from "../utils/retry.js
 import type { ChatDriver, ChatMessage, ChatOutput, ChatToolCall, TokenUsage } from "./types.js";
 import { contentToText } from "./types.js";
 
-export interface OpenAiDriverConfig {
+export interface BigBabyTalkDriverConfig {
   baseUrl: string;
   model: string;
-  apiKey?: string;
   timeoutMs?: number;
 }
 
@@ -44,7 +43,7 @@ class YieldBudget {
   }
 }
 
-export function makeStreamingOpenAiDriver(cfg: OpenAiDriverConfig): ChatDriver {
+export function makeBigBabyTalkDriver(cfg: BigBabyTalkDriverConfig): ChatDriver {
   const base = cfg.baseUrl.replace(/\/+$/, "");
   const endpoint = `${base}/v1/chat/completions`;
   const defaultTimeout = cfg.timeoutMs ?? 2 * 60 * 60 * 1000;
@@ -105,9 +104,8 @@ export function makeStreamingOpenAiDriver(cfg: OpenAiDriverConfig): ChatDriver {
     const onLogprobs: ((data: { token: string; logprob: number; top_logprobs?: Array<{ token: string; logprob: number }> }) => void) | undefined = opts?.onLogprobs;
 
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (cfg.apiKey) headers["Authorization"] = `Bearer ${cfg.apiKey}`;
 
-    // Strip internal-only fields and normalize tool_calls for OpenAI format
+    // Strip internal-only fields and normalize tool_calls for BigBabyTalk wire format
     const stripped = messages.map(({ from: _from, ...m }) => {
       if (m.tool_calls) {
         m = { ...m, tool_calls: m.tool_calls.map(tc => ({
@@ -119,7 +117,7 @@ export function makeStreamingOpenAiDriver(cfg: OpenAiDriverConfig): ChatDriver {
       return m;
     });
 
-    // OpenAI requires strict tool_call/tool message pairing. Memory compaction can break this.
+    // Pair assistant tool_calls with their corresponding tool results cleanly across compaction.
     // Fix both directions: orphaned tool messages AND orphaned tool_calls.
     const wireMessages: typeof stripped = [];
     const consumedIndices = new Set<number>();
@@ -194,7 +192,7 @@ export function makeStreamingOpenAiDriver(cfg: OpenAiDriverConfig): ChatDriver {
     }
 
     // Multimodal: messages resolved by resolveEyeFrames() may carry ContentPart[]
-    // content — map to the OpenAI vision format ({type:"image_url"} data URLs).
+    // content — map to data URLs for local vision frames.
     const apiMessages = wireMessages.map((m: any) => {
       if (!Array.isArray(m.content)) return m;
       return {
@@ -206,10 +204,8 @@ export function makeStreamingOpenAiDriver(cfg: OpenAiDriverConfig): ChatDriver {
       };
     });
 
-    // Request token usage in the streamed response. Without this, OpenAI-compatible
-    // providers (xAI, OpenAI, groq) omit usage from streaming responses, so the spend
-    // meter records $0 and --max-budget-usd never triggers. Servers that don't support
-    // it ignore the field harmlessly.
+    // Request token usage in the streamed response so local BigBabyTalk servers can
+    // report exact BPE prompt/completion token counts on the final SSE frame.
     const payload: any = { model, messages: apiMessages, stream: true, stream_options: { include_usage: true } };
 
     if (tools) {
@@ -224,10 +220,10 @@ export function makeStreamingOpenAiDriver(cfg: OpenAiDriverConfig): ChatDriver {
       payload.tool_choice = "auto";
     }
 
-    // Sampling parameters (optional runtime overrides) — clamped to OpenAI ranges
+    // Sampling parameters (optional runtime overrides)
     if (opts?.temperature !== undefined) payload.temperature = Math.max(0, Math.min(2, opts.temperature));
     if (opts?.top_p !== undefined) payload.top_p = Math.max(0, Math.min(1, opts.top_p));
-    // Note: OpenAI doesn't support top_k directly
+    if (opts?.top_k !== undefined) payload.top_k = Math.max(1, Math.round(opts.top_k));
 
     // LFS: enable logprobs for face signal extraction
     if (opts?.logprobs) {
@@ -244,14 +240,14 @@ export function makeStreamingOpenAiDriver(cfg: OpenAiDriverConfig): ChatDriver {
             headers,
             body: JSON.stringify(payload),
             signal: controller.signal,
-            where: "driver:openai:stream",
+            where: "driver:bigbabytalk:stream",
             timeoutMs: defaultTimeout,
           });
         } catch (fetchErr: unknown) {
-          // Network-level error (timeout, connection refused, DNS failure, etc.)
+          // Network-level error (timeout, connection refused, etc.)
           if (attempt < getMaxRetries()) {
             const delay = retryDelay(attempt);
-            Logger.warn(`OpenAI fetch error: ${asError(fetchErr).message}, retry ${attempt + 1}/${getMaxRetries()} in ${Math.round(delay)}ms`);
+            Logger.warn(`BigBabyTalk fetch error: ${asError(fetchErr).message}, retry ${attempt + 1}/${getMaxRetries()} in ${Math.round(delay)}ms`);
             await sleep(delay);
             continue;
           }
@@ -262,13 +258,13 @@ export function makeStreamingOpenAiDriver(cfg: OpenAiDriverConfig): ChatDriver {
 
         if (isRetryable(res.status) && attempt < getMaxRetries()) {
           const delay = retryDelay(attempt, res.headers.get("retry-after"));
-          Logger.warn(`OpenAI ${res.status}, retry ${attempt + 1}/${getMaxRetries()} in ${Math.round(delay)}ms`);
+          Logger.warn(`BigBabyTalk ${res.status}, retry ${attempt + 1}/${getMaxRetries()} in ${Math.round(delay)}ms`);
           await sleep(delay);
           continue;
         }
 
         const text = await res.text().catch(() => "");
-        throw new Error(`OpenAI chat (stream) failed (${res.status}): ${text}`);
+        throw new Error(`BigBabyTalk chat (stream) failed (${res.status}): ${text}`);
       }
 
       const ct = (res.headers.get("content-type") || "").toLowerCase();

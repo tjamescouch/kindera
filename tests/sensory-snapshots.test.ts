@@ -67,7 +67,7 @@ function virtualMemoryStats(overrides: Record<string, any> = {}) {
       { role: "system", tokens: 600, count: 2 },
     ],
     pinnedMessages: 1,
-    model: "claude-sonnet-4-6",
+    model: "bigger-lily-202m",
     pageDigest: [
       { id: "pg_a1b2c3d4", label: "page 1", tokens: 1200, loaded: true, pinned: false, summary: "Agent discussed memory architecture and page slot design", createdAt: now.toISOString(), messageCount: 5, maxImportance: 0.5, lane: "assistant" },
       { id: "pg_e5f6a7b8", label: "page 2", tokens: 800, loaded: true, pinned: false, summary: "User described requirements for sensory channels", createdAt: now.toISOString(), messageCount: 3, maxImportance: 0.3, lane: "user" },

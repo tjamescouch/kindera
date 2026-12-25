@@ -5,9 +5,37 @@
 
 import { memoryRegistry, type MemoryFactoryConfig } from "./lib/memory-registry.js";
 import { SimpleMemory } from "./simple/simple-memory.js";
-import { AdvancedMemory } from "./experimental/advanced-memory.js";
+import { SlidingMemory } from "./sliding/sliding-memory.js";
 import { VirtualMemory } from "./virtual/virtual-memory.js";
 import { FragmentationMemory } from "./experimental/fragmentation-memory.js";
+
+// --- Sliding Memory (4,000-character-native default for BigBabyTalk) ---
+memoryRegistry.register({
+  type: "sliding",
+  label: "Sliding 4K Memory",
+  description: "Summary-free 4,000-character FIFO context window with disk page archiving. Default for BigBabyTalk.",
+  factory: (config: MemoryFactoryConfig) => {
+    const mem = new SlidingMemory({
+      systemPrompt: config.systemPrompt,
+      maxChars: (config.maxChars as number | undefined) ?? 4000,
+      pagesDir: config.pagesDir as string | undefined,
+      selfSummarize: (config.selfSummarize as boolean | undefined) ?? false,
+      driver: config.driver ?? null,
+      model: config.model,
+    });
+    if (config.provider) mem.setProvider(config.provider);
+    if (config.model) mem.setModel(config.model);
+    return mem;
+  },
+  defaults: {
+    maxChars: 4000,
+    selfSummarize: false,
+  },
+  parameters: [
+    { name: "maxChars", type: "number", description: "Active character budget (default: 4000)", defaultValue: 4000 },
+    { name: "selfSummarize", type: "boolean", description: "Enable experimental self-summarization", defaultValue: false },
+  ],
+});
 
 // --- Simple Memory ---
 memoryRegistry.register({
@@ -26,66 +54,13 @@ memoryRegistry.register({
   ],
 });
 
-// --- Advanced Memory ---
-memoryRegistry.register({
-  type: "advanced",
-  label: "Advanced Memory",
-  description: "Swim-lane summarization with token budgeting. Independent lanes for assistant/user/system.",
-  factory: (config: MemoryFactoryConfig) => {
-    if (!config.driver || !config.model) {
-      throw new Error("AdvancedMemory requires driver and model in config.");
-    }
-    return new AdvancedMemory({
-      driver: config.driver,
-      model: config.model,
-      systemPrompt: config.systemPrompt,
-      contextTokens: config.contextTokens as number | undefined,
-      reserveHeaderTokens: config.reserveHeaderTokens as number | undefined,
-      reserveResponseTokens: config.reserveResponseTokens as number | undefined,
-      highRatio: config.highRatio as number | undefined,
-      lowRatio: config.lowRatio as number | undefined,
-      summaryRatio: config.summaryRatio as number | undefined,
-      avgCharsPerToken: config.avgCharsPerToken as number | undefined,
-      keepRecentPerLane: config.keepRecentPerLane as number | undefined,
-      keepRecentTools: config.keepRecentTools as number | undefined,
-    });
-  },
-  defaults: {
-    contextTokens: 8192,
-    reserveHeaderTokens: 512,
-    reserveResponseTokens: 2048,
-    highRatio: 0.85,
-    lowRatio: 0.75,
-    summaryRatio: 0.2,
-    avgCharsPerToken: 4,
-    keepRecentPerLane: 5,
-    keepRecentTools: 10,
-  },
-  parameters: [
-    { name: "contextTokens", type: "number", description: "Total context token budget", defaultValue: 8192 },
-    { name: "reserveHeaderTokens", type: "number", description: "Tokens reserved for header", defaultValue: 512 },
-    { name: "reserveResponseTokens", type: "number", description: "Tokens reserved for response", defaultValue: 2048 },
-    { name: "highRatio", type: "number", description: "High watermark ratio (trigger compaction)", defaultValue: 0.85, range: { min: 0.5, max: 1.0 } },
-    { name: "lowRatio", type: "number", description: "Low watermark ratio (target after compaction)", defaultValue: 0.75, range: { min: 0.5, max: 1.0 } },
-    { name: "summaryRatio", type: "number", description: "Fraction of budget for summaries", defaultValue: 0.2, range: { min: 0.1, max: 0.5 } },
-    { name: "avgCharsPerToken", type: "number", description: "Characters per token estimate", defaultValue: 4 },
-    { name: "keepRecentPerLane", type: "number", description: "Recent messages to preserve per lane", defaultValue: 5 },
-    { name: "keepRecentTools", type: "number", description: "Recent tool messages to preserve", defaultValue: 10 },
-  ],
-});
-
-// --- Virtual Memory ---
+// --- Virtual Memory (summary-free disk paging) ---
 memoryRegistry.register({
   type: "virtual",
   label: "Virtual Memory",
-  description: "Paged context with inline refs, independent budgets, and swimlane awareness. Default memory type.",
+  description: "Summary-free paged context with inline refs and swimlane disk eviction.",
   factory: async (config: MemoryFactoryConfig) => {
-    if (!config.driver) {
-      throw new Error("VirtualMemory requires driver in config.");
-    }
     return new VirtualMemory({
-      driver: config.driver,
-      summarizerModel: config.model || config.summarizerModel as string | undefined,
       systemPrompt: config.systemPrompt,
       pagesDir: config.pagesDir as string | undefined,
       pageSlotTokens: config.pageSlotTokens as number | undefined,

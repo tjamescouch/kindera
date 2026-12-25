@@ -23,7 +23,7 @@ describe("_learn.md path", () => {
       process.chdir(tmpCwd);
       const pathFromElsewhere = learnFilePath();
       assert.equal(pathFromElsewhere, pathFromHere, "must not depend on cwd — this was the exact bug");
-      assert.equal(pathFromHere, join(homedir(), ".kaldera", "_learn.md"));
+      assert.equal(pathFromHere, join(homedir(), ".kindera", "_learn.md"));
     } finally {
       process.chdir(originalCwd);
       rmSync(tmpCwd, { recursive: true, force: true });

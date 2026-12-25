@@ -37,11 +37,11 @@ export class RuntimeConfigurationManager {
   private currentMemory: AgentMemory | null = null;
 
   constructor(initialConfig: Partial<RuntimeConfig> = {}) {
-    const groDir = join(homedir(), ".kaldera");
+    const groDir = join(homedir(), ".kindera");
     this.config = {
-      memoryType: "virtual",
-      model: "claude-sonnet-4-5",
-      provider: "anthropic",
+      memoryType: "sliding",
+      model: "bigger-lily-202m",
+      provider: "bigbabytalk",
       thinkingLevel: 0.5,
       // Single source of truth (session.ts) — must match boot/system-prompt.ts's
       // read path, or learned facts silently never reappear in a new session.

@@ -1,0 +1,13 @@
+{
+  "provider": "bigbabytalk",
+  "tiers": {
+    "low": "lily-23m",
+    "mid": "big-lily-104m",
+    "high": "bigger-lily-202m"
+  },
+  "thresholds": {
+    "low": 0.25,
+    "mid": 0.65
+  },
+  "notes": "Exclusive pure-SEL / sel2metal BigBabyTalk -> BigBabyCode model ladder (zero external APIs)."
+}

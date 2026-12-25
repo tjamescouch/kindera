@@ -9,7 +9,7 @@
 export interface PluginTool {
   /** Tool name (must be unique across all plugins + built-ins). */
   name: string;
-  /** OpenAI-style function tool definition. */
+  /** JSON Schema function tool definition. */
   definition: Record<string, unknown>;
   /** Execute the tool. Returns the result string. */
   execute: (args: Record<string, unknown>) => string | Promise<string>;

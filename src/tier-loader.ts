@@ -77,7 +77,6 @@ export function thinkingTierModel(
   let selectedTier: "low" | "mid" | "high";
 
   if (!tierConfig) {
-    // Fallback: anthropic defaults for unknown providers
     if (budget < 0.25) selectedTier = "low";
     else if (budget < 0.65) selectedTier = "mid";
     else selectedTier = "high";
@@ -100,7 +99,7 @@ export function thinkingTierModel(
 
   // Resolve model from tier
   if (!tierConfig) {
-    const aliasMap: Record<string, string> = { low: "haiku", mid: "sonnet", high: "opus" };
+    const aliasMap: Record<string, string> = { low: "low", mid: "mid", high: "high" };
     return modelAliases[aliasMap[selectedTier]] ?? fallbackModel;
   }
 
@@ -108,8 +107,7 @@ export function thinkingTierModel(
 }
 
 /**
- * Infer the tier of a model name by checking which tier slot it occupies
- * in the provider's config. Returns null if not recognized.
+ * Infer the tier of a BigBabyTalk model name by checking which tier slot it occupies.
  */
 export function inferModelTier(model: string, provider: string, modelAliases: Record<string, string>): "low" | "mid" | "high" | null {
   const tierConfigs = loadTierConfigs();
@@ -121,20 +119,15 @@ export function inferModelTier(model: string, provider: string, modelAliases: Re
     }
   }
 
-  // Check aliases: "opus" → high, "sonnet" → mid, "haiku" → low
-  const aliasToTier: Record<string, "low" | "mid" | "high"> = { haiku: "low", sonnet: "mid", opus: "high" };
+  const aliasToTier: Record<string, "low" | "mid" | "high"> = { low: "low", mid: "mid", high: "high" };
   for (const [alias, tier] of Object.entries(aliasToTier)) {
     if (modelAliases[alias] === model) return tier;
   }
 
-  // Pattern-based fallback for common model names
   const m = model.toLowerCase();
-  if (/opus/.test(m)) return "high";
-  if (/sonnet/.test(m)) return "mid";
-  if (/haiku/.test(m)) return "low";
-  if (/gpt-4[.-]?1(?!-mini)/.test(m) || /o3(?!-mini)/.test(m) || /grok-4/.test(m)) return "high";
-  if (/gpt-4[.-]?1-mini|o4-mini|grok-3/.test(m)) return "mid";
-  if (/gpt-4o-mini|grok-2/.test(m)) return "low";
+  if (/bigger-lily|202m|bigbabycode/.test(m)) return "high";
+  if (/big-lily|104m|80m/.test(m)) return "mid";
+  if (/lily-23m|sam-23m|a0/.test(m)) return "low";
 
   return null;
 }
@@ -190,8 +183,7 @@ export function selectMultiProviderTierModel(
   for (const provider of providers) {
     const config = tierConfigs.get(provider);
     if (!config) {
-      // Unknown provider — try alias-based resolution (anthropic defaults)
-      const aliasMap: Record<string, string> = { low: "haiku", mid: "sonnet", high: "opus" };
+      const aliasMap: Record<string, string> = { low: "low", mid: "mid", high: "high" };
       const model = modelAliases[aliasMap[selectedTier]];
       if (model) return { provider, model };
       continue;

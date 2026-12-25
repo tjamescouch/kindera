@@ -74,7 +74,7 @@ export interface SessionMeta {
   updatedAt: string;
 }
 
-const KALDERA_DIR = ".kaldera";
+const KALDERA_DIR = ".kindera";
 const CONTEXT_DIR = "context";
 
 function groDir(): string {
@@ -140,9 +140,9 @@ export function saveSession(
 
 /**
  * Sanitize a message array so every assistant tool_use has a matching tool_result.
- * When a session is killed mid-tool-call (e.g. SIGTERM from niki), the assistant
+ * When a session is killed mid-tool-call (e.g. SIGTERM), the assistant
  * message with tool_calls is saved but the tool result messages are not.
- * The Anthropic API rejects this with a 400 error, causing an infinite crash loop.
+ * Strict tool-call pairing rejects orphaned calls with a 400 error.
  *
  * Strategy: walk backwards from the end. If we find an assistant message with
  * tool_calls that have no matching tool-role responses, inject synthetic

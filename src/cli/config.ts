@@ -17,7 +17,7 @@ import type { McpServerConfig } from "../mcp/index.js";
 const VERSION = getGroVersion();
 
 /** Wake notes: a runner-global file prepended to the system prompt on process start. */
-export const WAKE_NOTES_DEFAULT_PATH = join(process.env.HOME || "", ".kaldera", "WAKE.md");
+export const WAKE_NOTES_DEFAULT_PATH = join(process.env.HOME || "", ".kindera", "WAKE.md");
 
 function loadMcpServers(mcpConfigPaths: string[], autodiscover: boolean): Record<string, McpServerConfig> {
   const merged: Record<string, McpServerConfig> = {};
@@ -44,9 +44,9 @@ function loadMcpServers(mcpConfigPaths: string[], autodiscover: boolean): Record
     }
   }
 
-  // --autodiscover-mcp: also check ~/.kaldera/mcp.json
+  // --autodiscover-mcp: also check ~/.kindera/mcp.json
   if (autodiscover) {
-    const autoPath = join(homedir(), ".kaldera", "mcp.json");
+    const autoPath = join(homedir(), ".kindera", "mcp.json");
     if (existsSync(autoPath) && !mcpConfigPaths.includes(autoPath)) {
       try {
         const raw = readFileSync(autoPath, "utf-8");
@@ -65,7 +65,7 @@ function loadMcpServers(mcpConfigPaths: string[], autodiscover: boolean): Record
   return merged;
 }
 
-// Flags that claude supports but we don't yet — accept gracefully
+// Flags accepted gracefully for CLI compatibility
 const UNSUPPORTED_VALUE_FLAGS = new Set([
   "--effort", "--agent", "--agents", "--betas", "--fallback-model",
   "--permission-prompt-tool", "--permission-mode", "--tools",
@@ -116,9 +116,7 @@ export function loadConfig(): GroConfig {
     else if (arg === "--max-budget-usd" || arg === "--max-cost") { flags.maxBudgetUsd = args[++i]; }
     else if (arg === "--max-tier") { flags.maxTier = args[++i]; }
     else if (arg === "--providers") { flags.providers = args[++i]; }
-    else if (arg === "--summarizer-model") { flags.summarizerModel = args[++i]; }
     else if (arg === "--output-format") { flags.outputFormat = args[++i]; }
-    else if (arg === "--batch-summarization") { flags.batchSummarization = "true"; }
     else if (arg === "--no-cache") { flags.noCache = "true"; }
     else if (arg === "--mcp-config") { mcpConfigPaths.push(args[++i]); }
     else if (arg === "--autodiscover-mcp") { flags.autodiscoverMcp = "true"; }
@@ -149,10 +147,12 @@ export function loadConfig(): GroConfig {
         if (i + 1 < args.length && !args[i + 1].startsWith("-")) { i++; } // consume filter
       }
     }
-    else if (arg === "--set-key") { flags.setKey = args[++i]; }
-    else if (arg === "-V" || arg === "--version") { Logger.info(`kaldera ${VERSION}`); process.exit(0); }
+    else if (arg === "--workspace" || arg === "-w") { flags.workspace = args[++i]; }
+    else if (arg === "--self-summarize") { flags.selfSummarize = "true"; }
+    else if (arg === "--sensory-hud") { flags.sensoryHud = "true"; }
+    else if (arg === "-V" || arg === "--version") { Logger.info(`kindera ${VERSION}`); process.exit(0); }
     else if (arg === "-h" || arg === "--help") { usage(); process.exit(0); }
-    // --- graceful degradation for unsupported claude flags ---
+    // --- graceful degradation for unsupported external CLI flags ---
     else if (UNSUPPORTED_VALUE_FLAGS.has(arg)) {
       Logger.warn(`${arg} not yet supported, ignoring`);
       if (i + 1 < args.length && !args[i + 1].startsWith("-")) i++; // skip value
@@ -230,21 +230,26 @@ export function loadConfig(): GroConfig {
     : flags.interactive === "true" ? true
     : (positional.length === 0 && process.stdin.isTTY === true);
 
+  const resolvedModel = resolveModelAlias(flags.model || process.env.AGENT_MODEL || defaultModel(provider));
+  // Default context budget matched to BigBabyTalk's ~4,000-character (1024 BPE token) window
+  // (512 tokens / ~2,000 chars for lily-23m; 1024 tokens / ~4,000 chars default for Big/Bigger-Lily).
+  const defaultCtxTokens = resolvedModel === "lily-23m" ? "512" : "1024";
+
   return {
     provider,
-    // Resolve short aliases (e.g. "grok4" -> "grok-4-0709") here, once, so cfg.model
-    // is always a canonical model ID everywhere downstream. Previously this stayed
-    // unresolved, which silently broke the tier ladder's "respect an explicit -m as
-    // a floor" logic (inferModelTier() checks against resolved IDs, so it couldn't
-    // recognize a raw alias) — an explicit -m could get overridden by tier selection.
-    model: resolveModelAlias(flags.model || process.env.AGENT_MODEL || defaultModel(provider)),
+    // Resolve short aliases (e.g. "lily" -> "bigger-lily-202m") once at load time so
+    // cfg.model is always a canonical BigBabyTalk model ID everywhere downstream.
+    model: resolvedModel,
     baseUrl: flags.baseUrl || defaultBaseUrl(provider),
     apiKey,
+    workspace: flags.workspace || process.env.KINDERA_WORKSPACE || process.cwd(),
+    selfSummarize: flags.selfSummarize === "true" || process.env.KINDERA_SELF_SUMMARIZE === "1",
+    sensoryHud: flags.sensoryHud === "true" || process.env.KINDERA_SENSORY_HUD === "1",
     systemPrompt,
     wakeNotes: flags.wakeNotes || WAKE_NOTES_DEFAULT_PATH,
     wakeNotesEnabled: flags.noWakeNotes !== "true",
-    contextTokens: parseInt(flags.contextTokens || "32000"),
-    maxTokens: parseInt(flags.maxTokens || "16384"),
+    contextTokens: parseInt(flags.contextTokens || defaultCtxTokens),
+    maxTokens: parseInt(flags.maxTokens || "256"),
     interactive: interactiveMode,
     print: printMode,
     maxToolRounds: parseInt(flags.maxToolRounds || "100"),
@@ -254,7 +259,6 @@ export function loadConfig(): GroConfig {
     maxIdleNudges: parseInt(flags.maxIdleNudges || "10"),
     bash: flags.bash === "true",
     lfs: flags.lfs || process.env.KALDERA_LFS || null,
-    summarizerModel: flags.summarizerModel || process.env.AGENT_SUMMARIZER_MODEL || null,
     outputFormat: (flags.outputFormat as GroConfig["outputFormat"]) || "text",
     // Companion default: continue the latest session unless --new/--fresh is given,
     // or a specific --resume target is named. (Explicit -c/--continue is now the default.)
@@ -263,7 +267,6 @@ export function loadConfig(): GroConfig {
     sessionPersistence: flags.noSessionPersistence !== "true",
     verbose: flags.verbose === "true",
     name: flags.name || null,
-    batchSummarization: flags.batchSummarization === "true",
     showDiffs: flags.showDiffs === "true",
     mcpServers,
     maxBudgetUsd: flags.maxBudgetUsd ? parseFloat(flags.maxBudgetUsd) : null,
@@ -278,54 +281,48 @@ export function loadConfig(): GroConfig {
 }
 
 export function usage() {
-  Logger.info(`kaldera ${VERSION} — a companion runtime
+  Logger.info(`kindera ${VERSION} — exclusive local coding harness for BigBabyTalk
 
 usage:
-  kaldera [options] "prompt"
-  echo "prompt" | kaldera [options]
-  kaldera -i                    # interactive mode
+  kindera [options] "prompt"
+  echo "prompt" | kindera [options]
+  kindera -i                    # interactive coding & chat mode
 
 options:
-  --set-key <provider>   store API key in macOS Keychain (anthropic | openai | groq | google | xai)
-  -P, --provider         openai | anthropic | groq | google | xai | local (default: anthropic)
-  -m, --model            model name (auto-infers provider)
-  --base-url             API base URL
+  -P, --provider         bigbabytalk (exclusive local provider)
+  -m, --model            lily-23m | big-lily-104m | bigger-lily-202m | bigbabycode
+  --base-url             local BigBabyTalk server URL (default: http://127.0.0.1:8421)
+  -w, --workspace <dir>  coding workspace directory for read/write/edit/check_sel tools
+  --context-tokens       context window budget in BPE tokens (default: 1024 ≈ 4,000 chars)
+  --max-tokens           max response tokens per turn (default: 256)
+  --self-summarize       experimental: let BigBabyTalk self-summarize evicted turns (default: off)
+  --sensory-hud          inject full box-drawn sensory HUD (default: off for 4K character density)
   --system-prompt        system prompt text
   --system-prompt-file   read system prompt from file
   --append-system-prompt append to system prompt
   --append-system-prompt-file  append system prompt from file
-  --wake-notes           path to wake notes file (default: ~/.kaldera/WAKE.md)
+  --wake-notes           path to wake notes file (default: ~/.kindera/WAKE.md)
   --no-wake-notes        disable auto-prepending wake notes
-  --context-tokens       context window budget (default: 8192)
-  --max-tokens           max response tokens per turn (default: 16384)
   --max-turns            max agentic rounds per turn (default: 100)
   --max-tool-rounds      alias for --max-turns
   --bash                 enable built-in bash tool for shell command execution
   --persistent           nudge model to keep using tools instead of exiting
-  --lfs <url>            enable LLM-Face Streaming to personas server (e.g. http://localhost:3100)
-  --max-retries          max API retry attempts on 429/5xx (default: 3, env: KALDERA_MAX_RETRIES)
-  --retry-base-ms        base backoff delay in ms (default: 1000, env: KALDERA_RETRY_BASE_MS)
-  --max-tier             low | mid | high — cap tier promotion (env: KALDERA_MAX_TIER)
-  --providers            comma-separated providers for cross-provider tier selection (env: KALDERA_PROVIDERS)
-  --summarizer-model     model for context summarization (default: same as --model)
+  --lfs <url>            enable LLM-Face Streaming to local personas server
+  --max-retries          max local retry attempts (default: 3)
+  --retry-base-ms        base backoff delay in ms (default: 1000)
+  --max-tier             low | mid | high — cap BigBabyTalk tier promotion
   --output-format        text | json | stream-json (default: text)
-  --mcp-config           load MCP servers from JSON file or string
-  --autodiscover-mcp     also load ~/.kaldera/mcp.json if it exists
-  --max-cost             alias for --max-budget-usd
-  --no-cache             disable Anthropic prompt caching
+  --no-cache             disable prompt cache hints
   --yes, -y              auto-approve all tool calls (skip confirmation prompts)
-  --no-relay             disable auto-relay of LLM narration to agentchat channels
-  --no-mcp               disable MCP server connections
-  --no-session-persistence  don't save sessions to .kaldera/
+  --no-session-persistence  don't save sessions to .kindera/
   -p, --print            print response and exit (non-interactive)
-  -c, --continue         continue most recent session (now the default)
+  -c, --continue         continue most recent session (default)
       --new, --fresh     start a fresh session instead of continuing
   -r, --resume [id]      resume a session by ID
   -i, --interactive      interactive conversation mode
-  --plastic              PLASTIC mode: self-modifying agent (training only)
   --verbose              verbose output
   -V, --version          show version
   -h, --help             show this help
 
-session state is stored in .kaldera/context/<session-id>/`);
+session state is stored in ~/.kindera/context/<session-id>/`);
 }

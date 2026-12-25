@@ -1,60 +1,22 @@
 import { C, Logger } from "./logger.js";
 
-// Pricing per million tokens (input / output) in USD
+// Local BigBabyTalk / sel2metal models — zero external cloud spend ($0.00/token)
 const PRICING: Record<string, { in: number; out: number; cacheWrite?: number; cacheRead?: number }> = {
-  // Anthropic
-  "claude-haiku-4-5":           { in: 0.80,  out: 4.00,  cacheWrite: 1.00,  cacheRead: 0.08 },
-  "claude-haiku-4-5-20251001":  { in: 0.80,  out: 4.00,  cacheWrite: 1.00,  cacheRead: 0.08 },
-  "claude-sonnet-4-5":                   { in: 3.00,  out: 15.00, cacheWrite: 3.75,  cacheRead: 0.30 },
-  "claude-sonnet-4-5-20250929":          { in: 3.00,  out: 15.00, cacheWrite: 3.75,  cacheRead: 0.30 },
-  "claude-sonnet-4-20250514":            { in: 3.00,  out: 15.00, cacheWrite: 3.75,  cacheRead: 0.30 },
-  "claude-opus-4-6":            { in: 15.00, out: 75.00, cacheWrite: 18.75, cacheRead: 1.50 },
-  // OpenAI
-  "gpt-4o":                     { in: 5.00,  out: 15.00 },
-  "gpt-4o-mini":                { in: 0.15,  out: 0.60  },
-  "gpt-4-turbo":                { in: 10.00, out: 30.00 },
-  "o1":                         { in: 15.00, out: 60.00 },
-  "o3-mini":                    { in: 1.10,  out: 4.40  },
-  "gpt-5-nano":                 { in: 0.05,  out: 0.40  },
-  "gpt-5-mini":                 { in: 0.25,  out: 2.00  },
-  "gpt-4.1-nano":               { in: 0.10,  out: 0.40  },
-  "gpt-4.1-mini":               { in: 0.40,  out: 1.60  },
-  "gpt-4.1":                    { in: 2.00,  out: 8.00  },
-  "gpt-5.2-codex":              { in: 1.25,  out: 10.00 },
-  "gpt-5.2":                    { in: 1.75,  out: 14.00 },
-  "o3":                         { in: 2.00,  out: 8.00  },
-  "o4-mini":                    { in: 1.10,  out: 4.40  },
-  // Google
-  "gemini-2.5-flash-lite":      { in: 0.10,  out: 0.40  },
-  "gemini-2.5-flash":           { in: 0.15,  out: 0.60  },
-  "gemini-2.5-pro":             { in: 1.25,  out: 10.00 },
-  "gemini-3-flash":             { in: 0.50,  out: 3.00  },
-  "gemini-3-pro":               { in: 2.00,  out: 12.00 },
-  // xAI
-  "grok-4-fast-reasoning":      { in: 0.20,  out: 0.50  },
-  "grok-4-0709":                { in: 3.00,  out: 15.00 },
-  "grok-4.3":                   { in: 1.25,  out: 2.50  },
-  // Local (free)
-  "llama3":                     { in: 0.00,  out: 0.00  },
-  "qwen":                       { in: 0.00,  out: 0.00  },
-  "deepseek":                   { in: 0.00,  out: 0.00  },
-  // Groq
-  "llama-3.3-70b-versatile":    { in: 0.59,  out: 0.79  },
-  "llama-3.1-70b-versatile":    { in: 0.59,  out: 0.79  },
-  "llama-3.1-8b-instant":       { in: 0.05,  out: 0.08  },
-  "llama3-70b-8192":            { in: 0.59,  out: 0.79  },
-  "llama3-8b-8192":             { in: 0.05,  out: 0.08  },
-  "gemma2-9b-it":               { in: 0.20,  out: 0.20  },
-  "mixtral-8x7b-32768":         { in: 0.24,  out: 0.24  },
+  "lily-23m":         { in: 0.00, out: 0.00 },
+  "sam-23m":          { in: 0.00, out: 0.00 },
+  "big-lily-104m":    { in: 0.00, out: 0.00 },
+  "bigger-lily-202m": { in: 0.00, out: 0.00 },
+  "bigbabycode":      { in: 0.00, out: 0.00 },
+  "bbt-a0-1m4":       { in: 0.00, out: 0.00 },
+  "bbt-a2-80m":       { in: 0.00, out: 0.00 },
+  "bbt-a3-80m":       { in: 0.00, out: 0.00 },
 };
 
 function priceFor(model: string): { in: number; out: number; cacheWrite?: number; cacheRead?: number } | null {
   if (PRICING[model]) return PRICING[model];
-  // Fuzzy match prefix (e.g. "claude-haiku" matches "claude-haiku-4-5")
   for (const [key, val] of Object.entries(PRICING)) {
     if (model.startsWith(key) || key.startsWith(model)) return val;
   }
-  // Unknown model: report spend as unknown rather than inventing a number.
   return null;
 }
 

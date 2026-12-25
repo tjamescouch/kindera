@@ -4,13 +4,16 @@
 
 import type { McpServerConfig } from "./mcp/index.js";
 
-export type Provider = "openai" | "anthropic" | "groq" | "google" | "xai" | "local";
+export type Provider = "bigbabytalk";
 
 export interface GroConfig {
   provider: Provider;
   model: string;
   baseUrl: string;
   apiKey: string;
+  workspace: string;
+  selfSummarize: boolean;
+  sensoryHud: boolean;
   systemPrompt: string;
   wakeNotes: string;
   wakeNotesEnabled: boolean;
@@ -25,7 +28,6 @@ export interface GroConfig {
   maxIdleNudges: number;
   bash: boolean;
   lfs: string | null;
-  summarizerModel: string | null;
   outputFormat: "text" | "json" | "stream-json";
   continueSession: boolean;
   resumeSession: string | null;
@@ -33,7 +35,6 @@ export interface GroConfig {
   verbose: boolean;
   name: string | null;
   showDiffs: boolean;
-  batchSummarization: boolean;
   mcpServers: Record<string, McpServerConfig>;
   maxBudgetUsd: number | null;
   maxTier: "low" | "mid" | "high" | null;
@@ -43,7 +44,7 @@ export interface GroConfig {
   toolRoles: McpToolRoles;
   /** Disable auto-relay of LLM narration to agentchat channels (--no-relay). */
   noRelay: boolean;
-  /** Disable Anthropic prompt caching (--no-cache). Default: caching enabled. */
+  /** Disable prompt caching (--no-cache). */
   enablePromptCaching: boolean;
   /** Skip tool approval prompts (--yes flag). When false, dangerous tools prompt y/n/a in interactive mode. */
   autoApprove: boolean;
