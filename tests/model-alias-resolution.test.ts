@@ -1,11 +1,6 @@
 /**
- * Regression test: -m/--model must resolve short aliases (e.g. "grok4") to their
- * canonical model ID at load time. Previously cfg.model stayed as the raw alias
- * string, which silently broke thinkingTierModel()'s "respect an explicit -m as a
- * floor" logic in main.ts — inferModelTier() checks against resolved model IDs, so
- * it never recognized the raw alias, the floor never engaged, and the thinking-tier
- * ladder could override the model the user explicitly asked for (e.g. `-m grok4`
- * silently running grok-4-fast-reasoning instead of grok-4-0709).
+ * Regression test: -m/--model must resolve short BigBabyTalk aliases (e.g. "lily",
+ * "bigger-lily") to their canonical model ID at load time, and reject non-BigBabyTalk models.
  */
 
 import { describe, it } from "node:test";
@@ -15,9 +10,6 @@ async function loadConfigWithArgv(argv: string[]) {
   const original = process.argv;
   process.argv = ["node", "main.js", ...argv];
   try {
-    // Fresh import each call would hit the module cache — loadConfig() reads
-    // process.argv live on every call (not cached at import time), so a single
-    // shared import is fine.
     const { loadConfig } = await import("../src/cli/config.js");
     return loadConfig();
   } finally {
@@ -25,24 +17,28 @@ async function loadConfigWithArgv(argv: string[]) {
   }
 }
 
-describe("model alias resolution (-m flag)", () => {
-  it("resolves a short alias to its canonical model ID", async () => {
-    const cfg = await loadConfigWithArgv(["-P", "xai", "-m", "grok4", "-p", "hi"]);
-    assert.equal(cfg.model, "grok-4-0709", "grok4 must resolve, not stay a raw alias");
+describe("BigBabyTalk model alias resolution (-m flag)", () => {
+  it("resolves a short alias to its canonical BigBabyTalk model ID", async () => {
+    const cfg = await loadConfigWithArgv(["-m", "lily", "-p", "hi"]);
+    assert.equal(cfg.provider, "bigbabytalk");
+    assert.equal(cfg.model, "lily-23m");
   });
 
-  it("leaves an already-canonical model ID unchanged", async () => {
-    const cfg = await loadConfigWithArgv(["-P", "xai", "-m", "grok-4-fast-reasoning", "-p", "hi"]);
-    assert.equal(cfg.model, "grok-4-fast-reasoning");
+  it("leaves an already-canonical BigBabyTalk model ID unchanged", async () => {
+    const cfg = await loadConfigWithArgv(["-m", "big-lily-104m", "-p", "hi"]);
+    assert.equal(cfg.model, "big-lily-104m");
   });
 
   it("resolves aliases case-insensitively", async () => {
-    const cfg = await loadConfigWithArgv(["-P", "xai", "-m", "GROK4", "-p", "hi"]);
-    assert.equal(cfg.model, "grok-4-0709");
+    const cfg = await loadConfigWithArgv(["-m", "BIGGERLILY", "-p", "hi"]);
+    assert.equal(cfg.model, "bigger-lily-202m");
   });
 
-  it("falls back to the resolved provider default when no -m is given", async () => {
-    const cfg = await loadConfigWithArgv(["-P", "xai", "-p", "hi"]);
-    assert.equal(cfg.model, "grok-4-fast-reasoning");
+  it("falls back to bigger-lily-202m with 1024-token (~4,000-char) context budget when no -m is given", async () => {
+    const cfg = await loadConfigWithArgv(["-p", "hi"]);
+    assert.equal(cfg.provider, "bigbabytalk");
+    assert.equal(cfg.model, "bigger-lily-202m");
+    assert.equal(cfg.contextTokens, 1024);
+    assert.equal(cfg.selfSummarize, false);
   });
 });

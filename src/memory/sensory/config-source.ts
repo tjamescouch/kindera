@@ -144,13 +144,10 @@ export class ConfigSource implements SensorySource {
   }
 
   private shortModel(model: string): string {
-    if (model.includes("opus")) return "opus";
-    if (model.includes("sonnet")) return "sonnet";
-    if (model.includes("haiku")) return "haiku";
-    if (model.includes("gpt-4")) return "gpt4";
-    if (model.includes("gpt-3")) return "gpt3";
-    if (model.includes("llama")) return "llama";
-    if (model.includes("gemini")) return "gemini";
+    if (model.includes("bigger-lily")) return "bigger-lily";
+    if (model.includes("big-lily")) return "big-lily";
+    if (model.includes("lily")) return "lily";
+    if (model.includes("bigbabycode")) return "babycode";
     return model.length > 12 ? model.slice(0, 12) : model;
   }
 }

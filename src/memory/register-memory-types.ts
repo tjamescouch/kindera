@@ -5,9 +5,38 @@
 
 import { memoryRegistry, type MemoryFactoryConfig } from "./lib/memory-registry.js";
 import { SimpleMemory } from "./simple/simple-memory.js";
+import { SlidingMemory } from "./sliding/sliding-memory.js";
 import { AdvancedMemory } from "./experimental/advanced-memory.js";
 import { VirtualMemory } from "./virtual/virtual-memory.js";
 import { FragmentationMemory } from "./experimental/fragmentation-memory.js";
+
+// --- Sliding Memory (4,000-character-native default for BigBabyTalk) ---
+memoryRegistry.register({
+  type: "sliding",
+  label: "Sliding 4K Memory",
+  description: "Summary-free 4,000-character FIFO context window with disk page archiving. Default for BigBabyTalk.",
+  factory: (config: MemoryFactoryConfig) => {
+    const mem = new SlidingMemory({
+      systemPrompt: config.systemPrompt,
+      maxChars: (config.maxChars as number | undefined) ?? 4000,
+      pagesDir: config.pagesDir as string | undefined,
+      selfSummarize: (config.selfSummarize as boolean | undefined) ?? false,
+      driver: config.driver ?? null,
+      model: config.model,
+    });
+    if (config.provider) mem.setProvider(config.provider);
+    if (config.model) mem.setModel(config.model);
+    return mem;
+  },
+  defaults: {
+    maxChars: 4000,
+    selfSummarize: false,
+  },
+  parameters: [
+    { name: "maxChars", type: "number", description: "Active character budget (default: 4000)", defaultValue: 4000 },
+    { name: "selfSummarize", type: "boolean", description: "Enable experimental self-summarization", defaultValue: false },
+  ],
+});
 
 // --- Simple Memory ---
 memoryRegistry.register({

@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { userInfo, hostname, homedir } from "node:os";
 import { SummarizationQueue } from "./summarization-queue.js";
-import { BatchWorkerManager } from "./batch-worker-manager.js";
 import { Logger } from "../../logger.js";
 import { PhantomBuffer, type PhantomSnapshot } from "../lib/phantom-buffer.js";
 import { MemoryMetricsCollector } from "../lib/memory-metrics.js";
@@ -109,35 +108,37 @@ export interface VirtualMemoryConfig {
   lowRatio?: number;
   /** System prompt */
   systemPrompt?: string;
-  /** Driver for summarization calls */
+  /** Driver for optional self-summarization calls */
   driver?: ChatDriver;
-  /** Model to use for summarization */
+  /** Whether LLM summarization is enabled on page eviction (default: false unless driver supplied in tests) */
+  enableSummarization?: boolean;
+  /** Model to use for optional self-summarization */
   summarizerModel?: string;
-  /** Enable async batch summarization (50% cost savings, 5min-24hr latency) */
+  /** Enable async batch summarization */
   enableBatchSummarization?: boolean;
-  /** Path to summarization queue (default: ~/.kaldera/summarization-queue.jsonl) */
+  /** Path to summarization queue (default: ~/.kindera/summarization-queue.jsonl) */
   queuePath?: string;
   /** Enable phantom compaction (fork-based perfect recall) */
   enablePhantomCompaction?: boolean;
 }
 
 const DEFAULTS = {
-  pagesDir: join(process.env.HOME ?? "/tmp", ".kaldera", "pages"),
-  pageSlotTokens: parseInt(process.env.KALDERA_PAGE_SLOT_TOKENS ?? "18000"),
-  workingMemoryTokens: parseInt(process.env.KALDERA_WORKING_MEMORY_TOKENS ?? "18000"),
-  assistantWeight: parseInt(process.env.KALDERA_ASSISTANT_WEIGHT ?? "8"),
-  userWeight: parseInt(process.env.KALDERA_USER_WEIGHT ?? "4"),
-  systemWeight: parseInt(process.env.KALDERA_SYSTEM_WEIGHT ?? "3"),
-  toolWeight: parseInt(process.env.KALDERA_TOOL_WEIGHT ?? "3"),
-  avgCharsPerToken: parseFloat(process.env.KALDERA_AVG_CHARS_PER_TOKEN ?? "2.8"),
-  minRecentPerLane: parseInt(process.env.KALDERA_MIN_RECENT_PER_LANE ?? "4"),
-  highRatio: parseFloat(process.env.KALDERA_HIGH_RATIO ?? "0.65"),
-  lowRatio: parseFloat(process.env.KALDERA_LOW_RATIO ?? "0.50"),
+  pagesDir: join(process.env.HOME ?? "/tmp", ".kindera", "pages"),
+  pageSlotTokens: parseInt(process.env.KINDERA_PAGE_SLOT_TOKENS ?? "256"),
+  workingMemoryTokens: parseInt(process.env.KINDERA_WORKING_MEMORY_TOKENS ?? "1024"),
+  assistantWeight: parseInt(process.env.KINDERA_ASSISTANT_WEIGHT ?? "8"),
+  userWeight: parseInt(process.env.KINDERA_USER_WEIGHT ?? "4"),
+  systemWeight: parseInt(process.env.KINDERA_SYSTEM_WEIGHT ?? "3"),
+  toolWeight: parseInt(process.env.KINDERA_TOOL_WEIGHT ?? "3"),
+  avgCharsPerToken: parseFloat(process.env.KINDERA_AVG_CHARS_PER_TOKEN ?? "4.0"),
+  minRecentPerLane: parseInt(process.env.KINDERA_MIN_RECENT_PER_LANE ?? "3"),
+  highRatio: parseFloat(process.env.KINDERA_HIGH_RATIO ?? "0.65"),
+  lowRatio: parseFloat(process.env.KINDERA_LOW_RATIO ?? "0.50"),
   systemPrompt: "",
-  summarizerModel: "claude-haiku-4-5",
+  summarizerModel: "bigger-lily-202m",
   enableBatchSummarization: false,
-  enablePhantomCompaction: process.env.KALDERA_PHANTOM_COMPACTION === "true",
-  queuePath: join(process.env.HOME ?? "/tmp", ".kaldera", "summarization-queue.jsonl"),
+  enablePhantomCompaction: process.env.KINDERA_PHANTOM_COMPACTION === "true",
+  queuePath: join(process.env.HOME ?? "/tmp", ".kindera", "summarization-queue.jsonl"),
   sessionId: "",
 };
 
@@ -147,8 +148,9 @@ const DEFAULTS = {
 const IMPORTANCE_KEEP_THRESHOLD = 0.7;
 
 export class VirtualMemory extends AgentMemory {
-  private cfg: Required<Omit<VirtualMemoryConfig, "driver" | "summarizerModel">> & {
+  private cfg: Required<Omit<VirtualMemoryConfig, "driver" | "summarizerModel" | "enableSummarization">> & {
     driver: ChatDriver | null;
+    enableSummarization: boolean;
     summarizerModel: string;
   };
 
@@ -180,8 +182,6 @@ export class VirtualMemory extends AgentMemory {
   private provider = "unknown";
   /** Summarization queue (if batch mode enabled) */
   private summaryQueue: SummarizationQueue | null = null;
-  /** Batch worker manager (spawns background worker if batch mode enabled) */
-  private batchWorkerManager: BatchWorkerManager | null = null;
   // Phantom compaction state
   private phantomBuffer: PhantomBuffer | null = null;
   // Memory performance instrumentation
@@ -218,6 +218,7 @@ export class VirtualMemory extends AgentMemory {
       lowRatio: config.lowRatio ?? DEFAULTS.lowRatio,
       systemPrompt: config.systemPrompt ?? DEFAULTS.systemPrompt,
       driver: config.driver ?? null,
+      enableSummarization: config.enableSummarization ?? Boolean(config.driver),
       summarizerModel: config.summarizerModel ?? DEFAULTS.summarizerModel,
       enableBatchSummarization: config.enableBatchSummarization ?? DEFAULTS.enableBatchSummarization,
       enablePhantomCompaction: config.enablePhantomCompaction ?? DEFAULTS.enablePhantomCompaction,
@@ -228,7 +229,6 @@ export class VirtualMemory extends AgentMemory {
     // Initialize summarization queue if batch mode enabled
     if (this.cfg.enableBatchSummarization) {
       this.summaryQueue = new SummarizationQueue(this.cfg.queuePath);
-      this.startBatchWorker();
     }
     // Initialize phantom buffer if enabled
     if (this.cfg.enablePhantomCompaction) {
@@ -243,19 +243,9 @@ export class VirtualMemory extends AgentMemory {
 
   override setProvider(provider: string): void {
     this.provider = provider;
-    // Calibrate avgCharsPerToken per provider (unless user set KALDERA_AVG_CHARS_PER_TOKEN explicitly)
-    if (!process.env.KALDERA_AVG_CHARS_PER_TOKEN) {
-      const PROVIDER_CHARS_PER_TOKEN: Record<string, number> = {
-        anthropic: 3.0,
-        openai: 2.8,
-        google: 2.9,
-        xai: 2.8,
-      };
-      const calibrated = PROVIDER_CHARS_PER_TOKEN[provider];
-      if (calibrated) {
-        this.cfg.avgCharsPerToken = calibrated;
-        Logger.debug(`[VM] Calibrated avgCharsPerToken to ${calibrated} for provider '${provider}'`);
-      }
+    if (!process.env.KINDERA_AVG_CHARS_PER_TOKEN && provider === "bigbabytalk") {
+      this.cfg.avgCharsPerToken = 4.0;
+      Logger.debug(`[VM] Calibrated avgCharsPerToken to 4.0 for provider 'bigbabytalk'`);
     }
   }
 
@@ -870,11 +860,11 @@ export class VirtualMemory extends AgentMemory {
         });
         // Return placeholder summary immediately (non-blocking)
         summary = `[Pending summary: ${messages.length} messages, ${label}] `;
-      } else if (this.cfg.driver) {
+      } else if (this.cfg.enableSummarization && this.cfg.driver) {
         summary = await this.summarizeWithRef(messages, page.id, label, lane);
       } else {
-        // Fallback: simple label + ref without LLM
-        summary = `[Summary of ${messages.length} messages: ${label}] `;
+        // Summary-free paging: archive raw page on disk without burning LLM context on prose summaries
+        summary = `[Archived ${messages.length} msgs → ${page.id}]`;
       }
     } catch (err: unknown) {
       const emsg = err instanceof Error ? err.message : String(err);
@@ -1275,13 +1265,13 @@ export class VirtualMemory extends AgentMemory {
    *
    * After lane-based compaction, assistant messages with tool_calls may have
    * lost their matching tool results (or vice versa). Instead of inserting
-   * synthetic stubs (which still carry tool_calls that OpenAI validates),
+   * synthetic stubs (which still carry tool_calls that drivers validate),
    * this converts every broken tool call into:
    *   1. A plain "assistant" message with summarized content + metadata (no tool_calls)
    *   2. A matching "tool" message with the result snippet
    *
    * This eliminates the tool_calls field from compacted messages entirely,
-   * so OpenAI's strict "tool must follow tool_calls" rule cannot be violated
+   * so strict "tool must follow tool_calls" pairing cannot be violated
    * regardless of how paging fragments message order.
    *
    * Rules:
@@ -1530,7 +1520,7 @@ export class VirtualMemory extends AgentMemory {
   }
 
   protected async onAfterAdd(): Promise<void> {
-    if (!this.cfg.driver) return;
+    if (!this.cfg.driver && this.cfg.enableSummarization) return;
 
     // Compute normalized per-lane budgets
     const budgets = this.computeLaneBudgets();
@@ -1807,7 +1797,7 @@ export class VirtualMemory extends AgentMemory {
       this.messagesBuffer.splice(0, this.messagesBuffer.length, ...rebuilt);
 
       // Flatten broken tool call/result pairs into summarized assistant+tool messages.
-      // This eliminates tool_calls from compacted messages so OpenAI's strict
+      // This eliminates tool_calls from compacted messages so strict
       // pairing validation cannot fail regardless of paging fragmentation order.
       this.flattenCompactedToolCalls(pagedToolCallIds);
 
@@ -2142,50 +2132,6 @@ export class VirtualMemory extends AgentMemory {
       model: this.model,
       pageDigest,
     };
-  }
-
-  /**
-   * Start the batch worker subprocess.
-   */
-  private startBatchWorker(): void {
-    // Only start if driver is available (we need API key)
-    if (!this.cfg.driver) {
-      Logger.warn("[VirtualMemory] Cannot start batch worker: driver not configured");
-      return;
-    }
-
-    // Extract API key from the configured driver.
-    // Support multiple providers — each stores the key under different properties.
-    const d = this.cfg.driver as any;
-    const apiKey = d.apiKey ?? d.key ?? d.api_key ?? d.anthropicApiKey ?? d.openaiApiKey ?? d.googleApiKey ?? d.xaiApiKey ?? d.cfg?.apiKey ?? d.cfg?.key;
-    if (!apiKey || typeof apiKey !== "string") {
-      const driverName = d?.constructor?.name ?? typeof d;
-      Logger.warn(`[VirtualMemory] Cannot start batch worker: API key not found on driver (${driverName})`);
-      return;
-    }
-
-    this.batchWorkerManager = new BatchWorkerManager({
-      queuePath: this.cfg.queuePath,
-      pagesDir: this.cfg.pagesDir,
-      apiKey,
-      pollInterval: 60000,
-      batchPollInterval: 300000,
-      batchSize: 10000,
-      model: this.cfg.summarizerModel,
-    });
-
-    this.batchWorkerManager.start();
-    Logger.telemetry("[VirtualMemory] Batch worker started");
-  }
-
-  /**
-   * Stop the batch worker subprocess (if running).
-   */
-  private stopBatchWorker(): void {
-    if (this.batchWorkerManager) {
-      this.batchWorkerManager.stop();
-      this.batchWorkerManager = null;
-    }
   }
 
   /**

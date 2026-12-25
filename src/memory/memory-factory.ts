@@ -3,9 +3,8 @@
  */
 
 import { Logger, C } from "../logger.js";
-import { createDriverForModel, defaultBaseUrl, resolveApiKey } from "../drivers/driver-factory.js";
-import { inferProvider } from "../model-config.js";
 import { SimpleMemory } from "./simple/simple-memory.js";
+import { SlidingMemory } from "./sliding/sliding-memory.js";
 import { VirtualMemory } from "./virtual/virtual-memory.js";
 import { SensoryMemory } from "./sensory/sensory-memory.js";
 import { createDefaultFactory } from "./sensory/sensory-view-factory.js";
@@ -20,40 +19,41 @@ import type { FamiliarityTracker } from "../runtime/familiarity.js";
 import type { DejaVuTracker } from "../runtime/deja-vu.js";
 
 export async function createMemory(cfg: GroConfig, driver: ChatDriver, requestedMode?: string, sessionId?: string): Promise<AgentMemory> {
-  const memoryMode = requestedMode ?? process.env.KALDERA_MEMORY ?? "virtual";
+  const memoryMode = requestedMode ?? process.env.KINDERA_MEMORY ?? process.env.KALDERA_MEMORY ?? "sliding";
 
-  // Opt-out: SimpleMemory only if explicitly requested
+  // Default for Kindera's ~4,000-character BigBabyTalk window: summary-free FIFO sliding memory
+  // that archives evicted turns to ~/.kindera/pages/ with zero summarizer inference calls.
+  if (memoryMode === "sliding") {
+    const maxChars = Math.max(1024, Math.round(cfg.contextTokens * 4.0));
+    Logger.telemetry(
+      `${C.cyan("MemoryMode=Sliding")} ${C.gray(`(default) maxChars=${maxChars} (~${cfg.contextTokens} tokens), summaries=${cfg.selfSummarize ? "self" : "off"}`)}`,
+    );
+    const sm = new SlidingMemory({
+      systemPrompt: cfg.systemPrompt || undefined,
+      maxChars,
+      avgCharsPerToken: 4.0,
+      sessionId,
+      selfSummarize: cfg.selfSummarize,
+      driver: cfg.selfSummarize ? driver : null,
+      model: cfg.model,
+    });
+    sm.setProvider(cfg.provider);
+    sm.setModel(cfg.model);
+    return sm;
+  }
+
+  // Opt-in: SimpleMemory (unbounded buffer)
   if (memoryMode === "simple") {
-    Logger.telemetry(`${C.cyan("MemoryMode=Simple")} ${C.gray("(KALDERA_MEMORY=simple)")}`);
+    Logger.telemetry(`${C.cyan("MemoryMode=Simple")} ${C.gray("(KINDERA_MEMORY=simple)")}`);
     const mem = new SimpleMemory(cfg.systemPrompt || undefined);
     mem.setMeta(cfg.provider, cfg.model);
     return mem;
   }
 
-  // Default: VirtualMemory (safe, cost-controlled)
-  // Default summarizer: Groq llama-3.3-70b-versatile (free tier).
-  // Falls back to main driver if no Groq key is available.
-  const DEFAULT_SUMMARIZER_MODEL = "llama-3.3-70b-versatile";
-  const summarizerModel = cfg.summarizerModel ?? DEFAULT_SUMMARIZER_MODEL;
-  const summarizerProvider = inferProvider(undefined, summarizerModel);
-  const summarizerApiKey = resolveApiKey(summarizerProvider);
-
-  let summarizerDriver: ChatDriver | undefined;
-  let effectiveSummarizerModel = summarizerModel;
-  if (summarizerApiKey) {
-    summarizerDriver = createDriverForModel(
-      summarizerProvider,
-      summarizerModel,
-      summarizerApiKey,
-      defaultBaseUrl(summarizerProvider),
-    );
-    Logger.telemetry(`Summarizer: ${summarizerProvider}/${summarizerModel}`);
-  } else {
-    // No key for the desired summarizer provider — fall back to main driver.
-    // Use the main model name so the driver doesn't reject an incompatible model name.
-    effectiveSummarizerModel = cfg.model;
-    Logger.telemetry(`Summarizer: no ${summarizerProvider} key — using main driver (${cfg.provider}/${cfg.model})`);
-  }
+  // No external APIs exist in Kindera: summarization stays off unless --self-summarize is enabled.
+  const summarizerDriver: ChatDriver | undefined = cfg.selfSummarize ? driver : undefined;
+  const effectiveSummarizerModel = cfg.summarizerModel ?? cfg.model;
+  Logger.telemetry(`Summarizer: ${cfg.selfSummarize ? `self (${effectiveSummarizerModel})` : "disabled (no summaries)"}`);
 
   // Fragmentation memory (stochastic sampling)
   if (memoryMode === "fragmentation") {
@@ -99,13 +99,16 @@ export async function createMemory(cfg: GroConfig, driver: ChatDriver, requested
     return pm;
   }
 
-    Logger.telemetry(`${C.cyan("MemoryMode=Virtual")} ${C.gray(`(default) workingMemory=${cfg.contextTokens} tokens`)}`);
+    Logger.telemetry(`${C.cyan("MemoryMode=Virtual")} ${C.gray(`workingMemory=${cfg.contextTokens} tokens, summaries=${cfg.selfSummarize ? "self" : "off"}`)}`);
   const vm = new VirtualMemory({
-    driver: summarizerDriver ?? driver,
+    driver: summarizerDriver,
+    enableSummarization: cfg.selfSummarize,
     summarizerModel: effectiveSummarizerModel,
     systemPrompt: cfg.systemPrompt || undefined,
     workingMemoryTokens: cfg.contextTokens,
-    enableBatchSummarization: cfg.batchSummarization,
+    pageSlotTokens: Math.max(256, Math.floor(cfg.contextTokens * 0.25)),
+    avgCharsPerToken: 4.0,
+    enableBatchSummarization: false,
     sessionId,
   });
   vm.setProvider(cfg.provider);

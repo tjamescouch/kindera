@@ -3,10 +3,16 @@ import assert from "node:assert/strict";
 import { loadTierConfigs, thinkingTierModel } from "../src/tier-loader.js";
 
 describe("loadTierConfigs", () => {
-  it("loads all provider tier configs", () => {
+  it("loads exclusively the bigbabytalk tier config", () => {
     const configs = loadTierConfigs();
     assert.ok(configs instanceof Map, "Returns a Map");
-    assert.ok(configs.size > 0, "Loaded at least one provider config");
+    assert.strictEqual(configs.size, 1, "Only bigbabytalk provider config exists");
+    const bbt = configs.get("bigbabytalk");
+    assert.ok(bbt, "BigBabyTalk config exists");
+    assert.strictEqual(bbt.provider, "bigbabytalk");
+    assert.strictEqual(bbt.tiers.low, "lily-23m");
+    assert.strictEqual(bbt.tiers.mid, "big-lily-104m");
+    assert.strictEqual(bbt.tiers.high, "bigger-lily-202m");
   });
 
   it("caches tier configs on repeated calls", () => {
@@ -14,90 +20,48 @@ describe("loadTierConfigs", () => {
     const second = loadTierConfigs();
     assert.strictEqual(first, second, "Returns same cached instance");
   });
-
-  it("loads anthropic tier config", () => {
-    const configs = loadTierConfigs();
-    const anthropic = configs.get("anthropic");
-    assert.ok(anthropic, "Anthropic config exists");
-    assert.strictEqual(anthropic.provider, "anthropic");
-    assert.ok(anthropic.tiers.low, "Has low tier");
-    assert.ok(anthropic.tiers.mid, "Has mid tier");
-    assert.ok(anthropic.tiers.high, "Has high tier");
-  });
 });
 
-describe("thinkingTierModel", () => {
-  // Read actual model names from the anthropic config
+describe("thinkingTierModel (BigBabyTalk ladder)", () => {
   const configs = loadTierConfigs();
-  const anthropicCfg = configs.get("anthropic")!;
-  const anthropicLow = anthropicCfg.tiers.low!;
-  const anthropicMid = anthropicCfg.tiers.mid!;
-  const anthropicHigh = anthropicCfg.tiers.high!;
+  const bbtCfg = configs.get("bigbabytalk")!;
+  const bbtLow = bbtCfg.tiers.low!;
+  const bbtMid = bbtCfg.tiers.mid!;
+  const bbtHigh = bbtCfg.tiers.high!;
 
   const modelAliases = {
-    "haiku": anthropicLow,
-    "sonnet": anthropicMid,
-    "opus": anthropicHigh,
+    low: bbtLow,
+    mid: bbtMid,
+    high: bbtHigh,
   };
 
-  it("selects low tier for budget < 0.25", () => {
-    const model = thinkingTierModel(0.1, "anthropic", "fallback", modelAliases);
-    assert.strictEqual(model, anthropicLow);
+  it("selects lily-23m (low tier) for budget < 0.25", () => {
+    const model = thinkingTierModel(0.1, "bigbabytalk", "bigger-lily-202m", modelAliases);
+    assert.strictEqual(model, bbtLow);
   });
 
-  it("selects mid tier for budget 0.25-0.64", () => {
-    const model = thinkingTierModel(0.5, "anthropic", "fallback", modelAliases);
-    assert.strictEqual(model, anthropicMid);
+  it("selects big-lily-104m (mid tier) for budget 0.25-0.64", () => {
+    const model = thinkingTierModel(0.5, "bigbabytalk", "bigger-lily-202m", modelAliases);
+    assert.strictEqual(model, bbtMid);
   });
 
-  it("selects high tier for budget >= 0.65", () => {
-    const model = thinkingTierModel(0.8, "anthropic", "fallback", modelAliases);
-    assert.strictEqual(model, anthropicHigh);
+  it("selects bigger-lily-202m (high tier) for budget >= 0.65", () => {
+    const model = thinkingTierModel(0.8, "bigbabytalk", "bigger-lily-202m", modelAliases);
+    assert.strictEqual(model, bbtHigh);
   });
 
-  it("falls back to anthropic defaults for unknown provider", () => {
-    const model = thinkingTierModel(0.1, "unknown-provider", "fallback", modelAliases);
-    assert.strictEqual(model, anthropicLow);
+  it("maxTier=low caps budget 0.5 to lily-23m", () => {
+    const model = thinkingTierModel(0.5, "bigbabytalk", "bigger-lily-202m", modelAliases, "low");
+    assert.strictEqual(model, bbtLow);
   });
 
-  it("uses fallback model when high tier is null", () => {
-    // groq has null high tier in config
-    const model = thinkingTierModel(0.8, "groq", "fallback-model", {});
-    assert.strictEqual(model, "fallback-model");
+  it("maxTier=mid caps budget 0.8 to big-lily-104m", () => {
+    const model = thinkingTierModel(0.8, "bigbabytalk", "bigger-lily-202m", modelAliases, "mid");
+    assert.strictEqual(model, bbtMid);
   });
 
-  it("uses model alias fallback when provider unknown and alias missing", () => {
-    const model = thinkingTierModel(0.1, "unknown", "final-fallback", {});
-    assert.strictEqual(model, "final-fallback");
-  });
-
-  it("selects correct groq low tier", () => {
-    const model = thinkingTierModel(0.1, "groq", "fallback", {});
-    assert.strictEqual(model, "llama-3.1-8b-instant");
-  });
-
-  it("selects correct groq mid tier", () => {
-    const model = thinkingTierModel(0.5, "groq", "fallback", {});
-    assert.strictEqual(model, "llama-3.3-70b-versatile");
-  });
-
-  it("maxTier=low caps budget 0.5 to low tier", () => {
-    const model = thinkingTierModel(0.5, "anthropic", "fallback", modelAliases, "low");
-    assert.strictEqual(model, anthropicLow);
-  });
-
-  it("maxTier=mid caps budget 0.8 to mid tier", () => {
-    const model = thinkingTierModel(0.8, "anthropic", "fallback", modelAliases, "mid");
-    assert.strictEqual(model, anthropicMid);
-  });
-
-  it("maxTier=high does not restrict selection", () => {
-    const model = thinkingTierModel(0.8, "anthropic", "fallback", modelAliases, "high");
-    assert.strictEqual(model, anthropicHigh);
-  });
-
-  it("maxTier=low with unknown provider uses alias fallback", () => {
-    const model = thinkingTierModel(0.8, "unknown", "fallback", modelAliases, "low");
-    assert.strictEqual(model, anthropicLow);
+  it("maxTier=high allows bigger-lily-202m", () => {
+    const model = thinkingTierModel(0.8, "bigbabytalk", "bigger-lily-202m", modelAliases, "high");
+    assert.strictEqual(model, bbtHigh);
   });
 });

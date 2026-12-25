@@ -71,8 +71,8 @@ export class RuntimeStateManager {
     sessionId: null,
     sessionPersistence: false,
     mode: "single-shot",
-    provider: "anthropic",
-    startModel: "claude-sonnet-4-5",
+    provider: "bigbabytalk",
+    startModel: "bigger-lily-202m",
     startedAt: Date.now(),
   };
 

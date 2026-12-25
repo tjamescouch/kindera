@@ -367,7 +367,7 @@ describe("ContextMapSource", () => {
         { role: "tool", tokens: 500, count: 5 },
       ],
       pinnedMessages: 1,
-      model: "claude-sonnet-4-5-20250514",
+      model: "bigger-lily-202m",
       pageDigest: [
         { id: "pg_001", label: "page 1", tokens: 1200, loaded: true, pinned: false, summary: "Discussion about testing", createdAt: now.toISOString(), messageCount: 5, maxImportance: 0.5, lane: "assistant" },
         { id: "pg_002", label: "page 2", tokens: 800, loaded: true, pinned: false, summary: "User preferences", createdAt: now.toISOString(), messageCount: 3, maxImportance: 0.3, lane: "user" },

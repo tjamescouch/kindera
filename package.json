@@ -1,24 +1,23 @@
 {
-  "name": "@tjamescouch/kaldera",
+  "name": "@tjamescouch/kindera",
   "version": "0.1.0",
   "license": "MIT",
-  "description": "Kaldera — a companion runtime with long-horizon memory",
+  "description": "Kindera — exclusive 4,000-character-native local coding harness for BigBabyTalk",
   "bin": {
-    "kaldera": "./dist/main.js",
-    "kaldera-supervised": "./dist/supervisor.js"
+    "kindera": "./dist/main.js",
+    "kindera-supervised": "./dist/supervisor.js"
   },
-  "homepage": "https://github.com/tjamescouch/kaldera#readme",
+  "homepage": "https://github.com/tjamescouch/kindera#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tjamescouch/kaldera.git"
+    "url": "git+https://github.com/tjamescouch/kindera.git"
   },
   "bugs": {
-    "url": "https://github.com/tjamescouch/kaldera/issues"
+    "url": "https://github.com/tjamescouch/kindera/issues"
   },
   "files": [
     "dist/",
     "src/",
-    "kaldera",
     "providers/",
     "models.json",
     "_base.md"

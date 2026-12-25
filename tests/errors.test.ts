@@ -35,14 +35,14 @@ describe("groError", () => {
 
   test("optional fields are set when provided", () => {
     const e = groError("provider_error", "fail", {
-      provider: "anthropic",
-      model: "claude-sonnet-4-20250514",
+      provider: "bigbabytalk",
+      model: "bigger-lily-202m",
       request_id: "req_123",
       latency_ms: 450,
       cause: new Error("underlying"),
     });
-    assert.strictEqual(e.provider, "anthropic");
-    assert.strictEqual(e.model, "claude-sonnet-4-20250514");
+    assert.strictEqual(e.provider, "bigbabytalk");
+    assert.strictEqual(e.model, "bigger-lily-202m");
     assert.strictEqual(e.request_id, "req_123");
     assert.strictEqual(e.latency_ms, 450);
     assert.ok(e.cause instanceof Error);
@@ -194,14 +194,14 @@ describe("errorLogFields", () => {
 
   test("includes optional fields when present", () => {
     const e = groError("provider_error", "fail", {
-      provider: "anthropic",
-      model: "claude-sonnet-4-20250514",
+      provider: "bigbabytalk",
+      model: "bigger-lily-202m",
       request_id: "req_abc",
       latency_ms: 100,
     });
     const fields = errorLogFields(e);
-    assert.strictEqual(fields.provider, "anthropic");
-    assert.strictEqual(fields.model, "claude-sonnet-4-20250514");
+    assert.strictEqual(fields.provider, "bigbabytalk");
+    assert.strictEqual(fields.model, "bigger-lily-202m");
     assert.strictEqual(fields.request_id, "req_abc");
     assert.strictEqual(fields.latency_ms, 100);
   });
@@ -231,8 +231,8 @@ describe("errorLogFields", () => {
 
   test("result is JSON-serializable", () => {
     const e = groError("provider_error", "test", {
-      provider: "openai",
-      model: "gpt-4o",
+      provider: "bigbabytalk",
+      model: "big-lily-104m",
       request_id: "req_1",
       latency_ms: 200,
       cause: new Error("inner"),

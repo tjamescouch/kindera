@@ -1,83 +1,47 @@
 /**
- * Driver factory — creates provider-specific chat drivers.
+ * Driver factory — exclusively creates the local BigBabyTalk / sel2metal chat driver.
+ * Zero external APIs, zero cloud credentials, zero third-party model providers.
  */
 
-import { Logger } from "../logger.js";
-import { resolveKey } from "../keychain.js";
-import { makeAnthropicDriver } from "./anthropic.js";
-import { makeStreamingOpenAiDriver } from "./streaming-openai.js";
-import { makeGoogleDriver } from "./streaming-google.js";
+import { makeBigBabyTalkDriver } from "./bigbabytalk.js";
+import { isBigBabyTalkModel, resolveModelAlias } from "../model-config.js";
 import type { ChatDriver } from "./types.js";
 import type { Provider, GroConfig } from "../gro-types.js";
 
-export function defaultBaseUrl(provider: string): string {
-  switch (provider) {
-    case "openai":    return process.env.OPENAI_BASE_URL    || "https://api.openai.com";
-    case "groq":      return process.env.GROQ_BASE_URL || "https://api.groq.com/openai";
-    case "google":    return process.env.GOOGLE_BASE_URL || "https://generativelanguage.googleapis.com";
-    case "xai":       return process.env.XAI_BASE_URL       || "https://api.x.ai";
-    case "local":     return "http://127.0.0.1:11434";
-    default:          return process.env.ANTHROPIC_BASE_URL || "https://api.anthropic.com";
+export const DEFAULT_BIGBABYTALK_URL = "http://127.0.0.1:8421";
+
+export function defaultBaseUrl(provider: string = "bigbabytalk"): string {
+  if (provider !== "bigbabytalk") {
+    throw new Error(`Kindera works exclusively with BigBabyTalk (rejected provider "${provider}").`);
   }
+  return process.env.KINDERA_BBT_URL || process.env.BIGBABYTALK_URL || DEFAULT_BIGBABYTALK_URL;
 }
 
-export function resolveApiKey(provider: string): string {
-  return resolveKey(provider);
+export function resolveApiKey(_provider: string = "bigbabytalk"): string {
+  return "";
 }
 
 export function createDriverForModel(
   provider: Provider,
   model: string,
-  apiKey: string,
+  _apiKey: string,
   baseUrl: string,
-  maxTokens?: number,
-  enablePromptCaching?: boolean,
+  _maxTokens?: number,
+  _enablePromptCaching?: boolean,
 ): ChatDriver {
-  switch (provider) {
-    case "anthropic":
-      if (!apiKey && baseUrl === "https://api.anthropic.com") {
-        Logger.error(`kaldera: no API key for anthropic — run: kaldera --set-key anthropic`);
-        process.exit(1);
-      }
-      return makeAnthropicDriver({ apiKey: apiKey || "proxy-managed", model, baseUrl, maxTokens, enablePromptCaching });
-
-    case "openai":
-      if (!apiKey && baseUrl === "https://api.openai.com") {
-        Logger.error(`kaldera: no API key for openai — run: kaldera --set-key openai`);
-        process.exit(1);
-      }
-      return makeStreamingOpenAiDriver({ baseUrl, model, apiKey: apiKey || undefined });
-
-    case "groq":
-      if (!apiKey) {
-        Logger.error(`kaldera: no API key for groq — run: kaldera --set-key groq`);
-        process.exit(1);
-      }
-      return makeStreamingOpenAiDriver({ baseUrl, model, apiKey });
-
-    case "google":
-      if (!apiKey && baseUrl === "https://generativelanguage.googleapis.com") {
-        Logger.error(`kaldera: no API key for google — run: kaldera --set-key google`);
-        process.exit(1);
-      }
-      return makeGoogleDriver({ baseUrl: baseUrl.replace(/\/v1beta\/openai\/?$/, ""), model, apiKey: apiKey || undefined });
-
-    case "xai":
-      if (!apiKey && baseUrl === "https://api.x.ai") {
-        Logger.error(`kaldera: no API key for xai — run: kaldera --set-key xai`);
-        process.exit(1);
-      }
-      return makeStreamingOpenAiDriver({ baseUrl, model, apiKey: apiKey || undefined });
-
-    case "local":
-      return makeStreamingOpenAiDriver({ baseUrl, model });
-
-    default:
-      Logger.error(`kaldera: unknown provider "${provider}"`);
-      process.exit(1);
+  if (provider !== "bigbabytalk") {
+    throw new Error(`Kindera works exclusively with BigBabyTalk (rejected provider "${provider}").`);
   }
+  const resolved = resolveModelAlias(model);
+  if (!isBigBabyTalkModel(resolved)) {
+    throw new Error(`Kindera works exclusively with BigBabyTalk models (rejected model "${model}").`);
+  }
+  return makeBigBabyTalkDriver({
+    baseUrl: baseUrl || defaultBaseUrl("bigbabytalk"),
+    model: resolved,
+  });
 }
 
 export function createDriver(cfg: GroConfig): ChatDriver {
-  return createDriverForModel(cfg.provider, cfg.model, cfg.apiKey, cfg.baseUrl, cfg.maxTokens, cfg.enablePromptCaching);
+  return createDriverForModel(cfg.provider, cfg.model, "", cfg.baseUrl, cfg.maxTokens, false);
 }

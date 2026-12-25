@@ -1,12 +1,9 @@
 #!/usr/bin/env node
 /**
- * gro — provider-agnostic LLM runtime with context management.
+ * Kindera — exclusive local coding & companion harness for BigBabyTalk.
  *
- * Extracted from org. Single-agent, headless, no terminal UI.
- * Reads prompt from argv or stdin, manages conversation state,
- * outputs completion to stdout. Connects to MCP servers for tools.
- *
- * Supersets the claude CLI flags for drop-in compatibility.
+ * Zero external APIs. Manages 4,000-character-native sliding memory (without
+ * LLM summarization bloat) and workspace-scoped coding tools for BigBabyCode.
  */
 
 import { readFileSync, existsSync, appendFileSync, writeFileSync, unlinkSync, rmSync } from "node:fs";
@@ -16,6 +13,7 @@ import { Logger, C } from "./logger.js";
 import { spendMeter } from "./spend-meter.js";
 import { createDriverForModel, createDriver, defaultBaseUrl, resolveApiKey } from "./drivers/driver-factory.js";
 import { SimpleMemory } from "./memory/simple/simple-memory.js";
+import { SlidingMemory } from "./memory/sliding/sliding-memory.js";
 import { AdvancedMemory } from "./memory/experimental/advanced-memory.js";
 import { VirtualMemory } from "./memory/virtual/virtual-memory.js";
 import { FragmentationMemory } from "./memory/experimental/fragmentation-memory.js";
@@ -81,7 +79,14 @@ import { DejaVuTracker } from "./runtime/deja-vu.js";
 import type { Provider, GroConfig, McpToolRoles } from "./gro-types.js";
 import { detectToolRoles } from "./gro-types.js";
 import { loadConfig, usage } from "./cli/config.js";
-import { runSetKey, readLine } from "./cli/key-management.js";
+import {
+  WORKSPACE_CODING_TOOLS,
+  executeListFiles,
+  executeReadFile,
+  executeWriteFile,
+  executeEditFile,
+  executeCheckSel,
+} from "./tools/workspace-coding.js";
 import { createMemory, wrapWithSensory, unwrapMemory, injectPlasticSourcePages, saveSensorySnapshot, restoreSensorySnapshot } from "./memory/memory-factory.js";
 
 const VERSION = getGroVersion();
@@ -295,7 +300,7 @@ async function initSemanticRetrieval(mem: AgentMemory): Promise<SemanticInit | n
 
   const embeddingProvider = await tryCreateEmbeddingProvider();
   if (!embeddingProvider) {
-    Logger.telemetry("[SemanticRetrieval] Disabled (no embedding provider — set an OpenAI/Google key or run Ollama with nomic-embed-text)");
+    Logger.telemetry("[SemanticRetrieval] Disabled (no local BigBabyTalk embedding provider active)");
     return null;
   }
 
@@ -416,6 +421,7 @@ async function executeTurn(
   approvalFn?: (fnName: string, fnArgs: Record<string, unknown>) => Promise<"yes" | "no" | "always">,
 ): Promise<{ text: string; memory: AgentMemory }> {
   const tools = mcp.getToolDefinitions();
+  tools.push(...WORKSPACE_CODING_TOOLS);
   tools.push(groVersionToolDefinition());
   if (cfg.persistent) tools.push(yieldToolDefinition);
   tools.push(memoryStatusToolDefinition());
@@ -521,8 +527,6 @@ async function executeTurn(
    * When cfg.providers is set, selects across multiple providers.
    */
   function thinkingTierModel(budget: number): string | TierSelection {
-    // Local provider has no tier ladder — always use the user-specified model.
-    if (cfg.provider === "local") return cfg.model;
     if (cfg.providers.length > 1) {
       return selectMultiProviderTierModel(budget, cfg.providers, cfg.model, loadModelConfig().aliases, cfg.maxTier ?? undefined, cliMinTier);
     }
@@ -567,7 +571,7 @@ async function executeTurn(
 
     // Memory hot-swap handler
     const swapMemory = async (targetType: string): Promise<void> => {
-      const validTypes = ["simple", "advanced", "virtual", "fragmentation", "hnsw", "perfect"];
+      const validTypes = ["sliding", "simple", "advanced", "virtual", "fragmentation", "hnsw", "perfect"];
       if (!validTypes.includes(targetType)) {
         Logger.error(`Stream marker: memory('${targetType}') REJECTED — valid types: ${validTypes.join(", ")}`);
         return;
@@ -584,7 +588,16 @@ async function executeTurn(
 
       // Create new memory instance based on type
       let newMemory: AgentMemory;
-      if (targetType === "simple") {
+      if (targetType === "sliding") {
+        newMemory = new SlidingMemory({
+          systemPrompt: cfg.systemPrompt || undefined,
+          maxChars: Math.max(1024, Math.round(cfg.contextTokens * 4.0)),
+          selfSummarize: cfg.selfSummarize,
+          driver: cfg.selfSummarize ? driver : null,
+          model: activeModel,
+          sessionId,
+        });
+      } else if (targetType === "simple") {
         newMemory = new SimpleMemory(cfg.systemPrompt || undefined);
         (newMemory as SimpleMemory).setMeta(cfg.provider, cfg.model);
       } else if (targetType === "advanced") {
@@ -598,7 +611,7 @@ async function executeTurn(
         const { PerfectMemory } = await import("./memory/experimental/perfect-memory.js");
         newMemory = new PerfectMemory({
           driver,
-          summarizerModel: cfg.summarizerModel ?? "llama-3.3-70b-versatile",
+          summarizerModel: cfg.summarizerModel ?? cfg.model,
           systemPrompt: cfg.systemPrompt || undefined,
           workingMemoryTokens: cfg.contextTokens,
         });
@@ -635,8 +648,7 @@ async function executeTurn(
         }
         const newProvider = inferProvider(undefined, newModel);
         if (newProvider !== cfg.provider) {
-          // Cross-provider hotswap: create a new driver for the target provider.
-          // Resolves the key from keychain/env for the new provider.
+          // Resolve local endpoint for BigBabyTalk
           const newApiKey = resolveApiKey(newProvider);
           const newBaseUrl = defaultBaseUrl(newProvider);
           try {
@@ -710,9 +722,8 @@ async function executeTurn(
           Logger.warn(`Stream marker: importance('${marker.arg}') — invalid value, must be 0.0–1.0`);
         }
       } else if (marker.name === "thinking") {
-        // Master lever: controls model tier, extended thinking budget, and summarizer.
-        // 0.0–0.24 → haiku, 0.25–0.64 → sonnet, 0.65–1.0 → opus.
-        // Decays toward THINKING_MEAN each idle round — emit each round to maintain level.
+        // Master lever: controls BigBabyTalk model tier (lily-23m -> big-lily-104m -> bigger-lily-202m).
+        // Decays toward THINKING_MEAN each idle round.
         const level = parseFloat(marker.arg !== "" ? marker.arg : "0.5");
         if (!isNaN(level) && level >= 0 && level <= 1) {
           activeThinkingBudget = level;
@@ -1272,11 +1283,7 @@ async function executeTurn(
     }
 
     // Decay thinking level toward THINKING_MEAN if not refreshed this round.
-    // Agents coast at mid-tier when idle — emit 🦉 each round to maintain level.
     if (!thinkingSeenThisTurn) {
-      // Regress toward mean — agents coast at cruising altitude, not idle.
-      // From opus (0.8) → settles at ~0.5 (mid-tier) in ~4 rounds.
-      // From haiku (0.1) → pulls UP to ~0.5 (mid-tier) in ~3 rounds.
       activeThinkingBudget += (THINKING_MEAN - activeThinkingBudget) * THINKING_REGRESSION_RATE;
       runtimeState.setThinkingBudget(activeThinkingBudget);
     }
@@ -1652,10 +1659,20 @@ async function executeTurn(
       let result: string;
       let pendingEyeMessage: string | null = null;
       try {
-        if (fnName === "yield" && cfg.persistent) {
+        if (fnName === "list_files") {
+          result = executeListFiles(fnArgs as { path?: string }, cfg.workspace);
+        } else if (fnName === "read_file") {
+          result = executeReadFile(fnArgs as { path: string }, cfg.workspace);
+        } else if (fnName === "write_file") {
+          result = executeWriteFile(fnArgs as { path: string; content: string }, cfg.workspace);
+        } else if (fnName === "edit_file") {
+          result = executeEditFile(fnArgs as { path: string; target: string; replacement: string }, cfg.workspace);
+        } else if (fnName === "check_sel") {
+          result = executeCheckSel(fnArgs as { code: string });
+        } else if (fnName === "yield" && cfg.persistent) {
           result = await executeYield(fnArgs);
-        } else if (fnName === "kaldera_version") {
-          const memoryMode = process.env.KALDERA_MEMORY === "simple" ? "simple" : "virtual";
+        } else if (fnName === "kaldera_version" || fnName === "kindera_version") {
+          const memoryMode = process.env.KINDERA_MEMORY ?? process.env.KALDERA_MEMORY ?? "sliding";
           result = executeGroVersion({ provider: cfg.provider, model: cfg.model, persistent: cfg.persistent, memoryMode, thinkingBudget: activeThinkingBudget, activeModel });
         } else if (fnName === "memory_status") {
           result = executeMemoryStatus(fnArgs, unwrapMemory(memory));
@@ -1731,9 +1748,8 @@ async function executeTurn(
         result = `Error: ${ge.message}${raw.stack ? '\nStack: ' + raw.stack : ''}`;
       }
 
-      // Truncate oversized tool results to prevent context blowout.
-      // Cap at ~30k chars (~10.7k tokens at 2.8 chars/token).
-      const TOOL_RESULT_MAX_CHARS = 30_000;
+      // Truncate oversized tool results to protect BigBabyTalk's ~4,000-character context budget.
+      const TOOL_RESULT_MAX_CHARS = Math.max(800, Math.min(30_000, Math.floor(cfg.contextTokens * 1.8)));
       if (typeof result === "string" && result.length > TOOL_RESULT_MAX_CHARS) {
         const originalLen = result.length;
         const headChars = Math.floor(TOOL_RESULT_MAX_CHARS * 0.7);
@@ -2007,7 +2023,8 @@ async function singleShot(
     process.exit(1);
   }
 
-  let memory = wrapWithSensory(await createMemory(cfg, driver, undefined, sessionId), { familiarityTracker, dejaVuTracker });
+  const baseMemory = await createMemory(cfg, driver, undefined, sessionId);
+  let memory = cfg.sensoryHud ? wrapWithSensory(baseMemory, { familiarityTracker, dejaVuTracker }) : baseMemory;
   injectPlasticSourcePages(memory);
 
   // Initialize runtime control system
@@ -2036,7 +2053,8 @@ async function singleShot(
         cfg.apiKey = resolveApiKey(cfg.provider);
         cfg.baseUrl = defaultBaseUrl(cfg.provider);
         driver = createDriverForModel(cfg.provider, cfg.model, cfg.apiKey, cfg.baseUrl, cfg.maxTokens, cfg.enablePromptCaching);
-        memory = wrapWithSensory(await createMemory(cfg, driver, undefined, sessionId), { familiarityTracker, dejaVuTracker });
+        const resumedBase = await createMemory(cfg, driver, undefined, sessionId);
+        memory = cfg.sensoryHud ? wrapWithSensory(resumedBase, { familiarityTracker, dejaVuTracker }) : resumedBase;
         await memory.load(sessionId);
       } else if (sess.meta.provider === cfg.provider && !wasModelExplicitlyPassed()) {
         cfg.model = sess.meta.model;
@@ -2115,7 +2133,8 @@ async function interactive(
   mcp: McpManager,
   sessionId: string,
 ): Promise<void> {
-  let memory = wrapWithSensory(await createMemory(cfg, driver, undefined, sessionId), { familiarityTracker, dejaVuTracker });
+  const baseMemory = await createMemory(cfg, driver, undefined, sessionId);
+  let memory = cfg.sensoryHud ? wrapWithSensory(baseMemory, { familiarityTracker, dejaVuTracker }) : baseMemory;
   injectPlasticSourcePages(memory);
   const readline = await import("readline");
 
@@ -2208,7 +2227,8 @@ async function interactive(
         cfg.apiKey = resolveApiKey(cfg.provider);
         cfg.baseUrl = defaultBaseUrl(cfg.provider);
         driver = createDriverForModel(cfg.provider, cfg.model, cfg.apiKey, cfg.baseUrl, cfg.maxTokens, cfg.enablePromptCaching);
-        memory = wrapWithSensory(await createMemory(cfg, driver, undefined, sessionId), { familiarityTracker, dejaVuTracker });
+        const resumedBase = await createMemory(cfg, driver, undefined, sessionId);
+        memory = cfg.sensoryHud ? wrapWithSensory(resumedBase, { familiarityTracker, dejaVuTracker }) : resumedBase;
         await memory.load(sessionId);
         const msgCount = sess.messages.filter((m: any) => m.role !== "system").length;
         Logger.info(C.gray(`Resumed cross-provider session ${sessionId} (${msgCount} messages)`));
@@ -2387,14 +2407,6 @@ async function interactive(
 // ---------------------------------------------------------------------------
 
 export async function main() {
-  // Handle --set-key before loadConfig so we never construct a partial config
-  const setKeyIdx = process.argv.indexOf("--set-key");
-  if (setKeyIdx !== -1) {
-    const provider = process.argv[setKeyIdx + 1];
-    await runSetKey(provider);
-    process.exit(0);
-  }
-
   const cfg = loadConfig();
 
   // When LFS is enabled, inject avatar gesture instructions into the system prompt
@@ -2432,9 +2444,9 @@ export async function main() {
   Logger.setVerbose(cfg.verbose);
 
   if (Logger.isVerbose()) {
-    Logger.info(`Runtime: ${C.cyan("kaldera")} ${C.gray(VERSION)}  Model: ${C.gray(cfg.model)} ${C.gray(`(${cfg.provider})`)}`);
+    Logger.info(`Runtime: ${C.cyan("kindera")} ${C.gray(VERSION)}  Model: ${C.gray(cfg.model)} ${C.gray(`(${cfg.provider})`)}  Workspace: ${C.gray(cfg.workspace)}`);
   } else {
-    Logger.info(C.gray(`kaldera ${VERSION} — ${cfg.model} (${cfg.provider})`));
+    Logger.info(C.gray(`kindera ${VERSION} — ${cfg.model} (${cfg.provider})`));
   }
 
   // Validate --providers API keys
@@ -2483,6 +2495,7 @@ export async function main() {
   const positional: string[] = [];
   const flagsWithValues = [
     "--provider", "-P", "--model", "-m", "--base-url",
+    "--workspace", "-w",
     "--system-prompt", "--system-prompt-file",
     "--append-system-prompt", "--append-system-prompt-file",
     "--context-tokens", "--max-tokens", "--max-tool-rounds", "--max-turns",
@@ -2490,7 +2503,7 @@ export async function main() {
     "--summarizer-model", "--output-format", "--mcp-config",
     "--resume", "-r",
     "--max-retries", "--retry-base-ms",
-    "--max-idle-nudges", "--wake-notes", "--name", "--set-key",
+    "--max-idle-nudges", "--wake-notes", "--name",
     "--max-tier", "--lfs",
   ];
   for (let i = 0; i < args.length; i++) {
