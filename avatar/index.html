@@ -14,9 +14,89 @@
   #hud b { color: #6fdccb; font-weight: 600; }
   #unlock {
     position: fixed; right: 14px; top: 12px; color: #6fdccb;
-    font: 12px/1.4 ui-monospace, Menlo, monospace; opacity: .8; letter-spacing: .04em;
-    text-shadow: 0 0 8px #0a1f1e; cursor: pointer;
+    font: 12px/1.4 ui-monospace, Menlo, monospace; opacity: .88; letter-spacing: .04em;
+    text-shadow: 0 0 8px #0a1f1e; cursor: pointer; z-index: 30;
+    background: rgba(10,24,28,.82); border: 1px solid #15453f; padding: 5px 10px; border-radius: 999px;
   }
+  #zork-toggle {
+    position: fixed; left: 14px; top: 12px; color: #fbbf24;
+    font: 12px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .04em;
+    cursor: pointer; z-index: 30; background: rgba(20,18,10,.86);
+    border: 1px solid rgba(251,191,36,.45); padding: 5px 12px; border-radius: 999px;
+    box-shadow: 0 0 14px rgba(251,191,36,.14); transition: transform .15s, border-color .2s;
+  }
+  #zork-toggle:hover { transform: translateY(-1px); border-color: #fbbf24; }
+  body.game-open #unlock { right: calc(52vw + 14px); }
+  body.game-open #eye { right: calc(52vw + 14px); }
+  body.game-open #heartbeat { right: calc(52vw + 14px); }
+  #zork-pane {
+    position: fixed; top: 0; right: 0; width: 52vw; height: 100vh;
+    background: linear-gradient(180deg, #071014 0%, #05090d 100%);
+    border-left: 1px solid #153c37; display: none; flex-direction: column;
+    font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; color: #d5ece8; z-index: 25;
+    box-shadow: -12px 0 36px rgba(0,0,0,.55);
+  }
+  body.game-open #zork-pane { display: flex; }
+  #zork-header {
+    padding: 12px 16px; background: rgba(11,27,31,.92); border-bottom: 1px solid #153c37;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  #zork-title { color: #fbbf24; font-weight: 700; letter-spacing: .05em; font-size: 12.5px; }
+  #zork-stats { display: flex; gap: 10px; align-items: center; font-size: 12px; color: #7ee2d1; flex-wrap: wrap; }
+  #zork-worldbar {
+    padding: 8px 16px; background: rgba(7,18,22,.92); border-bottom: 1px solid rgba(21,60,55,.7);
+    font-size: 11.5px; color: #9fd8cf; display: flex; flex-direction: column; gap: 4px;
+  }
+  .zw-row { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .zw-lbl { color: #fbbf24; font-weight: 600; min-width: 92px; }
+  .z-dm-hdr { color: #fcd34d; font-size: 11.5px; font-weight: 600; margin-bottom: 4px; letter-spacing: .03em; }
+  .z-pill { background: rgba(20,56,51,.55); border: 1px solid #1c524b; padding: 2px 9px; border-radius: 999px; }
+  .z-score { color: #fde68a; border-color: rgba(251,191,36,.45); background: rgba(55,40,10,.45); font-weight: 600; }
+  #zork-log {
+    flex: 1; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .z-entry {
+    border: 1px solid rgba(25,68,62,.65); background: rgba(9,19,23,.78);
+    border-radius: 10px; padding: 12px 14px;
+  }
+  .z-lily {
+    color: #7fffe8; background: rgba(14,124,123,.16); border-left: 3px solid #14b8a6;
+    padding: 7px 10px; border-radius: 6px; margin-bottom: 8px; font-size: 12.5px;
+  }
+  .z-cmd {
+    color: #fbbf24; font-weight: 600; margin-bottom: 6px; font-size: 12.5px;
+  }
+  .z-delta {
+    display: inline-block; margin-left: 8px; background: rgba(251,191,36,.2); color: #fde047;
+    border: 1px solid rgba(251,191,36,.5); padding: 0 7px; border-radius: 999px; font-size: 11px;
+  }
+  .z-text { white-space: pre-wrap; color: #cfe7e3; font-size: 13px; }
+  #zork-cands {
+    padding: 8px 16px; border-top: 1px solid rgba(21,60,55,.6); background: rgba(7,15,18,.9);
+    display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+  }
+  .z-cand-btn {
+    background: rgba(16,44,41,.7); color: #8ceadf; border: 1px solid #1b524a;
+    border-radius: 999px; padding: 3px 10px; font: 11.5px ui-monospace, Menlo, monospace;
+    cursor: pointer; transition: background .15s, border-color .15s;
+  }
+  .z-cand-btn:hover { background: rgba(20,184,166,.28); border-color: #2dd4bf; }
+  #zork-controls {
+    padding: 11px 16px; background: rgba(10,22,26,.96); border-top: 1px solid #153c37;
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  }
+  .z-btn {
+    background: #0f3834; color: #7fffe8; border: 1px solid #1e6b62; border-radius: 7px;
+    padding: 6px 12px; font: 12px ui-monospace, Menlo, monospace; cursor: pointer; font-weight: 600;
+  }
+  .z-btn:hover { background: #14524c; }
+  .z-btn.primary { background: rgba(251,191,36,.18); color: #fde68a; border-color: rgba(251,191,36,.55); }
+  .z-btn.active { background: rgba(224,106,106,.22); color: #fca5a5; border-color: #e06a6a; }
+  #zork-hint {
+    flex: 1; min-width: 170px; background: #060d10; color: #e2f7f4; border: 1px solid #194a44;
+    border-radius: 7px; padding: 6px 10px; font: 12px ui-monospace, Menlo, monospace; outline: none;
+  }
+  #zork-hint:focus { border-color: #2dd4bf; }
   #eye {
     position: fixed; right: 14px; bottom: 12px; color: #3f7d7a;
     font: 12px/1.4 ui-monospace, Menlo, monospace; opacity: .75; letter-spacing: .04em;
@@ -49,8 +129,35 @@
 </script>
 </head>
 <body>
-<div id="hud">kaldera · <span id="hud-state">…</span></div>
-<div id="unlock">🔊 click to enable her voice</div>
+<div id="hud">kindera · <span id="hud-state">…</span></div>
+<button id="zork-toggle" title="Open split-screen MIT Zork I & watch Bigger-Lily play with live voice">🗡 Play Zork I (MIT)</button>
+<div id="unlock">🔊 click anywhere to enable her voice</div>
+<aside id="zork-pane">
+  <div id="zork-header">
+    <div id="zork-title">🗡 ZORK I: THE GREAT UNDERGROUND EMPIRE <span style="opacity:.6;font-weight:400">(MIT)</span></div>
+    <div id="zork-stats">
+      <span class="z-pill" id="z-room">📍 West of House</span>
+      <span class="z-pill z-score" id="z-score">★ 0 / 350</span>
+      <span class="z-pill" id="z-moves">Moves: 0</span>
+      <span class="z-pill" id="z-speaker-badge">🎲 Z-Machine Ready</span>
+    </div>
+  </div>
+  <div id="zork-worldbar">
+    <div class="zw-row"><span class="zw-lbl">🎒 Inventory:</span><span id="z-inv">(empty)</span></div>
+    <div class="zw-row"><span class="zw-lbl">👁 Room RAM:</span><span id="z-robjs">small mailbox</span></div>
+    <div class="zw-row"><span class="zw-lbl">🗺 Map Trail:</span><span id="z-trail">West of House</span></div>
+  </div>
+  <div id="zork-log"></div>
+  <div id="zork-cands"></div>
+  <div id="zork-controls">
+    <button class="z-btn primary" id="z-auto">▶ Auto-Play</button>
+    <button class="z-btn" id="z-step">⏭ Lily Move</button>
+    <button class="z-btn" id="z-dm-voice" title="Toggle spoken Zork Dungeon Master voice (Daniel)">🔊 Zork DM: ON</button>
+    <button class="z-btn" id="z-reset">↻ Reset</button>
+    <input id="zork-hint" type="text" placeholder="Whisper a hint or command to Lily (e.g. open window)…" />
+    <button class="z-btn" id="z-send">Send</button>
+  </div>
+</aside>
 <div id="eye" title="drop or paste an image — the only thing she can see">◉ eye</div>
 <label id="heartbeat" title="pulse a '.' into her turn loop on a period — time passes for her even when you're not typing. costs a real model turn per beat">
   <input type="checkbox" id="hb-on"> ♥ heartbeat
@@ -68,16 +175,25 @@ import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 
 // --- scene ---------------------------------------------------------------
 const scene = new THREE.Scene();
+function avatarViewportWidth() {
+  return document.body.classList.contains("game-open") ? Math.max(300, Math.round(innerWidth * 0.48)) : innerWidth;
+}
+function syncRendererViewport() {
+  const w = avatarViewportWidth();
+  camera.aspect = w / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, innerHeight);
+}
 const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(0, 0, 4.2); // frames the built-in face; reframed if/when a VRM mesh loads
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.domElement.style.position = "fixed";
+renderer.domElement.style.left = "0";
+renderer.domElement.style.top = "0";
 document.body.appendChild(renderer.domElement);
-addEventListener("resize", () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
+addEventListener("resize", syncRendererViewport);
 
 // --- lights --------------------------------------------------------------
 // Tuned for the built-in teal face's own emissive glow (its actual "lighting" is
@@ -368,8 +484,16 @@ function applyState(s) {
 // --- stream her body (SSE, real-time push from Kaldera) ------------------
 let testing = false;
 const es = new EventSource("/stream");
+let localTtsAvailable = false;
+let narrateZorkDm = true;
 es.onmessage = (e) => { if (testing) return; try { lastRecvMs = performance.now(); eventCount++; applyState(JSON.parse(e.data)); } catch {} };
-es.addEventListener("speak", (e) => { try { const { text } = JSON.parse(e.data); speak(text); } catch {} });
+es.addEventListener("speak", (e) => {
+  try {
+    const payload = JSON.parse(e.data);
+    speak(payload.text, payload.speaker || "lily");
+  } catch {}
+});
+es.addEventListener("game", (e) => { try { renderZorkState(JSON.parse(e.data)); } catch {} });
 // EventSource auto-reconnects on drop; nothing else to do.
 
 // --- voice (Web Speech) + lip-sync ---------------------------------------
@@ -449,9 +573,10 @@ function pulseExpr(dim, intensity) {
 // available, else the Web Speech fallback.
 const speechQueue = [];
 let speechBusy = false, kokoroPlaying = false;
-function speak(text) {
+function speak(text, speaker = "lily") {
+  if (speaker === "narrator" && !narrateZorkDm) return;
   while (speechQueue.length > 24) speechQueue.shift(); // runaway guard
-  speechQueue.push(String(text));
+  speechQueue.push({ text: String(text), speaker });
   pumpSpeech();
 }
 async function pumpSpeech() {
@@ -459,16 +584,91 @@ async function pumpSpeech() {
   const next = speechQueue.shift();
   if (next === undefined) return;
   speechBusy = true;
-  try { await speakOne(next); } catch (e) { console.error("speech:", e); }
+  try { await speakOne(next.text, next.speaker); } catch (e) { console.error("speech:", e); }
   speechBusy = false;
+  updateSpeakerBadge(null);
   if (speechQueue.length) pumpSpeech();
   else { speaking = false; mouthDrive = 0; }
 }
-async function speakOne(text) {
+async function speakLocalWav(clean, marks, speaker = "lily") {
+  const ctx = ensureAudioCtx();
+  if (ctx.state === "suspended") {
+    try { await ctx.resume(); } catch {}
+  }
+  if (ctx.state !== "running") throw new Error("AudioContext still suspended");
+  const { rate } = speaker === "lily" ? prosody() : { rate: 1.03 };
+  const r = await fetch("/tts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: clean, rate, speaker }),
+  });
+  if (!r.ok) throw new Error("local /tts failed");
+  const wavBuf = await r.arrayBuffer();
+  const buf = await ctx.decodeAudioData(wavBuf);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+
+  if (speaker === "lily") {
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    src.connect(analyser);
+    analyser.connect(ctx.destination);
+
+    const durMs = buf.duration * 1000;
+    const timers = marks.map((mk) => setTimeout(() => {
+      for (const p of mk.pulses) pulseExpr(p.dim, p.intensity);
+    }, durMs * (mk.offset / Math.max(1, clean.length))));
+
+    kokoroPlaying = true;
+    const data = new Float32Array(analyser.fftSize);
+    (function amp() {
+      if (!kokoroPlaying) return;
+      analyser.getFloatTimeDomainData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+      mouthDrive = clamp(Math.sqrt(sum / data.length) * 9.5, 0, 1);
+      requestAnimationFrame(amp);
+    })();
+
+    await new Promise((resolve) => { src.onended = resolve; src.start(); });
+    kokoroPlaying = false;
+    mouthDrive = 0;
+    for (const t of timers) clearTimeout(t);
+  } else {
+    // Zork Dungeon Master narrating (`Daniel`): Lily listens with lips closed!
+    speaking = false;
+    mouthDrive = 0;
+    src.connect(ctx.destination);
+    await new Promise((resolve) => { src.onended = resolve; src.start(); });
+  }
+}
+
+function speakNarratorWebSpeech(clean) {
+  if (!window.speechSynthesis || !voiceUnlocked) return Promise.resolve();
+  return new Promise((resolve) => {
+    const vs = speechSynthesis.getVoices() || [];
+    const dmVoice = vs.find((v) => /daniel|reed|eddy|fred|alex/i.test(v.name)) || vs[0];
+    const u = new SpeechSynthesisUtterance(clean);
+    if (dmVoice) u.voice = dmVoice;
+    u.rate = 1.05;
+    u.pitch = 0.9;
+    u.onend = () => resolve();
+    u.onerror = () => resolve();
+    speechSynthesis.speak(u);
+  });
+}
+
+async function speakOne(text, speaker = "lily") {
   const rawClean = String(text).replace(/[*_`~#>]/g, "").replace(/\s+/g, " ").trim();
   const { text: clean, marks } = stripMicroExpr(rawClean);
   if (!clean) return;
-  speaking = true;
+  updateSpeakerBadge(speaker);
+  speaking = (speaker === "lily");
+  if (!speaking) mouthDrive = 0;
+  if (voiceUnlocked && localTtsAvailable) {
+    try { return await speakLocalWav(clean, marks, speaker); } catch (e) { console.warn("local /tts fallback:", e); }
+  }
+  if (speaker === "narrator") return speakNarratorWebSpeech(clean);
   if (kokoroState === "ready" && kokoro) return speakKokoro(clean, marks);
   return speakWebSpeech(clean, marks);
 }
@@ -551,13 +751,47 @@ async function speakKokoro(clean, marks) {
   for (const t of timers) clearTimeout(t);
 }
 
-function speakWebSpeech(clean, marks) {
+function visualLipSyncFallback(clean, marks) {
+  const durMs = Math.min(4500, Math.max(700, clean.length * 55));
+  const timers = marks.map((mk) => setTimeout(() => {
+    for (const p of mk.pulses) pulseExpr(p.dim, p.intensity);
+  }, durMs * (mk.offset / Math.max(1, clean.length))));
+  const iv = setInterval(() => {
+    mouthDrive = 0.35 + Math.random() * 0.55;
+  }, 95);
   return new Promise((resolve) => {
-    if (!window.speechSynthesis) return resolve();
+    setTimeout(() => {
+      clearInterval(iv);
+      for (const t of timers) clearTimeout(t);
+      mouthDrive = 0;
+      resolve();
+    }, durMs);
+  });
+}
+
+function speakWebSpeech(clean, marks) {
+  if (!window.speechSynthesis || !voiceUnlocked) {
+    return visualLipSyncFallback(clean, marks);
+  }
+  return new Promise((resolve) => {
+    const startedAt = performance.now();
     const sentences = clean.match(/[^.!?]+[.!?]*/g) || [clean];
     const { rate, pitch } = prosody();
     let pending = sentences.length;
-    const done = () => { if (--pending <= 0) { mouthDrive = 0; resolve(); } };
+    let blockedByAutoplay = false;
+    const done = (errEvt) => {
+      if (errEvt && errEvt.type === "error" && (performance.now() - startedAt) < 120) {
+        blockedByAutoplay = true;
+      }
+      if (--pending <= 0) {
+        if (blockedByAutoplay) {
+          visualLipSyncFallback(clean, marks).then(resolve);
+        } else {
+          mouthDrive = 0;
+          resolve();
+        }
+      }
+    };
     let cursor = 0;
     for (const s of sentences) {
       const sentStart = cursor;
@@ -594,19 +828,37 @@ function speakWebSpeech(clean, marks) {
 // with --autoplay-policy=no-user-gesture-required, or a lenient browser), the chip
 // never appears. Otherwise it shows until the first click/keypress, as before.
 let voiceUnlocked = false;
+function claimBrowserVoice() {
+  fetch("/voice/claimed", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ claimed: true }),
+  }).catch(() => {});
+}
 function unlockVoice() {
-  if (voiceUnlocked || !window.speechSynthesis) return;
+  if (voiceUnlocked) return;
   voiceUnlocked = true;
   localStorage.setItem("kaldera-voice", "on");
-  try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch {}
+  try {
+    if (window.speechSynthesis) {
+      const u = new SpeechSynthesisUtterance(" ");
+      u.volume = 0;
+      speechSynthesis.speak(u);
+    }
+  } catch {}
   ensureAudioCtx();   // gesture context — WebAudio unlocked alongside
-  initKokoro();       // start loading her real voice in the background
+  claimBrowserVoice();
+  setVoiceChip(null);
+  if (!localTtsAvailable) initKokoro();
 }
 addEventListener("pointerdown", unlockVoice); addEventListener("keydown", unlockVoice);
 if (localStorage.getItem("kaldera-voice") === "on" && window.speechSynthesis) {
   const probe = new SpeechSynthesisUtterance(" ");
   probe.volume = 0;
-  probe.onstart = () => { voiceUnlocked = true; initKokoro(); };
+  probe.onstart = () => {
+    voiceUnlocked = true;
+    setVoiceChip(null);
+  };
   try { speechSynthesis.speak(probe); } catch {}
 }
 
@@ -673,7 +925,130 @@ async function hbPush() {
 }
 hbOn.addEventListener("change", hbPush);
 hbPeriod.addEventListener("change", () => { if (hbOn.checked) hbPush(); });
-fetch("/config").then(r => r.json()).then(c => hbSync(c.heartbeat)).catch(() => {});
+fetch("/config").then(r => r.json()).then(c => {
+  hbSync(c.heartbeat);
+  localTtsAvailable = !!c.localTtsAvailable;
+  if (c.game && c.game.active) renderZorkState(c.game);
+}).catch(() => {});
+
+// --- Split-screen MIT Zork I + Voiced Bigger-Lily UI ------------------------
+const zToggle = document.getElementById("zork-toggle");
+const zRoom = document.getElementById("z-room");
+const zScore = document.getElementById("z-score");
+const zMoves = document.getElementById("z-moves");
+const zSpeakerBadge = document.getElementById("z-speaker-badge");
+const zInv = document.getElementById("z-inv");
+const zRobjs = document.getElementById("z-robjs");
+const zTrail = document.getElementById("z-trail");
+const zLog = document.getElementById("zork-log");
+const zCands = document.getElementById("zork-cands");
+const zAuto = document.getElementById("z-auto");
+const zStep = document.getElementById("z-step");
+const zDmVoice = document.getElementById("z-dm-voice");
+const zReset = document.getElementById("z-reset");
+const zHint = document.getElementById("zork-hint");
+const zSend = document.getElementById("z-send");
+let zorkAutoPlaying = false;
+
+function updateSpeakerBadge(spk) {
+  if (!zSpeakerBadge) return;
+  if (spk === "lily") {
+    zSpeakerBadge.textContent = "👧🔊 Lily speaking";
+    zSpeakerBadge.style.color = "#7fffe8";
+  } else if (spk === "narrator") {
+    zSpeakerBadge.textContent = "🎲🔊 Zork DM narrating";
+    zSpeakerBadge.style.color = "#fde68a";
+  } else {
+    zSpeakerBadge.textContent = "🎲 Z-Machine Live";
+    zSpeakerBadge.style.color = "#7ee2d1";
+  }
+}
+
+function escapeHtml(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function setGamePaneOpen(open) {
+  document.body.classList.toggle("game-open", !!open);
+  zToggle.textContent = open ? "✕ Hide Zork Pane" : "🗡 Play Zork I (MIT)";
+  syncRendererViewport();
+}
+
+async function sendGameAction(action, hint) {
+  unlockVoice();
+  try {
+    const r = await fetch("/game/action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, hint }),
+    });
+    if (r.ok) renderZorkState(await r.json());
+  } catch (e) { console.error("zork:", e); }
+}
+
+function renderZorkState(st) {
+  if (!st) return;
+  if (st.active && !document.body.classList.contains("game-open")) {
+    setGamePaneOpen(true);
+  }
+  zRoom.textContent = "📍 " + (st.room || "West of House");
+  zScore.textContent = `★ ${st.score ?? 0} / ${st.maxScore ?? 350}`;
+  zMoves.textContent = `Moves: ${st.moves ?? 0}`;
+  zInv.textContent = (st.inventory && st.inventory.length) ? st.inventory.join(" · ") : "(empty-handed)";
+  zRobjs.textContent = (st.roomObjects && st.roomObjects.length) ? st.roomObjects.join(" · ") : "(none visible)";
+  zTrail.textContent = (st.visitedRooms && st.visitedRooms.length) ? st.visitedRooms.join(" → ") : (st.room || "West of House");
+  zorkAutoPlaying = !!st.autoPlaying;
+  zAuto.textContent = zorkAutoPlaying ? "⏸ Pause Auto" : "▶ Auto-Play";
+  zAuto.classList.toggle("active", zorkAutoPlaying);
+  zStep.textContent = st.thinking ? "◌ Lily thinking…" : "⏭ Lily Move";
+  zStep.disabled = !!st.thinking;
+
+  const entries = st.entries || [];
+  zLog.innerHTML = entries.map((en) => {
+    const lilyHtml = en.lilySpeech
+      ? `<div class="z-lily">🔊 <b>Lily:</b> "${escapeHtml(en.lilySpeech)}"</div>`
+      : "";
+    const deltaHtml = en.scoreDelta > 0
+      ? `<span class="z-delta">+${en.scoreDelta} PTS!</span>`
+      : (en.scoreDelta < 0 ? `<span class="z-delta">${en.scoreDelta} PTS</span>` : "");
+    const cmdHtml = en.command
+      ? `<div class="z-cmd">&gt; ${escapeHtml(en.command)}${en.userHint ? ` <span style="opacity:.6;font-weight:400">(co-op: ${escapeHtml(en.userHint)})</span>` : ""}${deltaHtml}</div>`
+      : "";
+    return `<div class="z-entry">${lilyHtml}${cmdHtml}<div class="z-dm-hdr">🎲 Zork Engine (${escapeHtml(en.room)}):</div><div class="z-text">${escapeHtml(en.zorkText)}</div></div>`;
+  }).join("");
+  zLog.scrollTop = zLog.scrollHeight;
+
+  const cands = st.candidates || [];
+  zCands.innerHTML = `<span style="font-size:11px;opacity:.6">Quick nudge:</span>` + cands.map((c) =>
+    `<button class="z-cand-btn" data-cmd="${escapeHtml(c)}">${escapeHtml(c)}</button>`
+  ).join("");
+  for (const btn of zCands.querySelectorAll(".z-cand-btn")) {
+    btn.addEventListener("click", () => sendGameAction("step", btn.getAttribute("data-cmd")));
+  }
+}
+
+zToggle.addEventListener("click", () => {
+  const willOpen = !document.body.classList.contains("game-open");
+  setGamePaneOpen(willOpen);
+  if (willOpen) sendGameAction("start");
+});
+zAuto.addEventListener("click", () => sendGameAction(zorkAutoPlaying ? "pause" : "auto"));
+zStep.addEventListener("click", () => sendGameAction("step"));
+zDmVoice.addEventListener("click", () => {
+  unlockVoice();
+  narrateZorkDm = !narrateZorkDm;
+  zDmVoice.textContent = narrateZorkDm ? "🔊 Zork DM: ON" : "🔇 Zork DM: OFF";
+});
+zReset.addEventListener("click", () => sendGameAction("reset"));
+zSend.addEventListener("click", () => {
+  const h = zHint.value.trim();
+  zHint.value = "";
+  sendGameAction("step", h || undefined);
+});
+zHint.addEventListener("keydown", (e) => {
+  e.stopPropagation(); // don't trigger emotion test hotkeys while typing a Zork command!
+  if (e.key === "Enter") zSend.click();
+});
 
 // --- debug: force emotions from the keyboard to test the rendering ---------
 const TESTS = { j:"joy", c:"calm", a:"anger", s:"sadness", f:"fear", u:"surprise",

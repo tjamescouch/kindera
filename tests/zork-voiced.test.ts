@@ -1,0 +1,48 @@
+import { describe, it, after } from "node:test";
+import assert from "node:assert/strict";
+import { cleanSpeechText, estimateSpeechDurationMs } from "../src/local-voice.js";
+import { zorkPlayer } from "../src/games/zork-player.js";
+import { assembleSystemPrompt, discoverExtensions, loadRuntimeBoot } from "../src/boot/system-prompt.js";
+
+describe("Kindera system prompt & MIT Zork I voiced integration", () => {
+  after(() => {
+    zorkPlayer.shutdown();
+  });
+
+  it("sets Lily's system prompt strictly to 'You are Lily, you like to play.'", () => {
+    const runtime = loadRuntimeBoot();
+    const extensions = discoverExtensions([]);
+    const assembled = assembleSystemPrompt({ runtime, extensions, role: [] });
+    assert.equal(assembled, "You are Lily, you like to play.");
+  });
+
+  it("cleans micro-expression tags and estimates speech pacing", () => {
+    assert.equal(
+      cleanSpeechText("Hello! \\e[joy7] Let's *open* the `mailbox`!"),
+      "Hello! Let's open the mailbox!",
+    );
+    assert.ok(estimateSpeechDurationMs("Let's open the mailbox!") >= 1800);
+  });
+
+  it("boots MIT Zork I at West of House and reaches Kitchen for +10 points with Z-machine RAM inspection", async () => {
+    process.env.KINDERA_MUTE = "1";
+    const boot = await zorkPlayer.reset();
+    assert.equal(boot.active, true);
+    assert.equal(boot.room, "West of House");
+    assert.equal(boot.score, 0);
+    assert.ok(boot.candidates.includes("open mailbox"));
+    assert.ok(boot.roomObjects.some((o) => o.includes("mailbox")));
+
+    await zorkPlayer.step("!open mailbox");
+    await zorkPlayer.step("!take leaflet");
+    await zorkPlayer.step("!go north");
+    await zorkPlayer.step("!go east");
+    await zorkPlayer.step("!open window");
+    const kitchen = await zorkPlayer.step("!enter window");
+    assert.equal(kitchen.room, "Kitchen");
+    assert.equal(kitchen.score, 10);
+    assert.ok(kitchen.inventory.some((o) => o.includes("leaflet")));
+    const last = kitchen.entries[kitchen.entries.length - 1];
+    assert.equal(last?.scoreDelta, 10);
+  });
+});
