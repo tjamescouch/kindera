@@ -518,13 +518,13 @@ function makePrimitiveFace() {
       rebuildMouth(sm, 1 + s.aa * 0.3);
       openMouth.scale.set(0.9 + s.aa * 0.4, 0.01 + s.aa * 0.9, 0.6);
 
-      const breathe = Math.sin(s.t * (2 * Math.PI * 1000 / s.breathMs)) * 0.022;
+      const breathe = Math.sin(s.breathPhase || 0) * 0.014;
       head.scale.setScalar(1 + breathe);
-      const twitch = s.jitter * (Math.random() - 0.5) * 0.04;
-      head.rotation.x = lerp(head.rotation.x, -s.pitch + Math.sin(s.t * 0.4) * 0.03, 0.2) + twitch * 0.5;
-      head.rotation.z = lerp(head.rotation.z, s.roll + Math.sin(s.t * 0.3) * 0.02, 0.2) + twitch;
-      head.rotation.y = Math.sin(s.t * 0.25) * 0.10 + s.gazeX * 0.3;
-      head.position.y = Math.sin(s.t * 0.5) * 0.03;
+      const kPrim = 1 - Math.exp(-(s.dt || 0.016) * 1.4);
+      head.rotation.x = lerp(head.rotation.x, -s.pitch + Math.sin(s.t * 0.12) * 0.018, kPrim);
+      head.rotation.z = lerp(head.rotation.z, s.roll + Math.sin(s.t * 0.09) * 0.014, kPrim);
+      head.rotation.y = lerp(head.rotation.y, Math.sin(s.t * 0.08) * 0.045 + s.gazeX * 0.25, kPrim);
+      head.position.y = 0;
 
       headMat.emissiveIntensity = 0.22 + Math.max(0, po) * 0.30;
       headMat.emissive.setHSL(0.47 - po * 0.06, 0.7, 0.42 + Math.max(0, po) * 0.08);
@@ -592,6 +592,18 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
       }
       if (vrm.lookAt) vrm.lookAt.target = gazeTargetObj;
 
+      // Immerse VRM hair/cloth Verlet spring-bones in high-viscosity honey drag so
+      // strands glide with heavy fluid damping and NEVER flutter or shudder.
+      if (vrm.springBoneManager && vrm.springBoneManager.joints) {
+        for (const joint of vrm.springBoneManager.joints) {
+          if (joint && joint.settings) {
+            joint.settings.dragForce = Math.max(joint.settings.dragForce ?? 0.5, 0.90);
+            joint.settings.stiffness = Math.min(joint.settings.stiffness ?? 0.3, 0.22);
+            joint.settings.gravityPower = Math.min(joint.settings.gravityPower ?? 0.05, 0.04);
+          }
+        }
+      }
+
       // VRM avatars load in the raw T-pose bind (no idle animation driving the
       // arms) — drop them to a relaxed A-pose at the sides.
       const restArm = (name, z) => {
@@ -621,32 +633,32 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const curExpr = { happy: 0, angry: 0, sad: 0, relaxed: 0, surprised: 0 };
 const EXPR_NAMES = Object.keys(curExpr);
 
-// --- blinking (affect-modulated) + saccades (micro gaze darts) -----------
-let nextBlinkT = 1.5, blinkStartT = -1;
-const BLINK_DUR = 0.14; // close+open, seconds
-let nextSaccadeT = 0, saccadeTX = 0, saccadeTY = 0, gazeMicroX = 0, gazeMicroY = 0;
+// --- blinking (raised-cosine) + overdamped viscous honey kinematics ------
+let nextBlinkT = 1.8, blinkStartT = -1;
+const BLINK_DUR = 0.24; // smooth raised-cosine close+open, seconds
 let gazeCurX = 0, gazeCurY = 0, gazeVelX = 0, gazeVelY = 0, mouthSmooth = 0;
-let headPitchCur = 0, headRollCur = 0, headPitchVel = 0, headRollVel = 0;
+let headPitchCur = 0, headRollCur = 0, headYawCur = 0;
+let headPitchVel = 0, headRollVel = 0, headYawVel = 0;
+let breathPhase = 0, dtSmooth = 1 / 60;
 
-// Hard angular-velocity & angular-acceleration capped critically-damped spring:
-// guarantees the head and gaze NEVER snap, whip, or exceed human rest speed.
-const MAX_HEAD_SPEED = 0.058;  // rad/s (~3.3 deg/sec strict speed ceiling!)
-const MAX_HEAD_ACCEL = 0.14;   // rad/s^2 smooth acceleration ceiling
-const MAX_GAZE_SPEED = 0.16;   // world-units/s smooth eye-tracking speed ceiling
-const MAX_GAZE_ACCEL = 0.45;
+// Overdamped Stokes viscous fluid ("warm honey") kinematics:
+// Damping ratio zeta = viscosity / (2 * sqrt(pull)) = 6.8 / (2 * sqrt(1.9)) ≈ 2.47 >> 1.0!
+// High viscous drag resists rapid velocity changes while gentle pull glides smoothly to rest.
+const HONEY_PULL = 1.9;        // s^-2 gentle restoring force
+const HONEY_VISCOSITY = 6.8;   // s^-1 thick viscous Stokes drag
+const MAX_HEAD_SPEED = 0.022;  // rad/s (~1.26 deg/sec silky ceiling)
+const MAX_HEAD_ACCEL = 0.038;  // rad/s^2 soft inertial acceleration
+const MAX_GAZE_SPEED = 0.055;  // world-units/s smooth viscous eye glide
+const MAX_GAZE_ACCEL = 0.11;
 
-function stepSpeedCappedSpring(pos, vel, goal, dt, omega, maxSpeed, maxAccel) {
+function stepViscousHoney(pos, vel, goal, dt, pull, viscosity, maxSpeed, maxAccel) {
   if (dt <= 0) return [pos, vel];
-  // Critically damped spring acceleration: a = omega^2 * (goal - pos) - 2 * omega * vel
-  const rawAcc = (omega * omega) * (goal - pos) - (2.0 * omega) * vel;
+  // Implicitly stabilized overdamped viscous step (unconditionally stable at any frame rate)
+  const rawAcc = pull * (goal - pos) - viscosity * vel;
   const acc = clamp(rawAcc, -maxAccel, maxAccel);
-  const nextVel = clamp(vel + acc * dt, -maxSpeed, maxSpeed);
-  let nextPos = pos + nextVel * dt;
-  // Prevent tiny overshoot oscillation around goal
-  if ((goal - pos) * (goal - nextPos) < 0 && Math.abs(nextVel) < 0.004) {
-    nextPos = goal;
-    return [nextPos, 0];
-  }
+  const dragDecay = Math.exp(-viscosity * dt * 0.35);
+  const nextVel = clamp((vel + acc * dt) * dragDecay, -maxSpeed, maxSpeed);
+  const nextPos = pos + nextVel * dt;
   return [nextPos, nextVel];
 }
 
@@ -654,17 +666,17 @@ function scheduleBlink(t) {
   // calm/reverence -> slower, regular cadence. fear/surprise -> rarer + wider (startled stare).
   const calmness = clamp((lastAffect.calm || 0) + (lastAffect.reverence || 0), 0, 1);
   const startle = clamp((lastAffect.fear || 0) + (lastAffect.surprise || 0), 0, 1);
-  const baseMs = 4000 * (1 + 0.5 * calmness) * (1 + 0.9 * startle);
-  const varianceFrac = calmness > 0.3 ? 0.15 : 0.35;
+  const baseMs = 4400 * (1 + 0.5 * calmness) * (1 + 0.9 * startle);
+  const varianceFrac = calmness > 0.3 ? 0.15 : 0.30;
   nextBlinkT = t + (baseMs / 1000) * (1 + (Math.random() * 2 - 1) * varianceFrac);
 }
 
-/** 0 (open) -> 1 (fully closed, mid-blink) -> 0 (open). */
+/** Smooth C1-continuous raised-cosine blink: 0 -> 1 -> 0 with zero velocity discontinuity. */
 function blinkEnvelope(t) {
   if (blinkStartT < 0) return 0;
   const p = (t - blinkStartT) / BLINK_DUR;
   if (p >= 1) { blinkStartT = -1; return 0; }
-  return p < 0.35 ? p / 0.35 : 1 - (p - 0.35) / 0.65;
+  return 0.5 - 0.5 * Math.cos(2 * Math.PI * p);
 }
 
 function applyState(s) {
@@ -779,7 +791,7 @@ function pulseExpr(dim, intensity) {
   if (!contrib) return;
   const now = clock.getElapsedTime();
   for (const name in contrib) {
-    pulses.push({ name, startT: now, dur: 0.5, peak: clamp(contrib[name] * intensity, 0, 1) });
+    pulses.push({ name, startT: now, dur: 1.5, peak: clamp(contrib[name] * intensity * 0.75, 0, 0.85) });
   }
 }
 
@@ -1622,34 +1634,37 @@ const clock = new THREE.Clock();
 let tPrev = 0;
 function frame() {
   requestAnimationFrame(frame);
-  const t = clock.getElapsedTime(), dt = Math.min(0.05, t - tPrev); tPrev = t;
-  // Frame-rate-independent exponential smoothing (silky-smooth on 60Hz and 120Hz ProMotion alike)
-  const kPose = 1 - Math.exp(-dt * 1.75);
-  const kExpr = 1 - Math.exp(-dt * 3.0);
-  const kGaze = 1 - Math.exp(-dt * 2.8);
-  const kHead = 1 - Math.exp(-dt * 2.2);
+  const t = clock.getElapsedTime();
+  const rawDt = clamp(t - tPrev, 0.001, 0.04);
+  tPrev = t;
+  // Low-pass filter frame delta-time so GPU/GC micro-stutters never kick Verlet spring bones
+  dtSmooth = lerp(dtSmooth, rawDt, 0.12);
+  const dt = dtSmooth;
 
-  for (const key in tgt) cur[key] = lerp(cur[key], tgt[key], key === "breath" ? kPose * 0.5 : kPose);
+  // Viscous low-pass pre-filter on SSE target pose & expression weights ("warm honey")
+  const kPose = 1 - Math.exp(-dt * 0.45);
+  const kExpr = 1 - Math.exp(-dt * 1.15);
 
-  // Speed- and acceleration-capped gaze tracking (smooth glide, zero random darts on VRM)
+  for (const key in tgt) cur[key] = lerp(cur[key], tgt[key], key === "breath" ? kPose * 0.4 : kPose);
+
+  // Incremental breath phase integration (NEVER `t / cur.breath`, which causes high-frequency
+  // phase-derivative convulsions at large `t` whenever `cur.breath` changes!)
+  const safeBreathMs = clamp(cur.breath || 4800, 3800, 7500);
+  breathPhase = (breathPhase + dt * ((2 * Math.PI * 1000) / safeBreathMs)) % (Math.PI * 2);
+
+  // Viscous honey gaze glide
   let gxTgt = 0, gyTgt = 0;
-  if (gaze === "you") { gxTgt = 0; gyTgt = 0.015; }
-  else if (gaze === "inward") { gxTgt = 0.035; gyTgt = -0.075; }
-  else { gxTgt = Math.sin(t * 0.22) * 0.05; gyTgt = 0.02 + Math.cos(t * 0.17) * 0.025; }
-  [gazeCurX, gazeVelX] = stepSpeedCappedSpring(gazeCurX, gazeVelX, gxTgt, dt, 1.4, MAX_GAZE_SPEED, MAX_GAZE_ACCEL);
-  [gazeCurY, gazeVelY] = stepSpeedCappedSpring(gazeCurY, gazeVelY, gyTgt, dt, 1.4, MAX_GAZE_SPEED, MAX_GAZE_ACCEL);
+  if (gaze === "you") { gxTgt = 0; gyTgt = 0.012; }
+  else if (gaze === "inward") { gxTgt = 0.028; gyTgt = -0.055; }
+  else { gxTgt = Math.sin(t * 0.11) * 0.038; gyTgt = 0.015 + Math.cos(t * 0.085) * 0.02; }
+  [gazeCurX, gazeVelX] = stepViscousHoney(
+    gazeCurX, gazeVelX, gxTgt, dt, HONEY_PULL * 1.2, HONEY_VISCOSITY, MAX_GAZE_SPEED, MAX_GAZE_ACCEL
+  );
+  [gazeCurY, gazeVelY] = stepViscousHoney(
+    gazeCurY, gazeVelY, gyTgt, dt, HONEY_PULL * 1.2, HONEY_VISCOSITY, MAX_GAZE_SPEED, MAX_GAZE_ACCEL
+  );
 
-  // Subtle eye micro-drift for fallback primitive face only (disabled on VRM so lookAt bones never twitch)
-  if (!vrm && t > nextSaccadeT) {
-    nextSaccadeT = t + 2.5 + Math.random() * 3.0;
-    saccadeTX = (Math.random() * 2 - 1) * 0.015;
-    saccadeTY = (Math.random() * 2 - 1) * 0.010;
-  }
-  const kSac = 1 - Math.exp(-dt * 2.5);
-  gazeMicroX = vrm ? 0 : lerp(gazeMicroX, saccadeTX, kSac);
-  gazeMicroY = vrm ? 0 : lerp(gazeMicroY, saccadeTY, kSac);
-
-  // blinking: periodic, affect-modulated cadence (see scheduleBlink)
+  // Periodic raised-cosine blink
   if (t > nextBlinkT && blinkStartT < 0) { blinkStartT = t; scheduleBlink(t); }
   const blink = blinkEnvelope(t);
 
@@ -1662,17 +1677,17 @@ function frame() {
   }
   pulses = pulses.filter((p) => t - p.startT < p.dur);
   for (const p of pulses) {
-    const age = t - p.startT;
-    const env = age < p.dur * 0.25 ? age / (p.dur * 0.25) : 1 - (age - p.dur * 0.25) / (p.dur * 0.75);
+    const u = clamp((t - p.startT) / p.dur, 0, 1);
+    const env = 0.5 - 0.5 * Math.cos(2 * Math.PI * u); // smooth C1 raised-cosine pulse
     w[p.name] = clamp(w[p.name] + p.peak * env, 0, 1);
   }
   for (const name of EXPR_NAMES) curExpr[name] = lerp(curExpr[name], clamp(w[name], 0, 1), kExpr);
 
-  // Smooth syllable attack/release envelope on mouth openness (eliminates 60-120Hz RMS jaw chatter)
-  if (speaking && !kokoroPlaying) mouthDrive = Math.max(mouthDrive * 0.86, 0.24 + 0.16 * Math.abs(Math.sin(t * 11)));
-  const baseOpen = clamp(0.12 * curExpr.surprised + 0.06 * curExpr.happy, 0, 1);
-  const rawMouthTgt = speaking ? Math.max(baseOpen, clamp(mouthDrive * 0.88, 0, 0.88)) : baseOpen;
-  const kMouth = rawMouthTgt > mouthSmooth ? (1 - Math.exp(-dt * 20)) : (1 - Math.exp(-dt * 10));
+  // Viscous syllable attack/release envelope on mouth openness
+  if (speaking && !kokoroPlaying) mouthDrive = Math.max(mouthDrive * 0.88, 0.22 + 0.14 * Math.abs(Math.sin(t * 9.5)));
+  const baseOpen = clamp(0.10 * curExpr.surprised + 0.05 * curExpr.happy, 0, 1);
+  const rawMouthTgt = speaking ? Math.max(baseOpen, clamp(mouthDrive * 0.84, 0, 0.84)) : baseOpen;
+  const kMouth = rawMouthTgt > mouthSmooth ? (1 - Math.exp(-dt * 13)) : (1 - Math.exp(-dt * 7.5));
   mouthSmooth = lerp(mouthSmooth, rawMouthTgt, kMouth);
   const aa = mouthSmooth;
 
@@ -1681,39 +1696,44 @@ function frame() {
     vrm.expressionManager?.setValue("aa", aa);
     vrm.expressionManager?.setValue("blink", blink);
 
-    // Smooth, speed-capped world-space gaze target (zero micro-saccade twitching)
     gazeTargetObj.position.x = gazeBase.x + gazeCurX;
     gazeTargetObj.position.y = gazeBase.y + gazeCurY;
 
-    // Ultra-gentle low-frequency idle drift (~10s period, <= 0.45 deg)
-    const organicSway = Math.sin(t * 0.21) * 0.006;
+    // Slow, viscous 3-axis honey drift (~28-40s cycles, max ~1.26 deg/sec!)
+    const organicRoll = Math.sin(t * 0.095) * 0.005;
+    const organicPitch = Math.sin(t * 0.075) * 0.005;
+    const organicYaw = Math.sin(t * 0.062) * 0.012 + gazeCurX * 0.22;
 
-    // Strictly speed-capped head pose (max 3.3 deg/sec, max ±4 deg angle!)
     if (headBone) {
-      const pitchGoal = clamp(-cur.pitch + Math.sin(t * 0.19) * 0.007, -0.07, 0.07);
-      const rollGoal = clamp(cur.roll + organicSway, -0.06, 0.06);
-      [headPitchCur, headPitchVel] = stepSpeedCappedSpring(
-        headPitchCur, headPitchVel, pitchGoal, dt, 1.15, MAX_HEAD_SPEED, MAX_HEAD_ACCEL
+      const pitchGoal = clamp(-cur.pitch * 0.75 + organicPitch, -0.055, 0.055);
+      const rollGoal = clamp(cur.roll * 0.75 + organicRoll, -0.048, 0.048);
+      const yawGoal = clamp(organicYaw, -0.038, 0.038);
+      [headPitchCur, headPitchVel] = stepViscousHoney(
+        headPitchCur, headPitchVel, pitchGoal, dt, HONEY_PULL, HONEY_VISCOSITY, MAX_HEAD_SPEED, MAX_HEAD_ACCEL
       );
-      [headRollCur, headRollVel] = stepSpeedCappedSpring(
-        headRollCur, headRollVel, rollGoal, dt, 1.15, MAX_HEAD_SPEED, MAX_HEAD_ACCEL
+      [headRollCur, headRollVel] = stepViscousHoney(
+        headRollCur, headRollVel, rollGoal, dt, HONEY_PULL, HONEY_VISCOSITY, MAX_HEAD_SPEED, MAX_HEAD_ACCEL
+      );
+      [headYawCur, headYawVel] = stepViscousHoney(
+        headYawCur, headYawVel, yawGoal, dt, HONEY_PULL * 0.85, HONEY_VISCOSITY, MAX_HEAD_SPEED * 0.75, MAX_HEAD_ACCEL * 0.75
       );
       headBone.rotation.x = headPitchCur;
       headBone.rotation.z = headRollCur;
+      headBone.rotation.y = headYawCur;
     }
 
-    // Subtle chest breathing only (removed vrm.scene.position.y bobbing so VRM hair/neck spring-bones never shudder)
-    const breathe = Math.sin(t * (2 * Math.PI * 1000 / cur.breath));
-    if (chestBone) chestBone.rotation.x = breathe * 0.008;
+    // Continuous phase-integrated chest breathing (zero frequency-derivative jumps!)
+    const breathe = Math.sin(breathPhase);
+    if (chestBone) chestBone.rotation.x = breathe * 0.0045;
     vrm.scene.position.y = 0;
 
-    key.intensity = 1.4 + Math.max(0, curExpr.happy) * 0.5;
+    key.intensity = 1.4 + Math.max(0, curExpr.happy) * 0.4;
     vrm.update(dt);
   } else {
     primitiveFace.apply({
       weights: curExpr, aa, blink,
-      gazeX: gazeCurX + gazeMicroX, gazeY: gazeCurY + gazeMicroY,
-      pitch: cur.pitch * 0.6, roll: cur.roll * 0.6, breathMs: cur.breath, jitter: cur.jitter * 0.3, t,
+      gazeX: gazeCurX, gazeY: gazeCurY,
+      pitch: cur.pitch * 0.5, roll: cur.roll * 0.5, breathPhase, dt, jitter: 0, t,
     });
   }
 
