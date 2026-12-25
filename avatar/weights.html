@@ -34,6 +34,7 @@
   }
   body.embedded #hdr-back-link { display: none; }
   body:not(.embedded) #btn-expand-full { display: none; }
+  body.embedded .dicom-overlay { font-size: 9.8px; padding: 7px 9px; }
   /* Top PACS Header */
   header {
     grid-column: 1 / -1;
@@ -178,13 +179,6 @@
   }
   #colorbar-cv { width: 100%; height: 100%; display: block; }
 
-  #loading-badge {
-    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-    background: rgba(5, 12, 20, 0.92); border: 1px solid var(--accent);
-    color: #7dd3fc; padding: 9px 16px; border-radius: 7px; font-weight: 600;
-    box-shadow: 0 8px 30px rgba(0,0,0,.75); display: none; pointer-events: none;
-  }
-
   /* Right Window Width / Window Level & Loupe Sidebar */
   #sidebar-right {
     background: var(--panel); border-left: 1px solid var(--border);
@@ -285,11 +279,19 @@
   <main id="center-pane">
     <div id="axial-bar">
       <div class="ctrl-grp">
-        <span class="ctrl-lbl">Axial Layer Z</span>
-        <button class="btn" id="btn-z-prev" style="padding:1px 6px" title="Previous layer ([)">◀</button>
-        <input id="z-slider" type="range" min="0" max="23" step="1" value="23" style="width:120px" />
-        <button class="btn" id="btn-z-next" style="padding:1px 6px" title="Next layer (])">▶</button>
-        <b id="z-lbl" style="min-width:48px;text-align:center;color:#7dd3fc">L23/23</b>
+        <span class="ctrl-lbl">MPR Plane</span>
+        <button class="btn active" data-plane="axial" style="padding:2px 7px" title="Axial XY slice (Rows × Cols at Layer Z)">Axial XY</button>
+        <button class="btn" data-plane="coronal" style="padding:2px 7px" title="Coronal ZY reformat (24 Layers × Output Rows at Col X)">Coronal ZY</button>
+        <button class="btn" data-plane="sagittal" style="padding:2px 7px" title="Sagittal ZX reformat (24 Layers × Input Cols at Row Y)">Sagittal ZX</button>
+        <button class="btn" data-plane="tri" style="padding:2px 7px" title="Synchronized 3-Pane Axial + Coronal + Sagittal Multiplanar Reformat">⊞ Tri-MPR</button>
+      </div>
+
+      <div class="ctrl-grp">
+        <span class="ctrl-lbl" id="slice-axis-lbl">Axial Z</span>
+        <button class="btn" id="btn-z-prev" style="padding:1px 6px" title="Previous slice ([)">◀</button>
+        <input id="z-slider" type="range" min="0" max="23" step="1" value="23" style="width:112px" />
+        <button class="btn" id="btn-z-next" style="padding:1px 6px" title="Next slice (])">▶</button>
+        <b id="z-lbl" style="min-width:54px;text-align:center;color:#7dd3fc">L23/23</b>
       </div>
 
       <div class="ctrl-grp" id="head-grp" style="opacity:.45">
@@ -347,7 +349,6 @@
       </div>
 
       <div id="colorbar-wrap"><canvas id="colorbar-cv" width="18" height="256"></canvas></div>
-      <div id="loading-badge">Loading full-resolution float32 slice…</div>
     </div>
   </main>
 
@@ -443,11 +444,25 @@
   let activeHead = -1;
   let activeStride = 1;
   let activeMode = "w"; // "w" | "dw"
+  let activePlane = "axial"; // "axial" | "coronal" | "sagittal" | "tri"
+  let mprColX = -1;
+  let mprRowY = -1;
+  let axialRowsRef = 1792;
+  let axialColsRef = 7168;
   let wheelScrollsZ = true;
 
-  // Loaded slice buffer
+  // Loaded slice buffer (primary plane; in "tri" mode this is Axial, plus Coronal & Sagittal buffers)
   let sliceData = null; // Float32Array
   let sliceMeta = null; // { rows, cols, min, max, mean, std, ... }
+  let corData = null, corMeta = null;
+  let sagData = null, sagMeta = null;
+  const corCanvas = document.createElement("canvas");
+  const corCtx = corCanvas.getContext("2d");
+  const sagCanvas = document.createElement("canvas");
+  const sagCtx = sagCanvas.getContext("2d");
+  let triBoxes = { axial: null, coronal: null, sagittal: null };
+  let mprSubAbort = null;
+  let sliderThrottleTimer = null;
   let histBins = null;  // Float64Array(180)
   let histMin = -0.1;
   let histMax = 0.1;
@@ -483,7 +498,6 @@
   const ctCanvas = document.getElementById("ct-canvas");
   const ctCtx = ctCanvas.getContext("2d");
   const viewportWrap = document.getElementById("viewport-wrap");
-  const loadingBadge = document.getElementById("loading-badge");
   const tensorListEl = document.getElementById("tensor-list");
   const searchBox = document.getElementById("search-box");
 
@@ -568,6 +582,29 @@
   }
 
   // --- Windowing: Float32Array -> Offscreen ImageData ----------------------
+  function paintBufferToCanvas(buf, meta, targetCv, targetCtx) {
+    if (!buf || !meta) return;
+    const rows = meta.rows, cols = meta.cols;
+    if (targetCv.width !== cols || targetCv.height !== rows) {
+      targetCv.width = cols;
+      targetCv.height = rows;
+    }
+    const img = targetCtx.createImageData(cols, rows);
+    const dst = new Uint32Array(img.data.buffer);
+    const safeWW = Math.max(1e-12, ww);
+    const low = wl - safeWW * 0.5;
+    const scale = (LUT_SIZE - 1) / safeWW;
+    const lut = colorLut;
+    const maxIdx = LUT_SIZE - 1;
+    for (let i = 0; i < buf.length; i++) {
+      let idx = ((buf[i] - low) * scale) | 0;
+      if (idx < 0) idx = 0;
+      else if (idx > maxIdx) idx = maxIdx;
+      dst[i] = lut[idx];
+    }
+    targetCtx.putImageData(img, 0, 0);
+  }
+
   function applyWindowToBitmap() {
     if (!sliceData || !sliceMeta) return;
     const rows = sliceMeta.rows;
@@ -594,6 +631,10 @@
       dst[i] = lut[idx];
     }
     offCtx.putImageData(offImageData, 0, 0);
+    if (activePlane === "tri") {
+      paintBufferToCanvas(corData, corMeta, corCanvas, corCtx);
+      paintBufferToCanvas(sagData, sagMeta, sagCanvas, sagCtx);
+    }
     updateWindowReadouts();
     renderViewport();
     drawHistogram();
@@ -633,13 +674,23 @@
     renderViewport();
   }
 
+  function computeDefaultAspectStretch(meta) {
+    if (!meta) return 1.0;
+    if (meta.rows === 1) return Math.max(64, Math.round(meta.cols * 0.08));
+    if (meta.plane === "coronal" || meta.plane === "sagittal") {
+      // Stretch 24-layer depth slab cleanly into a readable cross-sectional tomogram
+      return Math.max(8, Math.round((meta.cols * 0.36) / Math.max(1, meta.rows)));
+    }
+    return 1.0;
+  }
+
   function fitCamera() {
     if (!sliceMeta) return;
     const rect = viewportWrap.getBoundingClientRect();
     const padX = 70, padY = 86;
     const availW = Math.max(80, rect.width - padX);
     const availH = Math.max(80, rect.height - padY);
-    aspectStretchY = sliceMeta.rows === 1 ? Math.max(64, Math.round(sliceMeta.cols * 0.08)) : 1.0;
+    aspectStretchY = computeDefaultAspectStretch(sliceMeta);
     const effH = sliceMeta.rows * aspectStretchY;
     camZoom = Math.min(availW / sliceMeta.cols, availH / effH);
     camPanX = (rect.width - sliceMeta.cols * camZoom) * 0.5;
@@ -650,11 +701,59 @@
   function setExact1to1Camera() {
     if (!sliceMeta) return;
     const rect = viewportWrap.getBoundingClientRect();
-    aspectStretchY = sliceMeta.rows === 1 ? 48 : 1.0;
+    aspectStretchY = sliceMeta.rows === 1 ? 48 : (sliceMeta.plane === "axial" ? 1.0 : 8.0);
     camZoom = 1.0;
     camPanX = (rect.width - sliceMeta.cols) * 0.5;
     camPanY = (rect.height - sliceMeta.rows * aspectStretchY) * 0.5;
     renderViewport();
+  }
+
+  function drawSubPaneFit(ctx, cv, meta, box, label, zLineRow, vLineCol, hLineRow) {
+    ctx.fillStyle = "#03070c";
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.32)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(box.x + 0.5, box.y + 0.5, box.w - 1, box.h - 1);
+    if (!meta || cv.width === 0) return null;
+
+    const padTop = 20, pad = 10;
+    const aw = Math.max(20, box.w - pad * 2);
+    const ah = Math.max(20, box.h - padTop - pad);
+    const stretchY = (meta.plane === "coronal" || meta.plane === "sagittal")
+      ? Math.max(4, (meta.cols * 0.42) / Math.max(1, meta.rows))
+      : (meta.rows === 1 ? 48 : 1.0);
+    const sc = Math.min(aw / meta.cols, ah / (meta.rows * stretchY));
+    const dw = meta.cols * sc;
+    const dh = meta.rows * stretchY * sc;
+    const dx = box.x + (box.w - dw) * 0.5;
+    const dy = box.y + padTop + (ah - dh) * 0.5;
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(cv, dx, dy, dw, dh);
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.4)";
+    ctx.strokeRect(dx - 0.5, dy - 0.5, dw + 1, dh + 1);
+
+    // Orthogonal MPR reference cut lines
+    if (typeof vLineCol === "number" && vLineCol >= 0) {
+      const lx = dx + ((vLineCol / Math.max(1, meta.stride)) / Math.max(1, meta.cols)) * dw;
+      ctx.strokeStyle = "rgba(45, 212, 191, 0.72)";
+      ctx.beginPath(); ctx.moveTo(lx, dy); ctx.lineTo(lx, dy + dh); ctx.stroke();
+    }
+    if (typeof hLineRow === "number" && hLineRow >= 0) {
+      const ly = dy + ((hLineRow / Math.max(1, meta.stride)) / Math.max(1, meta.rows)) * dh;
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.72)";
+      ctx.beginPath(); ctx.moveTo(dx, ly); ctx.lineTo(dx + dw, ly); ctx.stroke();
+    }
+    if (typeof zLineRow === "number" && zLineRow >= 0 && meta.rows > 1) {
+      const lz = dy + ((zLineRow + 0.5) / meta.rows) * dh;
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
+      ctx.beginPath(); ctx.moveTo(dx, lz); ctx.lineTo(dx + dw, lz); ctx.stroke();
+    }
+
+    ctx.fillStyle = "#7dd3fc";
+    ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillText(label, box.x + 8, box.y + 14);
+    return { dx, dy, dw, dh, cols: meta.cols, rows: meta.rows, stride: meta.stride };
   }
 
   function renderViewport() {
@@ -664,6 +763,43 @@
     ctCtx.setTransform(1, 0, 0, 1, 0, 0);
     ctCtx.fillStyle = "#020407";
     ctCtx.fillRect(0, 0, cw, ch);
+
+    if (activePlane === "tri" && sliceMeta && offCanvas.width > 0) {
+      ctCtx.scale(dpr, dpr);
+      const vw = cw / dpr, vh = ch / dpr;
+      const topY = 56, botPad = 42, rightPad = 32, leftPad = 10, gap = 8;
+      const usableW = Math.max(160, vw - leftPad - rightPad);
+      const usableH = Math.max(160, vh - topY - botPad);
+      const axH = Math.round(usableH * 0.56);
+      const subH = usableH - axH - gap;
+      const subW = Math.floor((usableW - gap) * 0.5);
+
+      const curLayer = sliceMeta.layer >= 0 ? sliceMeta.layer : 0;
+      const effX = mprColX >= 0 ? mprColX : Math.floor(axialColsRef / 2);
+      const effY = mprRowY >= 0 ? mprRowY : Math.floor(axialRowsRef / 2);
+
+      triBoxes.axial = drawSubPaneFit(
+        ctCtx, offCanvas, sliceMeta,
+        { x: leftPad, y: topY, w: usableW, h: axH },
+        `AXIAL (XY) · Layer Z=${curLayer} [${sliceMeta.rows}×${sliceMeta.cols}] (click to move Coronal/Sagittal crosshair)`,
+        -1, effX, effY
+      );
+      triBoxes.coronal = drawSubPaneFit(
+        ctCtx, corCanvas, corMeta,
+        { x: leftPad, y: topY + axH + gap, w: subW, h: subH },
+        `CORONAL (ZY) · Col X=${effX} [${corMeta ? corMeta.rows : 24}L×${corMeta ? corMeta.cols : "—"}]`,
+        curLayer, -1, -1
+      );
+      triBoxes.sagittal = drawSubPaneFit(
+        ctCtx, sagCanvas, sagMeta,
+        { x: leftPad + subW + gap, y: topY + axH + gap, w: usableW - subW - gap, h: subH },
+        `SAGITTAL (ZX) · Row Y=${effY} [${sagMeta ? sagMeta.rows : 24}L×${sagMeta ? sagMeta.cols : "—"}]`,
+        curLayer, -1, -1
+      );
+      ctCtx.restore();
+      document.getElementById("ov-zoom").textContent = "TRI-MPR";
+      return;
+    }
 
     if (sliceMeta && offCanvas.width > 0) {
       ctCtx.scale(dpr, dpr);
@@ -1005,23 +1141,49 @@
     }
   }
 
+  function syncSliceAxisControls() {
+    const zSlider = document.getElementById("z-slider");
+    const zLbl = document.getElementById("z-lbl");
+    const axisLbl = document.getElementById("slice-axis-lbl");
+    const tInfo = tensors.find((t) => t.name === activeName);
+    if (!tInfo || !catalog) return;
+
+    if (activePlane === "coronal") {
+      axisLbl.textContent = "Coronal X";
+      zSlider.min = "0";
+      zSlider.max = String(Math.max(0, axialColsRef - 1));
+      const cx = mprColX >= 0 ? Math.min(axialColsRef - 1, mprColX) : Math.floor(axialColsRef / 2);
+      mprColX = cx;
+      zSlider.value = String(cx);
+      zLbl.textContent = `X=${cx}`;
+    } else if (activePlane === "sagittal") {
+      axisLbl.textContent = "Sagittal Y";
+      zSlider.min = "0";
+      zSlider.max = String(Math.max(0, axialRowsRef - 1));
+      const ry = mprRowY >= 0 ? Math.min(axialRowsRef - 1, mprRowY) : Math.floor(axialRowsRef / 2);
+      mprRowY = ry;
+      zSlider.value = String(ry);
+      zLbl.textContent = `Y=${ry}`;
+    } else {
+      axisLbl.textContent = "Axial Z";
+      zSlider.min = "0";
+      zSlider.max = String(Math.max(0, catalog.layers - 1));
+      if (tInfo.layer >= 0 && tInfo.layer < catalog.layers) {
+        zSlider.value = String(tInfo.layer);
+        zLbl.textContent = `L${tInfo.layer}/${catalog.layers - 1}`;
+      } else if (tInfo.layer === -1) {
+        zLbl.textContent = "Embed";
+      } else {
+        zLbl.textContent = "Readout";
+      }
+    }
+  }
+
   async function selectTensor(name, opts = {}) {
     const tInfo = tensors.find((t) => t.name === name);
     if (!tInfo) return;
     const prevGroup = (tensors.find((t) => t.name === activeName) || {}).group;
     activeName = name;
-
-    // Sync Axial Layer Z slider
-    const zSlider = document.getElementById("z-slider");
-    const zLbl = document.getElementById("z-lbl");
-    if (tInfo.layer >= 0 && catalog && tInfo.layer < catalog.layers) {
-      zSlider.value = String(tInfo.layer);
-      zLbl.textContent = `L${tInfo.layer}/${catalog.layers - 1}`;
-    } else if (tInfo.layer === -1) {
-      zLbl.textContent = "Embed";
-    } else {
-      zLbl.textContent = "Readout";
-    }
 
     // Sync 3D Attention Head selector
     const headGrp = document.getElementById("head-grp");
@@ -1040,9 +1202,45 @@
       document.getElementById("head-lbl").textContent = activeHead < 0 ? "Mosaic" : `H${activeHead}`;
     }
 
+    syncSliceAxisControls();
     renderTensorList();
     const shouldAutoWindow = opts.autoWindow || (prevGroup !== tInfo.group) || activeMode === "dw";
     await fetchActiveSlice({ resetCamera: !!opts.resetCamera, autoWindow: shouldAutoWindow });
+  }
+
+  async function fetchTriSubSlices() {
+    if (activePlane !== "tri" || !activeName) return;
+    if (mprSubAbort) mprSubAbort.abort();
+    mprSubAbort = new AbortController();
+    const sig = mprSubAbort.signal;
+    const effX = mprColX >= 0 ? mprColX : Math.floor(axialColsRef / 2);
+    const effY = mprRowY >= 0 ? mprRowY : Math.floor(axialRowsRef / 2);
+    try {
+      const qsCor = new URLSearchParams({
+        name: activeName, head: String(activeHead), stride: String(activeStride),
+        mode: activeMode, plane: "coronal", coord: String(effX),
+      });
+      const qsSag = new URLSearchParams({
+        name: activeName, head: String(activeHead), stride: String(activeStride),
+        mode: activeMode, plane: "sagittal", coord: String(effY),
+      });
+      const [rCor, rSag] = await Promise.all([
+        fetch(`/weights/slice?${qsCor.toString()}`, { signal: sig }),
+        fetch(`/weights/slice?${qsSag.toString()}`, { signal: sig }),
+      ]);
+      if (!rCor.ok || !rSag.ok || sig.aborted) return;
+      const mCor = JSON.parse(rCor.headers.get("X-Tensor-Meta") || "null");
+      const mSag = JSON.parse(rSag.headers.get("X-Tensor-Meta") || "null");
+      const [bCor, bSag] = await Promise.all([rCor.arrayBuffer(), rSag.arrayBuffer()]);
+      if (sig.aborted) return;
+      corData = new Float32Array(bCor); corMeta = mCor;
+      sagData = new Float32Array(bSag); sagMeta = mSag;
+      paintBufferToCanvas(corData, corMeta, corCanvas, corCtx);
+      paintBufferToCanvas(sagData, sagMeta, sagCanvas, sagCtx);
+      renderViewport();
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
   }
 
   async function fetchActiveSlice(opts = {}) {
@@ -1051,13 +1249,16 @@
     fetchAbort = new AbortController();
     const sig = fetchAbort.signal;
 
-    loadingBadge.style.display = "block";
     try {
+      const reqPlane = activePlane === "tri" ? "axial" : activePlane;
+      const reqCoord = reqPlane === "coronal" ? mprColX : reqPlane === "sagittal" ? mprRowY : -1;
       const qs = new URLSearchParams({
         name: activeName,
         head: String(activeHead),
         stride: String(activeStride),
         mode: activeMode,
+        plane: reqPlane,
+        coord: String(reqCoord),
       });
       const resp = await fetch(`/weights/slice?${qs.toString()}`, { signal: sig });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -1066,14 +1267,28 @@
       const buf = await resp.arrayBuffer();
       if (sig.aborted) return;
 
-      const prevShapeKey = sliceMeta ? `${sliceMeta.rows}x${sliceMeta.cols}` : "";
+      const prevShapeKey = sliceMeta ? `${sliceMeta.plane}:${sliceMeta.rows}x${sliceMeta.cols}` : "";
       sliceData = new Float32Array(buf);
       sliceMeta = meta;
-      const newShapeKey = `${meta.rows}x${meta.cols}`;
+      if (Array.isArray(meta.axial_shape) && meta.axial_shape.length === 2) {
+        axialRowsRef = meta.axial_shape[0];
+        axialColsRef = meta.axial_shape[1];
+        if (mprColX < 0 || mprColX >= axialColsRef) mprColX = Math.floor(axialColsRef / 2);
+        if (mprRowY < 0 || mprRowY >= axialRowsRef) mprRowY = Math.floor(axialRowsRef / 2);
+      }
+      syncSliceAxisControls();
+      const newShapeKey = `${meta.plane}:${meta.rows}x${meta.cols}`;
 
       // Update DICOM metadata overlays
+      const planeTag = activePlane === "tri"
+        ? " [TRI-PLANAR MPR]"
+        : meta.plane === "coronal"
+          ? ` [CORONAL ZY · X=${meta.coord}]`
+          : meta.plane === "sagittal"
+            ? ` [SAGITTAL ZX · Y=${meta.coord}]`
+            : "";
       document.getElementById("ov-name").textContent =
-        meta.name + (meta.head >= 0 ? ` [Head ${meta.head}]` : "") + (meta.mode === "dw" ? " (ΔW)" : "");
+        meta.name + (meta.head >= 0 ? ` [Head ${meta.head}]` : "") + planeTag + (meta.mode === "dw" ? " (ΔW)" : "");
       document.getElementById("ov-shape").textContent = `[${meta.rows} × ${meta.cols}]`;
       document.getElementById("ov-numel").textContent = `${meta.numel_returned.toLocaleString()} float32`;
       document.getElementById("ov-res").textContent =
@@ -1085,10 +1300,14 @@
       document.getElementById("ov-l2").textContent = meta.l2_norm.toFixed(4);
       document.getElementById("hdr-updates").textContent = String(meta.update_count || 0);
 
-      // Architectural slice annotation (highlights Step-0 HyperClone interleaved layers!)
+      // Architectural slice annotation
       const tInfo = tensors.find((t) => t.name === meta.name);
       let note = `Orig tensor ${JSON.stringify(meta.orig_shape)}`;
-      if (tInfo && [5, 11, 17, 23].includes(tInfo.layer)) {
+      if (meta.plane === "coronal") {
+        note = `Coronal ZY Multiplanar Reformat across ${meta.rows} Layers at Input Col X=${meta.coord}`;
+      } else if (meta.plane === "sagittal") {
+        note = `Sagittal ZX Multiplanar Reformat across ${meta.rows} Layers at Output Row Y=${meta.coord}`;
+      } else if (tInfo && [5, 11, 17, 23].includes(tInfo.layer)) {
         if ((tInfo.group === "Wo" || tInfo.group === "W2") && meta.l2_norm < 1e-4 && meta.mode === "w") {
           note = `Layer ${tInfo.layer}: Step-0 Zero-Residual HyperClone Identity Slice (exact 0.0000 anchor)`;
         } else {
@@ -1104,7 +1323,6 @@
       computeHistogram();
       if (opts.autoWindow || !Number.isFinite(ww) || ww <= 0) {
         if (meta.std < 1e-10) {
-          // Exact zero matrix (e.g. untouched ΔW or Step-0 identity slice)
           wl = 0.0;
           ww = meta.mode === "dw" ? 0.0002 : 0.05;
           wlSpanRef = ww * 2;
@@ -1112,22 +1330,39 @@
           applyPreset("auto3");
         }
       }
+      if (activePlane === "tri") {
+        await fetchTriSubSlices();
+      }
       applyWindowToBitmap();
-      if (opts.resetCamera || prevShapeKey !== newShapeKey) {
+      if (activePlane !== "tri" && (opts.resetCamera || prevShapeKey !== newShapeKey)) {
         fitCamera();
       }
     } catch (e) {
       if (e && e.name === "AbortError") return;
       console.error("Slice load failed:", e);
-    } finally {
-      if (!sig.aborted) loadingBadge.style.display = "none";
     }
   }
 
-  // --- Step Axial Layer Z (`L0 .. L23`) preserving current tensor group ----
-  function stepAxialLayerTo(targetLayer) {
+  // --- Step Active Slice Axis (Layer Z in Axial/Tri, Col X in Coronal, Row Y in Sagittal) ---
+  function stepSliceCoordinateTo(targetVal, fromSlider = false) {
     if (!catalog) return;
-    const L = Math.max(0, Math.min(catalog.layers - 1, targetLayer));
+    if (activePlane === "coronal") {
+      mprColX = Math.max(0, Math.min(axialColsRef - 1, Math.round(targetVal)));
+      document.getElementById("z-slider").value = String(mprColX);
+      document.getElementById("z-lbl").textContent = `X=${mprColX}`;
+      if (sliderThrottleTimer) clearTimeout(sliderThrottleTimer);
+      sliderThrottleTimer = setTimeout(() => fetchActiveSlice({ resetCamera: false, autoWindow: false }), fromSlider ? 30 : 0);
+      return;
+    }
+    if (activePlane === "sagittal") {
+      mprRowY = Math.max(0, Math.min(axialRowsRef - 1, Math.round(targetVal)));
+      document.getElementById("z-slider").value = String(mprRowY);
+      document.getElementById("z-lbl").textContent = `Y=${mprRowY}`;
+      if (sliderThrottleTimer) clearTimeout(sliderThrottleTimer);
+      sliderThrottleTimer = setTimeout(() => fetchActiveSlice({ resetCamera: false, autoWindow: false }), fromSlider ? 30 : 0);
+      return;
+    }
+    const L = Math.max(0, Math.min(catalog.layers - 1, Math.round(targetVal)));
     const cur = tensors.find((t) => t.name === activeName);
     let grp = cur ? cur.group : "W2";
     if (!["Wq", "Wk", "Wv", "Wo", "W1", "b1", "W2", "b2"].includes(grp)) {
@@ -1148,6 +1383,33 @@
 
   viewportWrap.addEventListener("contextmenu", (e) => e.preventDefault());
 
+  function handleTriMprClickOrDrag(clientX, clientY) {
+    const rect = viewportWrap.getBoundingClientRect();
+    const mx = clientX - rect.left;
+    const my = clientY - rect.top;
+    const ax = triBoxes.axial;
+    if (ax && mx >= ax.dx && mx <= ax.dx + ax.dw && my >= ax.dy && my <= ax.dy + ax.dh) {
+      const c = Math.max(0, Math.min(ax.cols - 1, Math.floor(((mx - ax.dx) / ax.dw) * ax.cols)));
+      const r = Math.max(0, Math.min(ax.rows - 1, Math.floor(((my - ax.dy) / ax.dh) * ax.rows)));
+      mprColX = c * ax.stride;
+      mprRowY = r * ax.stride;
+      hoverRow = r; hoverCol = c;
+      renderViewport();
+      drawLoupeAndProfile();
+      if (sliderThrottleTimer) clearTimeout(sliderThrottleTimer);
+      sliderThrottleTimer = setTimeout(() => fetchTriSubSlices(), 35);
+      return true;
+    }
+    for (const sub of [triBoxes.coronal, triBoxes.sagittal]) {
+      if (sub && mx >= sub.dx && mx <= sub.dx + sub.dw && my >= sub.dy && my <= sub.dy + sub.dh) {
+        const zLayer = Math.max(0, Math.min(sub.rows - 1, Math.floor(((my - sub.dy) / sub.dh) * sub.rows)));
+        stepSliceCoordinateTo(zLayer);
+        return true;
+      }
+    }
+    return false;
+  }
+
   viewportWrap.addEventListener("mousedown", (e) => {
     dragStartX = e.clientX;
     dragStartY = e.clientY;
@@ -1156,13 +1418,22 @@
       dragStartWL = wl;
       dragStartWW = ww;
     } else if (e.button === 0) {
-      dragMode = "pan";
-      dragStartPanX = camPanX;
-      dragStartPanY = camPanY;
+      if (activePlane === "tri") {
+        dragMode = "tri-crosshair";
+        handleTriMprClickOrDrag(e.clientX, e.clientY);
+      } else {
+        dragMode = "pan";
+        dragStartPanX = camPanX;
+        dragStartPanY = camPanY;
+      }
     }
   });
 
   window.addEventListener("mousemove", (e) => {
+    if (dragMode === "tri-crosshair") {
+      handleTriMprClickOrDrag(e.clientX, e.clientY);
+      return;
+    }
     if (dragMode === "pan") {
       camPanX = dragStartPanX + (e.clientX - dragStartX);
       camPanY = dragStartPanY + (e.clientY - dragStartY);
@@ -1205,11 +1476,12 @@
     e.preventDefault();
     const forceZoom = e.ctrlKey || e.metaKey;
     const forceZ = e.altKey;
-    if ((wheelScrollsZ && !forceZoom) || forceZ) {
+    if ((wheelScrollsZ && !forceZoom) || forceZ || activePlane === "tri") {
       if (!catalog) return;
       const zSlider = document.getElementById("z-slider");
-      const dir = e.deltaY > 0 ? 1 : -1;
-      stepAxialLayerTo(Number(zSlider.value) + dir);
+      const step = (activePlane === "coronal" || activePlane === "sagittal") ? (e.shiftKey ? 32 : 8) : 1;
+      const dir = e.deltaY > 0 ? step : -step;
+      stepSliceCoordinateTo(Number(zSlider.value) + dir, true);
       return;
     }
     if (!sliceMeta) return;
@@ -1288,11 +1560,28 @@
   });
   searchBox.addEventListener("input", renderTensorList);
 
-  // Axial Layer Z controls
+  // MPR Plane switcher (`Axial XY` | `Coronal ZY` | `Sagittal ZX` | `⊞ Tri-MPR`)
+  document.querySelectorAll("[data-plane]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-plane]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      activePlane = btn.dataset.plane || "axial";
+      syncSliceAxisControls();
+      fetchActiveSlice({ resetCamera: true, autoWindow: false });
+    });
+  });
+
+  // Slice Coordinate controls (Axial Layer Z / Coronal Col X / Sagittal Row Y)
   const zSlider = document.getElementById("z-slider");
-  zSlider.addEventListener("input", () => stepAxialLayerTo(Number(zSlider.value)));
-  document.getElementById("btn-z-prev").addEventListener("click", () => stepAxialLayerTo(Number(zSlider.value) - 1));
-  document.getElementById("btn-z-next").addEventListener("click", () => stepAxialLayerTo(Number(zSlider.value) + 1));
+  zSlider.addEventListener("input", () => stepSliceCoordinateTo(Number(zSlider.value), true));
+  document.getElementById("btn-z-prev").addEventListener("click", () => {
+    const step = (activePlane === "coronal" || activePlane === "sagittal") ? 16 : 1;
+    stepSliceCoordinateTo(Number(zSlider.value) - step);
+  });
+  document.getElementById("btn-z-next").addEventListener("click", () => {
+    const step = (activePlane === "coronal" || activePlane === "sagittal") ? 16 : 1;
+    stepSliceCoordinateTo(Number(zSlider.value) + step);
+  });
 
   // Attention Head controls
   const headSlider = document.getElementById("head-slider");
@@ -1416,10 +1705,12 @@
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
     if (e.key === "[" || e.key === "ArrowUp") {
       e.preventDefault();
-      stepAxialLayerTo(Number(zSlider.value) - 1);
+      const step = (activePlane === "coronal" || activePlane === "sagittal") ? 16 : 1;
+      stepSliceCoordinateTo(Number(zSlider.value) - step);
     } else if (e.key === "]" || e.key === "ArrowDown") {
       e.preventDefault();
-      stepAxialLayerTo(Number(zSlider.value) + 1);
+      const step = (activePlane === "coronal" || activePlane === "sagittal") ? 16 : 1;
+      stepSliceCoordinateTo(Number(zSlider.value) + step);
     } else if (e.key === "f" || e.key === "F") {
       fitCamera();
     } else if (e.key === "1") {
