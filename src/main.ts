@@ -14,7 +14,6 @@ import { spendMeter } from "./spend-meter.js";
 import { createDriverForModel, createDriver, defaultBaseUrl, resolveApiKey } from "./drivers/driver-factory.js";
 import { SimpleMemory } from "./memory/simple/simple-memory.js";
 import { SlidingMemory } from "./memory/sliding/sliding-memory.js";
-import { AdvancedMemory } from "./memory/experimental/advanced-memory.js";
 import { VirtualMemory } from "./memory/virtual/virtual-memory.js";
 import { FragmentationMemory } from "./memory/experimental/fragmentation-memory.js";
 import { McpManager } from "./mcp/index.js";
@@ -37,7 +36,6 @@ import { ViolationsSource } from "./memory/sensory/violations-source.js";
 import { tryCreateEmbeddingProvider } from "./memory/lib/embedding-provider.js";
 import { PageSearchIndex } from "./memory/virtual/page-search-index.js";
 import { SemanticRetrieval } from "./memory/virtual/semantic-retrieval.js";
-import { BatchSummarizer } from "./memory/virtual/batch-summarizer.js";
 import { yieldToolDefinition, executeYield } from "./tools/yield.js";
 import { groVersionToolDefinition, executeGroVersion, getGroVersion } from "./tools/version.js";
 import { memoryStatusToolDefinition, executeMemoryStatus } from "./tools/memory-status.js";
@@ -285,14 +283,10 @@ function surfaceResumeState(mem: AgentMemory, sessionCreatedAt?: string): void {
 
 interface SemanticInit {
   retrieval: SemanticRetrieval;
-  /** Start a batch re-summarization. Returns null if no embedding provider. */
-  startBatch: (summarize: (content: string, label: string) => Promise<string>, options?: { force?: boolean }) => Promise<void>;
 }
 
 /**
- * Initialize semantic retrieval if an embedding API key is available.
- * Returns null if no key found or the memory type doesn't support pages.
- * Also handles orphan shadow recovery and provides batch summarizer launch.
+ * Initialize local semantic retrieval over archived disk pages.
  */
 async function initSemanticRetrieval(mem: AgentMemory): Promise<SemanticInit | null> {
   const inner = unwrapMemory(mem);
@@ -306,12 +300,6 @@ async function initSemanticRetrieval(mem: AgentMemory): Promise<SemanticInit | n
 
   const vm = inner as VirtualMemory;
   const indexPath = join(vm.getPagesDir(), "embeddings.json");
-  const shadowPath = join(dirname(indexPath), "embeddings.shadow.json");
-
-  // Recover orphaned shadow index from a previous crash
-  if (BatchSummarizer.recoverOrphanedShadow(indexPath, shadowPath)) {
-    Logger.telemetry("[BatchSummarizer] Recovered orphaned shadow index");
-  }
 
   const searchIndex = new PageSearchIndex({ indexPath, embeddingProvider });
   await searchIndex.load();
@@ -335,35 +323,7 @@ async function initSemanticRetrieval(mem: AgentMemory): Promise<SemanticInit | n
     `[SemanticRetrieval] Enabled (${embeddingProvider.provider}/${embeddingProvider.model}, ${searchIndex.size} pages indexed)`
   );
 
-  // Batch summarizer launcher — captures idle signaling closure
-  const startBatch = async (
-    summarize: (content: string, label: string) => Promise<string>,
-    options?: { force?: boolean },
-  ) => {
-    const batch = new BatchSummarizer({
-      semanticRetrieval: retrieval,
-      embeddingProvider,
-      indexPath,
-      pagesDir: vm.getPagesDir(),
-      summarize,
-      shouldYield: () => _turnActive,
-      waitForIdle: () => new Promise<void>(resolve => {
-        const check = () => {
-          if (!_turnActive) { resolve(); return; }
-          setTimeout(check, 500);
-        };
-        check();
-      }),
-    });
-
-    Logger.telemetry("[BatchSummarizer] Starting batch re-summarization");
-    const result = await batch.run(options);
-    Logger.telemetry(
-      `[BatchSummarizer] Done: ${result.summarized} summarized, ${result.skipped} skipped, ${result.failed} failed (${result.durationMs}ms)`
-    );
-  };
-
-  return { retrieval, startBatch };
+  return { retrieval };
 }
 
 /** Module-level flag: true while a conversation turn is actively running. */
@@ -571,7 +531,7 @@ async function executeTurn(
 
     // Memory hot-swap handler
     const swapMemory = async (targetType: string): Promise<void> => {
-      const validTypes = ["sliding", "simple", "advanced", "virtual", "fragmentation", "hnsw", "perfect"];
+      const validTypes = ["sliding", "simple", "virtual", "fragmentation", "hnsw"];
       if (!validTypes.includes(targetType)) {
         Logger.error(`Stream marker: memory('${targetType}') REJECTED — valid types: ${validTypes.join(", ")}`);
         return;
@@ -592,29 +552,19 @@ async function executeTurn(
         newMemory = new SlidingMemory({
           systemPrompt: cfg.systemPrompt || undefined,
           maxChars: Math.max(1024, Math.round(cfg.contextTokens * 4.0)),
-          selfSummarize: cfg.selfSummarize,
-          driver: cfg.selfSummarize ? driver : null,
+          selfSummarize: false,
+          driver: null,
           model: activeModel,
           sessionId,
         });
       } else if (targetType === "simple") {
         newMemory = new SimpleMemory(cfg.systemPrompt || undefined);
         (newMemory as SimpleMemory).setMeta(cfg.provider, cfg.model);
-      } else if (targetType === "advanced") {
-        newMemory = new AdvancedMemory({ driver, model: activeModel, systemPrompt: cfg.systemPrompt || undefined });
       } else if (targetType === "fragmentation") {
         newMemory = new FragmentationMemory({ systemPrompt: cfg.systemPrompt || undefined });
       } else if (targetType === "hnsw") {
         const { HNSWMemory } = await import("./memory/experimental/hnsw-memory.js");
         newMemory = new HNSWMemory({ systemPrompt: cfg.systemPrompt || undefined });
-      } else if (targetType === "perfect") {
-        const { PerfectMemory } = await import("./memory/experimental/perfect-memory.js");
-        newMemory = new PerfectMemory({
-          driver,
-          summarizerModel: cfg.summarizerModel ?? cfg.model,
-          systemPrompt: cfg.systemPrompt || undefined,
-          workingMemoryTokens: cfg.contextTokens,
-        });
       } else {
         newMemory = await createMemory(cfg, driver, "virtual", sessionId); // VirtualMemory
       }
@@ -1017,24 +967,6 @@ async function executeTurn(
         } else {
           Logger.warn(`Stream marker: resize('${marker.arg}') — invalid format, expected 'channel,width,height'`);
         }
-      }
-    } else if (marker.name === "resummarize") {
-      // Trigger batch re-summarization of all pages (background, yield-aware)
-      if (semanticInit) {
-        const innerVM = unwrapMemory(memory);
-        if (innerVM instanceof VirtualMemory) {
-          const vm = innerVM as VirtualMemory;
-          const force = marker.arg === "force";
-          semanticInit.startBatch(
-            (content, label) => vm.summarizeText(content, label),
-            { force },
-          ).catch(err => {
-            Logger.warn(`[BatchSummarizer] Error: ${err}`);
-          });
-          Logger.telemetry(`Stream marker: resummarize${force ? "(force)" : ""} → batch started`);
-        }
-      } else {
-        Logger.warn("Stream marker: resummarize — semantic retrieval not available");
       }
     } else if (marker.name === "reboot") {
       Logger.warn("Stream marker: @@reboot@@ is deprecated — use the reboot tool instead");
@@ -2273,8 +2205,7 @@ async function interactive(
 
   const toolCount = mcp.getToolDefinitions().length;
   if (Logger.isVerbose()) {
-    Logger.info(C.gray(`kaldera — ${cfg.provider}/${cfg.model} [${sessionId}]`));
-    if (cfg.summarizerModel) Logger.info(C.gray(`summarizer: ${cfg.summarizerModel}`));
+    Logger.info(C.gray(`kindera — ${cfg.provider}/${cfg.model} [${sessionId}]`));
     if (toolCount > 0) Logger.info(C.gray(`${toolCount} MCP tool(s) available`));
   }
   Logger.info(C.gray("type 'exit' or Ctrl+D to quit\n"));
@@ -2500,7 +2431,7 @@ export async function main() {
     "--append-system-prompt", "--append-system-prompt-file",
     "--context-tokens", "--max-tokens", "--max-tool-rounds", "--max-turns",
     "--max-thinking-tokens", "--max-budget-usd", "--max-cost",
-    "--summarizer-model", "--output-format", "--mcp-config",
+    "--output-format", "--mcp-config",
     "--resume", "-r",
     "--max-retries", "--retry-base-ms",
     "--max-idle-nudges", "--wake-notes", "--name",

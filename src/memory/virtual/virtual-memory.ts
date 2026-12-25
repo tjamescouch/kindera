@@ -6,62 +6,16 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { userInfo, hostname, homedir } from "node:os";
-import { SummarizationQueue } from "./summarization-queue.js";
 import { Logger } from "../../logger.js";
 import { PhantomBuffer, type PhantomSnapshot } from "../lib/phantom-buffer.js";
 import { MemoryMetricsCollector } from "../lib/memory-metrics.js";
 
-// Load summarizer system prompt from markdown file (next to this module)
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const SUMMARIZER_PROMPT_PATH = join(__dirname, "summarizer-prompt.md");
-let _summarizerPromptBase: string | null = null;
-function getSummarizerPromptBase(): string {
-  if (_summarizerPromptBase === null) {
-    try {
-      _summarizerPromptBase = readFileSync(SUMMARIZER_PROMPT_PATH, "utf-8").trim();
-    } catch {
-      // Fallback if file is missing
-      _summarizerPromptBase = "You are Kaldera, condensing an earlier stretch of conversation to carry forward what mattered with the person you're with — emotional weight, disclosures, recurring through-lines, and how things felt — not a transcript. Begin with a single STATE line: where the person is · where you and they stand · what's open between you. Keep @@important@@ lines verbatim; drop @@ephemeral@@ lines; preserve @@reflect@@ notes as your own reflections.";
-    }
-  }
-  return _summarizerPromptBase;
-}
-
 /**
- * Truncate text preserving both head and tail.
- * If text fits within limit, return as-is.
- * Otherwise, keep 70% head + 30% tail with a gap marker.
- */
-function smartTruncate(text: string, limit: number): string {
-  if (text.length <= limit) return text;
-  const headSize = Math.floor(limit * 0.7);
-  const tailSize = limit - headSize - 40; // 40 chars for the gap marker
-  if (tailSize <= 0) return text.slice(0, limit);
-  const head = text.slice(0, headSize);
-  const tail = text.slice(-tailSize);
-  return head + "\n\n[... truncated middle ...]\n\n" + tail;
-}
-
-/**
- * VirtualMemory — paged context with inline refs, independent budgets, and swimlane awareness.
+ * VirtualMemory — summary-free paged context with inline refs, independent budgets, and swimlane eviction.
  *
- * Buffer layout:
- *   [system prompt]
- *   [page slot — reserved budget for loaded pages]
- *   [working memory — recent messages, older ones fade to summaries with embedded refs]
- *
- * When working memory exceeds its budget, messages are partitioned into swimlanes
- * (assistant/user/system/tool) and processed independently:
- * 1. Recent messages from each lane are preserved (minRecentPerLane)
- * 2. Older messages from each lane are saved as immutable pages on disk
- * 3. Each lane's paged messages are replaced with a compact summary containing inline  links
- *
- * The model encounters refs naturally while reading summaries and can
- * request the full page by emitting . Pages load into
- * the page slot on the next turn. If the slot is full, oldest loaded
- * page is evicted.
- *
- * No separate page index — refs are hyperlinks woven into the text.
+ * When working memory exceeds its budget, older messages are archived verbatim as
+ * immutable pages on disk (`~/.kindera/pages/`) and evicted from the active buffer
+ * with ZERO stream summaries injected into the 4,000-character context window.
  */
 
 // --- Types ---
@@ -108,16 +62,8 @@ export interface VirtualMemoryConfig {
   lowRatio?: number;
   /** System prompt */
   systemPrompt?: string;
-  /** Driver for optional self-summarization calls */
+  /** Optional driver handle (retained for API compatibility; never called for stream summaries) */
   driver?: ChatDriver;
-  /** Whether LLM summarization is enabled on page eviction (default: false unless driver supplied in tests) */
-  enableSummarization?: boolean;
-  /** Model to use for optional self-summarization */
-  summarizerModel?: string;
-  /** Enable async batch summarization */
-  enableBatchSummarization?: boolean;
-  /** Path to summarization queue (default: ~/.kindera/summarization-queue.jsonl) */
-  queuePath?: string;
   /** Enable phantom compaction (fork-based perfect recall) */
   enablePhantomCompaction?: boolean;
 }
@@ -135,10 +81,7 @@ const DEFAULTS = {
   highRatio: parseFloat(process.env.KINDERA_HIGH_RATIO ?? "0.65"),
   lowRatio: parseFloat(process.env.KINDERA_LOW_RATIO ?? "0.50"),
   systemPrompt: "",
-  summarizerModel: "bigger-lily-202m",
-  enableBatchSummarization: false,
   enablePhantomCompaction: process.env.KINDERA_PHANTOM_COMPACTION === "true",
-  queuePath: join(process.env.HOME ?? "/tmp", ".kindera", "summarization-queue.jsonl"),
   sessionId: "",
 };
 
@@ -148,10 +91,8 @@ const DEFAULTS = {
 const IMPORTANCE_KEEP_THRESHOLD = 0.7;
 
 export class VirtualMemory extends AgentMemory {
-  private cfg: Required<Omit<VirtualMemoryConfig, "driver" | "summarizerModel" | "enableSummarization">> & {
+  private cfg: Required<Omit<VirtualMemoryConfig, "driver">> & {
     driver: ChatDriver | null;
-    enableSummarization: boolean;
-    summarizerModel: string;
   };
 
   /** All known pages */
@@ -180,8 +121,6 @@ export class VirtualMemory extends AgentMemory {
 
   private model = "unknown";
   private provider = "unknown";
-  /** Summarization queue (if batch mode enabled) */
-  private summaryQueue: SummarizationQueue | null = null;
   // Phantom compaction state
   private phantomBuffer: PhantomBuffer | null = null;
   // Memory performance instrumentation
@@ -218,18 +157,10 @@ export class VirtualMemory extends AgentMemory {
       lowRatio: config.lowRatio ?? DEFAULTS.lowRatio,
       systemPrompt: config.systemPrompt ?? DEFAULTS.systemPrompt,
       driver: config.driver ?? null,
-      enableSummarization: config.enableSummarization ?? Boolean(config.driver),
-      summarizerModel: config.summarizerModel ?? DEFAULTS.summarizerModel,
-      enableBatchSummarization: config.enableBatchSummarization ?? DEFAULTS.enableBatchSummarization,
       enablePhantomCompaction: config.enablePhantomCompaction ?? DEFAULTS.enablePhantomCompaction,
-      queuePath: config.queuePath ?? DEFAULTS.queuePath,
       sessionId: config.sessionId ?? DEFAULTS.sessionId,
     };
     mkdirSync(this.cfg.pagesDir, { recursive: true });
-    // Initialize summarization queue if batch mode enabled
-    if (this.cfg.enableBatchSummarization) {
-      this.summaryQueue = new SummarizationQueue(this.cfg.queuePath);
-    }
     // Initialize phantom buffer if enabled
     if (this.cfg.enablePhantomCompaction) {
       this.phantomBuffer = new PhantomBuffer({ avgCharsPerToken: this.cfg.avgCharsPerToken });
@@ -847,32 +778,8 @@ export class VirtualMemory extends AgentMemory {
       this.metricsCollector.onPageCreated(page.id, lane ?? 'mixed', page.tokens);
     }
 
-    // Generate summary with embedded ref
-    let summary: string;
-    try {
-      if (this.cfg.enableBatchSummarization && this.summaryQueue) {
-        // Queue page for async batch summarization
-        this.summaryQueue.enqueue({
-          pageId: page.id,
-          label,
-          lane,
-          queuedAt: Date.now(),
-        });
-        // Return placeholder summary immediately (non-blocking)
-        summary = `[Pending summary: ${messages.length} messages, ${label}] `;
-      } else if (this.cfg.enableSummarization && this.cfg.driver) {
-        summary = await this.summarizeWithRef(messages, page.id, label, lane);
-      } else {
-        // Summary-free paging: archive raw page on disk without burning LLM context on prose summaries
-        summary = `[Archived ${messages.length} msgs → ${page.id}]`;
-      }
-    } catch (err: unknown) {
-      const emsg = err instanceof Error ? err.message : String(err);
-      Logger.warn(`[VirtualMemory] summarization failed: ${emsg}`);
-      summary = `[Summary of ${messages.length} messages: ${label}] `;
-    }
-
-    // Store summary on page for semantic indexing and re-save
+    // Summary-free paging: store compact label metadata on disk page (never injected as stream summary!)
+    const summary = `[Archived ${messages.length} msgs: ${label} → ${page.id}]`;
     page.summary = summary;
     this.savePage(page);
 
@@ -882,78 +789,6 @@ export class VirtualMemory extends AgentMemory {
     }
 
     return { page, summary };
-  }
-
-  private async summarizeWithRef(
-    messages: ChatMessage[],
-    pageId: string,
-    label: string,
-    lane?: "assistant" | "user" | "system",
-  ): Promise<string> {
-    // Extract importance-tagged content for special handling
-    const importantLines: string[] = [];
-    const transcript = messages.map(m => {
-      const raw = String(m.content ?? "");
-      // Hard-strip 🧠 lines before summarization
-      const stripped = raw.split("\n")
-        .filter(line => !/🧠/i.test(line))
-        .join("\n");
-      const c = stripped.slice(0, m.role === "tool" ? 1500 : 4000);
-      // Collect 🧠 lines verbatim for the summarizer header
-      for (const line of raw.split("\n")) {
-        if (/🧠/i.test(line)) {
-          importantLines.push(line.replace(/🧠/gi, "").trim());
-        }
-      }
-      // Tag messages with importance field for the summarizer
-      const imp = (m.importance ?? 0) >= IMPORTANCE_KEEP_THRESHOLD
-        ? ` [IMPORTANT=${m.importance}]` : "";
-      return `${m.role.toUpperCase()}${imp}: ${c}`;
-    }).join("\n");
-
-    const importantNote = importantLines.length > 0
-      ? `\n\nIMPORTANT — preserve these verbatim in the summary:\n${importantLines.map(l => `  • ${l}`).join("\n")}`
-      : "";
-
-    const laneNote = lane
-      ? `\n\n## Active Lane: ${lane}\nApply the lane-specific focus rules for the "${lane}" lane from the rules above.`
-      : "";
-
-    const sys: ChatMessage = {
-      role: "system",
-      from: "System",
-      content: getSummarizerPromptBase() + laneNote,
-    };
-
-    const usr: ChatMessage = {
-      role: "user",
-      from: "User",
-      content: `Summarize this conversation segment (${label}):${importantNote}\n\n${smartTruncate(transcript, 12000)}`,
-    };
-
-    const MAX_RETRIES = 2;
-    let lastErr: unknown;
-    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-      try {
-        if (attempt > 0) {
-          // Exponential backoff: 2s, 4s
-          await new Promise(r => setTimeout(r, 2000 * attempt));
-          Logger.info(`[VirtualMemory] summarizeWithRef retry ${attempt}/${MAX_RETRIES - 1} for page ${pageId}`);
-        }
-        const out = await this.cfg.driver!.chat([sys, usr], { model: this.cfg.summarizerModel });
-        let text = String((out as any)?.text ?? "").trim();
-        // Ensure ref is present
-        if (!text.includes(``)) {
-          text += `\n`;
-        }
-        return text;
-      } catch (err: unknown) {
-        lastErr = err;
-      }
-    }
-    const emsg = lastErr instanceof Error ? (lastErr as Error).message : String(lastErr);
-    Logger.warn(`[VirtualMemory] summarizeWithRef failed after ${MAX_RETRIES} attempts: ${emsg}`);
-    return `[Summary of ${messages.length} messages: ${label}] `;
   }
 
   // --- Context Assembly ---
@@ -1520,7 +1355,6 @@ export class VirtualMemory extends AgentMemory {
   }
 
   protected async onAfterAdd(): Promise<void> {
-    if (!this.cfg.driver && this.cfg.enableSummarization) return;
 
     // Compute normalized per-lane budgets
     const budgets = this.computeLaneBudgets();
@@ -1711,15 +1545,13 @@ export class VirtualMemory extends AgentMemory {
         ? assistant.filter(m => keepAssistant.includes(m) || promotedAssistant.includes(m))
         : keepAssistant;
 
-      // Create pages for each lane with older messages
-      const summaries: ChatMessage[] = [];
-      // Track which tool_call_ids ended up in which pages so the flattener
-      // can embed <ref> pointers instead of discarding data
+      // Archive evicted older messages per lane to disk pages with ZERO stream summaries
+      // injected into the active 4,000-character context buffer!
       const pagedToolCallIds = new Map<string, string>();
 
       if (finalOlderAssistant.length >= 2) {
         const label = `assistant lane ${new Date().toISOString().slice(0, 16)} (${finalOlderAssistant.length} msgs)`;
-        const { page, summary } = await this.createPageFromMessages(finalOlderAssistant, label, "assistant");
+        const { page } = await this.createPageFromMessages(finalOlderAssistant, label, "assistant");
         for (const m of finalOlderAssistant) {
           const tc = m.tool_calls;
           if (Array.isArray(tc)) {
@@ -1728,48 +1560,27 @@ export class VirtualMemory extends AgentMemory {
             }
           }
         }
-        summaries.push({
-          role: "assistant",
-          from: "VirtualMemory",
-          content: `ASSISTANT LANE SUMMARY:\n${summary}`,
-        });
       }
 
       if (olderUser.length >= 2) {
         const label = `user lane ${new Date().toISOString().slice(0, 16)} (${olderUser.length} msgs)`;
-        const { summary } = await this.createPageFromMessages(olderUser, label, "user");
-        summaries.push({
-          role: "user",
-          from: "VirtualMemory",
-          content: `USER LANE SUMMARY:\n${summary}`,
-        });
+        await this.createPageFromMessages(olderUser, label, "user");
       }
 
       if (olderSystem.length >= 2) {
         const label = `system lane ${new Date().toISOString().slice(0, 16)} (${olderSystem.length} msgs)`;
-        const { summary } = await this.createPageFromMessages(olderSystem, label, "system");
-        summaries.push({
-          role: "system",
-          from: "VirtualMemory",
-          content: `SYSTEM LANE SUMMARY:\n${summary}`,
-        });
+        await this.createPageFromMessages(olderSystem, label, "system");
       }
 
       if (olderTool.length >= 2) {
         const label = `tool lane ${new Date().toISOString().slice(0, 16)} (${olderTool.length} msgs)`;
-        const { page, summary } = await this.createPageFromMessages(olderTool, label);
+        const { page } = await this.createPageFromMessages(olderTool, label);
         for (const m of olderTool) {
           if (m.tool_call_id) pagedToolCallIds.set(m.tool_call_id, page.id);
         }
-        summaries.push({
-          role: "system",
-          from: "VirtualMemory",
-          content: `TOOL LANE SUMMARY:\n${summary}`,
-        });
       }
 
-      // Rebuild message buffer: summaries + system prompt + recent messages from each lane
-      // We need to preserve the original message order for kept messages
+      // Rebuild message buffer strictly from system prompt + kept recent messages (zero stream summaries!)
       const keptSet = new Set([
         ...sysHead,
         ...finalKeepAssistant,
@@ -1780,21 +1591,16 @@ export class VirtualMemory extends AgentMemory {
       ]);
 
       const orderedKept: ChatMessage[] = [];
-      // Collect messages added DURING compaction (not in any lane) so they aren't lost.
-      // Messages can be added via memory.add() while summarization API calls are in flight.
       const allLaneMessages = new Set([...sysHead, ...assistant, ...user, ...system, ...tool, ...other]);
       for (const m of this.messagesBuffer) {
         if (keptSet.has(m)) {
           orderedKept.push(m);
         } else if (!allLaneMessages.has(m)) {
-          // Message was added after partition() ran — preserve it
           orderedKept.push(m);
         }
       }
 
-      // Insert summaries at the beginning (after system prompt if present)
-      const rebuilt: ChatMessage[] = [...summaries, ...orderedKept];
-      this.messagesBuffer.splice(0, this.messagesBuffer.length, ...rebuilt);
+      this.messagesBuffer.splice(0, this.messagesBuffer.length, ...orderedKept);
 
       // Flatten broken tool call/result pairs into summarized assistant+tool messages.
       // This eliminates tool_calls from compacted messages so strict
@@ -2022,40 +1828,6 @@ export class VirtualMemory extends AgentMemory {
 
     results.sort((a, b) => b.matchCount - a.matchCount);
     return results;
-  }
-
-  /**
-   * Summarize raw text content using the summarizer model.
-   * Used by BatchSummarizer for re-summarizing page content.
-   */
-  async summarizeText(content: string, label: string): Promise<string> {
-    const sys: ChatMessage = {
-      role: "system",
-      from: "System",
-      content: getSummarizerPromptBase(),
-    };
-    const usr: ChatMessage = {
-      role: "user",
-      from: "User",
-      content: `Summarize this conversation segment (${label}):\n\n${content.slice(0, 12000)}`,
-    };
-    const MAX_RETRIES = 2;
-    let lastErr: unknown;
-    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-      try {
-        if (attempt > 0) {
-          await new Promise(r => setTimeout(r, 2000 * attempt));
-          Logger.info(`[VirtualMemory] summarizeText retry ${attempt}/${MAX_RETRIES - 1} for ${label}`);
-        }
-        const out = await this.cfg.driver!.chat([sys, usr], { model: this.cfg.summarizerModel });
-        return String((out as any)?.text ?? "").trim();
-      } catch (err: unknown) {
-        lastErr = err;
-      }
-    }
-    const emsg = lastErr instanceof Error ? (lastErr as Error).message : String(lastErr);
-    Logger.warn(`[VirtualMemory] summarizeText failed after ${MAX_RETRIES} attempts for ${label}: ${emsg}`);
-    return `[Summary of page: ${label}]`;
   }
 
   override getStats(): VirtualMemoryStats {

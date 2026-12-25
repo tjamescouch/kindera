@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-export interface FragmentationMemoryConfig extends Omit<VirtualMemoryConfig, "driver" | "summarizerModel"> {
+export interface FragmentationMemoryConfig extends Omit<VirtualMemoryConfig, "driver"> {
   /** Fragmenter implementation (default: RandomSamplingFragmenter) */
   fragmenter?: Fragmenter;
   /** Fragmenter configuration */
@@ -42,20 +42,16 @@ export class FragmentationMemory extends VirtualMemory {
   private avgCharsPerToken: number;
 
   constructor(config: FragmentationMemoryConfig = {}) {
-    // Convert FragmentationMemoryConfig to VirtualMemoryConfig by adding
-    // null driver and empty summarizerModel (we won't use them)
     const vmConfig: VirtualMemoryConfig = {
       ...config,
-      driver: null as any, // Cast to satisfy type — we override createPageFromMessages
-      summarizerModel: "", // Won't be used
     };
 
     super(vmConfig);
 
     this.fragmenter = config.fragmenter ?? new RandomSamplingFragmenter();
     this.fragmenterConfig = config.fragmenterConfig ?? {};
-    this.pagesDir = config.pagesDir ?? join(process.env.HOME ?? "/tmp", ".kaldera", "pages");
-    this.avgCharsPerToken = config.avgCharsPerToken ?? 2.8;
+    this.pagesDir = config.pagesDir ?? join(process.env.HOME ?? "/tmp", ".kindera", "pages");
+    this.avgCharsPerToken = config.avgCharsPerToken ?? 4.0;
   }
 
   /**

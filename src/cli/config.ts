@@ -116,9 +116,7 @@ export function loadConfig(): GroConfig {
     else if (arg === "--max-budget-usd" || arg === "--max-cost") { flags.maxBudgetUsd = args[++i]; }
     else if (arg === "--max-tier") { flags.maxTier = args[++i]; }
     else if (arg === "--providers") { flags.providers = args[++i]; }
-    else if (arg === "--summarizer-model") { flags.summarizerModel = args[++i]; }
     else if (arg === "--output-format") { flags.outputFormat = args[++i]; }
-    else if (arg === "--batch-summarization") { flags.batchSummarization = "true"; }
     else if (arg === "--no-cache") { flags.noCache = "true"; }
     else if (arg === "--mcp-config") { mcpConfigPaths.push(args[++i]); }
     else if (arg === "--autodiscover-mcp") { flags.autodiscoverMcp = "true"; }
@@ -261,7 +259,6 @@ export function loadConfig(): GroConfig {
     maxIdleNudges: parseInt(flags.maxIdleNudges || "10"),
     bash: flags.bash === "true",
     lfs: flags.lfs || process.env.KALDERA_LFS || null,
-    summarizerModel: flags.summarizerModel || process.env.AGENT_SUMMARIZER_MODEL || null,
     outputFormat: (flags.outputFormat as GroConfig["outputFormat"]) || "text",
     // Companion default: continue the latest session unless --new/--fresh is given,
     // or a specific --resume target is named. (Explicit -c/--continue is now the default.)
@@ -270,7 +267,6 @@ export function loadConfig(): GroConfig {
     sessionPersistence: flags.noSessionPersistence !== "true",
     verbose: flags.verbose === "true",
     name: flags.name || null,
-    batchSummarization: flags.batchSummarization === "true",
     showDiffs: flags.showDiffs === "true",
     mcpServers,
     maxBudgetUsd: flags.maxBudgetUsd ? parseFloat(flags.maxBudgetUsd) : null,

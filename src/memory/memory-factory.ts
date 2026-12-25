@@ -50,12 +50,7 @@ export async function createMemory(cfg: GroConfig, driver: ChatDriver, requested
     return mem;
   }
 
-  // No external APIs exist in Kindera: summarization stays off unless --self-summarize is enabled.
-  const summarizerDriver: ChatDriver | undefined = cfg.selfSummarize ? driver : undefined;
-  const effectiveSummarizerModel = cfg.summarizerModel ?? cfg.model;
-  Logger.telemetry(`Summarizer: ${cfg.selfSummarize ? `self (${effectiveSummarizerModel})` : "disabled (no summaries)"}`);
-
-  // Fragmentation memory (stochastic sampling)
+  // Fragmentation memory (stochastic sampling — zero summaries)
   if (memoryMode === "fragmentation") {
     Logger.telemetry(`${C.cyan("MemoryMode=Fragmentation")} ${C.gray(`workingMemory=${cfg.contextTokens} tokens`)}`);
     const { FragmentationMemory } = await import("./experimental/fragmentation-memory.js");
@@ -68,13 +63,11 @@ export async function createMemory(cfg: GroConfig, driver: ChatDriver, requested
     return fm;
   }
 
-  // HNSW memory (semantic similarity retrieval)
+  // HNSW memory (semantic similarity retrieval — zero summaries)
   if (memoryMode === "hnsw") {
     Logger.telemetry(`${C.cyan("MemoryMode=HNSW")} ${C.gray(`workingMemory=${cfg.contextTokens} tokens, semantic retrieval`)}`);
     const { HNSWMemory } = await import("./experimental/hnsw-memory.js");
     const hm = new HNSWMemory({
-      driver: summarizerDriver ?? driver,
-      summarizerModel: effectiveSummarizerModel,
       systemPrompt: cfg.systemPrompt || undefined,
       workingMemoryTokens: cfg.contextTokens,
     });
@@ -83,32 +76,12 @@ export async function createMemory(cfg: GroConfig, driver: ChatDriver, requested
     return hm;
   }
 
-  // PerfectMemory (fork-based persistent recall)
-  if (memoryMode === "perfect") {
-    Logger.telemetry(`${C.cyan("MemoryMode=Perfect")} ${C.gray(`workingMemory=${cfg.contextTokens} tokens, fork-based recall`)}`);
-    const { PerfectMemory } = await import("./experimental/perfect-memory.js");
-    const pm = new PerfectMemory({
-      driver: summarizerDriver ?? driver,
-      summarizerModel: effectiveSummarizerModel,
-      systemPrompt: cfg.systemPrompt || undefined,
-      workingMemoryTokens: cfg.contextTokens,
-      enableBatchSummarization: cfg.batchSummarization,
-    });
-    pm.setProvider(cfg.provider);
-    pm.setModel(cfg.model);
-    return pm;
-  }
-
-    Logger.telemetry(`${C.cyan("MemoryMode=Virtual")} ${C.gray(`workingMemory=${cfg.contextTokens} tokens, summaries=${cfg.selfSummarize ? "self" : "off"}`)}`);
+  Logger.telemetry(`${C.cyan("MemoryMode=Virtual")} ${C.gray(`workingMemory=${cfg.contextTokens} tokens (summary-free disk paging)`)}`);
   const vm = new VirtualMemory({
-    driver: summarizerDriver,
-    enableSummarization: cfg.selfSummarize,
-    summarizerModel: effectiveSummarizerModel,
     systemPrompt: cfg.systemPrompt || undefined,
     workingMemoryTokens: cfg.contextTokens,
     pageSlotTokens: Math.max(256, Math.floor(cfg.contextTokens * 0.25)),
     avgCharsPerToken: 4.0,
-    enableBatchSummarization: false,
     sessionId,
   });
   vm.setProvider(cfg.provider);

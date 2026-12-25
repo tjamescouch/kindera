@@ -28,7 +28,6 @@ export interface GroConfig {
   maxIdleNudges: number;
   bash: boolean;
   lfs: string | null;
-  summarizerModel: string | null;
   outputFormat: "text" | "json" | "stream-json";
   continueSession: boolean;
   resumeSession: string | null;
@@ -36,7 +35,6 @@ export interface GroConfig {
   verbose: boolean;
   name: string | null;
   showDiffs: boolean;
-  batchSummarization: boolean;
   mcpServers: Record<string, McpServerConfig>;
   maxBudgetUsd: number | null;
   maxTier: "low" | "mid" | "high" | null;

@@ -1,24 +1,15 @@
 /**
- * Tests for AgentMemory, SimpleMemory, and AdvancedMemory.
+ * Tests for AgentMemory, SimpleMemory, SlidingMemory, and summary-free VirtualMemory.
  */
 
 import { test, describe } from "node:test";
 import assert from "node:assert";
 import type { ChatDriver, ChatMessage, ChatOutput } from "../src/drivers/types.js";
 import { SimpleMemory } from "../src/memory/simple/simple-memory.js";
-import { AdvancedMemory } from "../src/memory/experimental/advanced-memory.js";
+import { SlidingMemory } from "../src/memory/sliding/sliding-memory.js";
 import { VirtualMemory } from "../src/memory/virtual/virtual-memory.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-/** Mock driver that returns a canned summary. */
-function mockDriver(response = "Summary bullet point."): ChatDriver {
-  return {
-    async chat(_msgs: ChatMessage[], _opts?: any): Promise<ChatOutput> {
-      return { text: response, toolCalls: [] };
-    },
-  };
-}
 
 /** Helper to build a message. */
 function msg(role: string, content: string, from?: string): ChatMessage {
@@ -70,177 +61,68 @@ describe("SimpleMemory", () => {
     assert.strictEqual(mem.messages().length, 1);
   });
 
-  test("load and save are no-ops", async () => {
+  test("load and save are no-ops when missing", async () => {
     const mem = new SimpleMemory();
     await mem.load("test-id");
     await mem.save("test-id");
-    // No error thrown
   });
 });
 
-describe("AdvancedMemory", () => {
-  test("stores messages when under budget", async () => {
-    const mem = new AdvancedMemory({
-      driver: mockDriver(),
-      model: "test-model",
-      contextTokens: 100_000,
-    });
-    await mem.add(msg("user", "hello"));
-    await mem.add(msg("assistant", "hi"));
-    const msgs = mem.messages();
-    assert.strictEqual(msgs.length, 2);
-  });
-
-  test("includes system prompt", async () => {
-    const mem = new AdvancedMemory({
-      driver: mockDriver(),
-      model: "test-model",
-      systemPrompt: "Be helpful.",
-    });
-    await mem.add(msg("user", "hello"));
-    const msgs = mem.messages();
-    assert.strictEqual(msgs[0].role, "system");
-    assert.strictEqual(msgs[0].content, "Be helpful.");
-  });
-
-  test("triggers compaction when budget exceeded", async () => {
-    const mem = new AdvancedMemory({
-      driver: mockDriver(),
-      model: "test-model",
-      contextTokens: 4096,
-      reserveHeaderTokens: 200,
-      reserveResponseTokens: 200,
-      avgCharsPerToken: 4,
-      highRatio: 0.70,
-      lowRatio: 0.50,
-      keepRecentPerLane: 2,
-    });
-
-    // Add enough messages to exceed the high watermark.
-    // Budget = 3696 tokens. High = 2587 tokens = ~10348 chars.
-    // Each msg pair ~200 chars + 64 overhead = ~264 chars.
-    // Need ~40 pairs to exceed.
-    for (let i = 0; i < 60; i++) {
-      await mem.add(msg("user", `Message number ${i} with padding text to use up token budget quickly.`));
-      await mem.add(msg("assistant", `Reply number ${i} acknowledging the user's message with detail.`));
-    }
-
-    // After compaction (summarization or pruning), buffer should be smaller
-    const msgs = mem.messages();
-    assert.ok(msgs.length < 120, `Expected compaction to reduce messages, got ${msgs.length}`);
-    // Should still have some messages (not empty)
-    assert.ok(msgs.length > 0, "Buffer should not be empty after compaction");
-  });
-
-  test("preserves system prompt during summarization", async () => {
-    const mem = new AdvancedMemory({
-      driver: mockDriver(),
-      model: "test-model",
-      systemPrompt: "Critical instruction.",
-      contextTokens: 2048,
-      avgCharsPerToken: 4,
-      keepRecentPerLane: 1,
-    });
-
-    for (let i = 0; i < 30; i++) {
-      await mem.add(msg("user", `User msg ${i} with padding to fill the budget up.`));
-      await mem.add(msg("assistant", `Assistant reply ${i} also with padding text.`));
-    }
-
-    const msgs = mem.messages();
-    const systemMsgs = msgs.filter(m => m.role === "system");
-    assert.ok(systemMsgs.length > 0, "System messages should be preserved after summarization");
-  });
-
-  test("handles tool messages", async () => {
-    const mem = new AdvancedMemory({
-      driver: mockDriver(),
-      model: "test-model",
-      contextTokens: 100_000,
-      keepRecentTools: 2,
-    });
-
-    await mem.add(msg("user", "Run the tool"));
-    await mem.add({ role: "tool", content: "tool result 1", from: "tool", tool_call_id: "tc1" });
-    await mem.add({ role: "tool", content: "tool result 2", from: "tool", tool_call_id: "tc2" });
-    await mem.add(msg("assistant", "Got it"));
-
-    const msgs = mem.messages();
-    const toolMsgs = msgs.filter(m => m.role === "tool");
-    assert.strictEqual(toolMsgs.length, 2);
-  });
-
-  test("VirtualMemory swimlane stress test (1 iteration)", async () => {
-    const pagesDir = join(tmpdir(), `vm-stress-${Date.now()}`);
+describe("Summary-Free VirtualMemory & SlidingMemory", () => {
+  test("VirtualMemory pages out older turns to disk with ZERO stream summaries in context", async () => {
+    const pagesDir = join(tmpdir(), `vm-nosum-${Date.now()}`);
     let summaryCalls = 0;
 
     const driver: ChatDriver = {
       async chat(_msgs: ChatMessage[], _opts?: any): Promise<ChatOutput> {
         summaryCalls++;
-        return { text: `Summary bullet.\n<@@pg_test@@>`, toolCalls: [] };
+        return { text: "SHOULD NEVER BE CALLED", toolCalls: [] };
       },
     };
 
     const mem = new VirtualMemory({
       pagesDir,
       driver,
-      workingMemoryTokens: 3_000,
-      pageSlotTokens: 5_000,
+      workingMemoryTokens: 800,
+      pageSlotTokens: 256,
       avgCharsPerToken: 4,
       minRecentPerLane: 2,
-      highRatio: 0.70,
+      highRatio: 0.65,
       lowRatio: 0.50,
-      systemPrompt: "You are a test assistant.",
+      systemPrompt: "You are Lily.",
     });
 
-    const before = Date.now();
-
-    // Feed one iteration of realistic mixed-lane traffic
     for (let i = 0; i < 20; i++) {
-      await mem.add(msg("user",      `User request ${i}: please do something with padding text here to consume tokens.`));
-      await mem.add(msg("assistant", `Assistant reply ${i}: acknowledging the request and providing detailed context.`));
-      if (i % 4 === 0) {
-        await mem.add(msg("system", `System notice ${i}: checkpoint or instruction update.`));
-      }
-      if (i % 5 === 0) {
-        await mem.add({ role: "tool", content: `Tool result ${i}: data payload from tool call.`, from: "tool", tool_call_id: `tc${i}` });
-      }
+      await mem.add(msg("user", `User request ${i}: please inspect this Selection Calculus module carefully.`));
+      await mem.add(msg("assistant", `Assistant reply ${i}: checked the module dimensions and confirmed alignment.`));
     }
 
-    const elapsed = Date.now() - before;
     const msgs = mem.messages();
-    const nonSys = msgs.filter(m => m.role !== "system");
-    const hasSummaries = msgs.some(m =>
+    const hasStreamSummaries = msgs.some(m =>
       typeof m.content === "string" && m.content.includes("LANE SUMMARY")
     );
 
-    console.log(`  elapsed: ${elapsed}ms | messages: ${msgs.length} | summaryCalls: ${summaryCalls} | hasSwimlanes: ${hasSummaries}`);
-
-    // Buffer should be compacted — well below the 80+ messages we added
-    assert.ok(msgs.length < 80, `Expected compaction, got ${msgs.length} messages`);
-    assert.ok(msgs.length > 0, "Buffer should not be empty");
-    // System prompt should survive
-    assert.ok(msgs.some(m => m.role === "system" && m.content === "You are a test assistant."), "System prompt must be preserved");
-    // At least one summarization should have fired
-    assert.ok(summaryCalls > 0, `Expected summarization calls, got ${summaryCalls}`);
-    // Lane summaries should appear in buffer
-    assert.ok(hasSummaries, "Expected swimlane summary messages in buffer");
+    assert.strictEqual(summaryCalls, 0, "VirtualMemory must NEVER call driver for stream summaries");
+    assert.strictEqual(hasStreamSummaries, false, "Zero LANE SUMMARY blocks may flood the context");
+    assert.ok(msgs.length < 40, `Expected compaction to evict older turns, got ${msgs.length}`);
+    assert.ok(msgs.some(m => m.role === "system" && m.content === "You are Lily."));
+    assert.ok(mem.getPageCount() > 0, "Evicted turns must be archived to disk pages");
   });
 
-  test("config clamps extreme values", async () => {
-    // This shouldn't throw — extreme values get clamped
-    const mem = new AdvancedMemory({
-      driver: mockDriver(),
-      model: "test-model",
-      contextTokens: 100,       // gets clamped to 2048
-      highRatio: 99,             // clamped to 0.95
-      lowRatio: -5,              // clamped to 0.35
-      summaryRatio: 999,         // clamped to 0.50
-      avgCharsPerToken: 0.1,     // clamped to 1.5
-      keepRecentPerLane: -1,     // clamped to 1
-      keepRecentTools: -10,      // clamped to 0
+  test("SlidingMemory strictly respects 4,000-character window without summary messages", async () => {
+    const mem = new SlidingMemory({
+      systemPrompt: "You are Lily.",
+      maxChars: 4000,
+      pagesDir: join(tmpdir(), `sliding-4k-${Date.now()}`),
     });
-    await mem.add(msg("user", "still works"));
-    assert.strictEqual(mem.messages().length, 1);
+
+    for (let i = 0; i < 30; i++) {
+      await mem.add(msg("user", `Turn ${i}: ` + "a".repeat(160)));
+      await mem.add(msg("assistant", `Reply ${i}: ` + "b".repeat(160)));
+    }
+
+    const stats = mem.getStats();
+    assert.ok(stats.activeChars <= 4000, `Expected <= 4000 chars, got ${stats.activeChars}`);
+    assert.ok(stats.archivedPages > 0);
   });
 });
