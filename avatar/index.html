@@ -577,7 +577,10 @@ primitiveFace.setVisible(true); // on from the start — zero-latency default
 // --- optional VRM mesh (drop-in, see avatar/MESH_INTERFACE.md) -------------
 // Loaded async and only if /config reports one configured; `vrm`/`headBone` stay
 // null otherwise, and the primitive face above just keeps rendering.
-let vrm = null, headBone = null, chestBone = null, vrmConfigured = false;
+let vrm = null, headBone = null, neckBone = null, chestBone = null, spineBone = null, hipsBone = null, vrmConfigured = false;
+let bodyBones = {};
+let hipsBaseY = null;
+let gestureEnv = 0;
 const gazeTargetObj = new THREE.Object3D();
 const gazeBase = new THREE.Vector3(0, 1.4, 2); // reset to her actual head pos once loaded
 scene.add(gazeTargetObj);
@@ -605,8 +608,26 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
       const FACING = 1;
 
       headBone = vrm.humanoid?.getNormalizedBoneNode("head") || null;
+      neckBone = vrm.humanoid?.getNormalizedBoneNode("neck") || null;
       chestBone = vrm.humanoid?.getNormalizedBoneNode("upperChest")
         || vrm.humanoid?.getNormalizedBoneNode("chest") || null;
+      spineBone = vrm.humanoid?.getNormalizedBoneNode("spine") || null;
+      hipsBone = vrm.humanoid?.getNormalizedBoneNode("hips") || null;
+      if (hipsBone) hipsBaseY = hipsBone.position.y;
+
+      const boneNames = [
+        "leftShoulder", "rightShoulder",
+        "leftUpperArm", "rightUpperArm",
+        "leftLowerArm", "rightLowerArm",
+        "leftHand", "rightHand",
+        "leftUpperLeg", "rightUpperLeg",
+        "leftLowerLeg", "rightLowerLeg",
+        "leftFoot", "rightFoot",
+      ];
+      bodyBones = {};
+      for (const bn of boneNames) {
+        bodyBones[bn] = vrm.humanoid?.getNormalizedBoneNode(bn) || null;
+      }
       if (headBone) {
         const headPos = new THREE.Vector3();
         headBone.getWorldPosition(headPos);
@@ -646,18 +667,41 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
         }
       }
 
-      // VRM avatars load in the raw T-pose bind (no idle animation driving the
-      // arms) — drop them to a relaxed A-pose at the sides.
-      const restArm = (name, z) => {
-        const bone = vrm.humanoid?.getNormalizedBoneNode(name);
-        if (bone) bone.rotation.z = z;
-      };
-      // Sign convention follows the mesh's facing: for a +Z-facing VRM1 mesh the
-      // left arm lies along +X, so negative Z-rotation drops it to the side.
-      restArm("leftUpperArm", -FACING * 65 * Math.PI / 180);
-      restArm("rightUpperArm", FACING * 65 * Math.PI / 180);
-      restArm("leftLowerArm", -FACING * 5 * Math.PI / 180);
-      restArm("rightLowerArm", FACING * 5 * Math.PI / 180);
+      // Natural relaxed hand & finger curl so fingers never splay in a rigid T-pose paddle!
+      const fingerGroups = [
+        ["Index", 0.22],
+        ["Middle", 0.30],
+        ["Ring", 0.37],
+        ["Little", 0.44],
+      ];
+      for (const [fg, curl] of fingerGroups) {
+        for (const [seg, mult] of [["Proximal", 1.0], ["Intermediate", 0.85], ["Distal", 0.55]]) {
+          const lNode = vrm.humanoid?.getNormalizedBoneNode(`left${fg}${seg}`);
+          const rNode = vrm.humanoid?.getNormalizedBoneNode(`right${fg}${seg}`);
+          if (lNode) lNode.rotation.z = -FACING * curl * mult;
+          if (rNode) rNode.rotation.z = FACING * curl * mult;
+        }
+      }
+      for (const [seg, thCurl] of [["Metacarpal", 0.16], ["Proximal", 0.22], ["Distal", 0.18]]) {
+        const lTh = vrm.humanoid?.getNormalizedBoneNode(`leftThumb${seg}`);
+        const rTh = vrm.humanoid?.getNormalizedBoneNode(`rightThumb${seg}`);
+        if (lTh) { lTh.rotation.y = -FACING * thCurl; lTh.rotation.z = -FACING * thCurl * 0.5; }
+        if (rTh) { rTh.rotation.y = FACING * thCurl; rTh.rotation.z = FACING * thCurl * 0.5; }
+      }
+
+      // Seed initial relaxed contrapposto & soft bent-elbow pose immediately on load
+      if (bodyBones.leftUpperArm) {
+        bodyBones.leftUpperArm.rotation.set(-0.14, 0.04, -FACING * 73 * Math.PI / 180);
+      }
+      if (bodyBones.rightUpperArm) {
+        bodyBones.rightUpperArm.rotation.set(-0.18, -0.05, FACING * 75 * Math.PI / 180);
+      }
+      if (bodyBones.leftLowerArm) {
+        bodyBones.leftLowerArm.rotation.set(0.04, -FACING * 0.44, FACING * 0.12);
+      }
+      if (bodyBones.rightLowerArm) {
+        bodyBones.rightLowerArm.rotation.set(0.06, FACING * 0.54, -FACING * 0.15);
+      }
     },
     undefined,
     (err) => console.error("VRM load failed, staying on the built-in face:", err),
@@ -1924,9 +1968,9 @@ function frame() {
     const organicYaw = Math.sin(t * 0.062) * 0.012 + gazeCurX * 0.22;
 
     if (headBone) {
-      const pitchGoal = clamp(-cur.pitch * 0.75 + organicPitch, -0.055, 0.055);
-      const rollGoal = clamp(cur.roll * 0.75 + organicRoll, -0.048, 0.048);
-      const yawGoal = clamp(organicYaw, -0.038, 0.038);
+      const pitchGoal = clamp(-cur.pitch * 0.75 + organicPitch, -0.065, 0.065);
+      const rollGoal = clamp(cur.roll * 0.75 + organicRoll, -0.055, 0.055);
+      const yawGoal = clamp(organicYaw, -0.045, 0.045);
       [headPitchCur, headPitchVel] = stepViscousHoney(
         headPitchCur, headPitchVel, pitchGoal, dt, HONEY_PULL, HONEY_VISCOSITY, MAX_HEAD_SPEED, MAX_HEAD_ACCEL
       );
@@ -1936,14 +1980,112 @@ function frame() {
       [headYawCur, headYawVel] = stepViscousHoney(
         headYawCur, headYawVel, yawGoal, dt, HONEY_PULL * 0.85, HONEY_VISCOSITY, MAX_HEAD_SPEED * 0.75, MAX_HEAD_ACCEL * 0.75
       );
-      headBone.rotation.x = headPitchCur;
-      headBone.rotation.z = headRollCur;
-      headBone.rotation.y = headYawCur;
+      if (neckBone) {
+        neckBone.rotation.x = headPitchCur * 0.36;
+        neckBone.rotation.z = headRollCur * 0.36;
+        neckBone.rotation.y = headYawCur * 0.38;
+        headBone.rotation.x = headPitchCur * 0.64;
+        headBone.rotation.z = headRollCur * 0.64;
+        headBone.rotation.y = headYawCur * 0.62;
+      } else {
+        headBone.rotation.x = headPitchCur;
+        headBone.rotation.z = headRollCur;
+        headBone.rotation.y = headYawCur;
+      }
     }
 
-    // Continuous phase-integrated chest breathing (zero frequency-derivative jumps!)
+    // Continuous phase-integrated breathing + viscous full-body contrapposto & speaking gestures
     const breathe = Math.sin(breathPhase);
-    if (chestBone) chestBone.rotation.x = breathe * 0.0045;
+    const sway = Math.sin(t * 0.22);          // ~28.5s slow weight-shift cycle
+    const sway2 = Math.sin(t * 0.14 + 1.1);   // ~44.8s subtle torso turn cycle
+    const gestTarget = speaking ? (0.65 + 0.35 * clamp(aa * 1.4, 0, 1)) : (0.14 * clamp(curExpr.happy + curExpr.surprised, 0, 1));
+    gestureEnv = lerp(gestureEnv, gestTarget, 1 - Math.exp(-dt * 1.35));
+    const kBody = 1 - Math.exp(-dt * 1.45);
+
+    if (hipsBone) {
+      if (hipsBaseY !== null) {
+        hipsBone.position.y = lerp(hipsBone.position.y, hipsBaseY - 0.004 * Math.abs(sway), kBody);
+      }
+      hipsBone.position.x = lerp(hipsBone.position.x, 0.014 + sway * 0.016, kBody);
+      hipsBone.rotation.z = lerp(hipsBone.rotation.z, -0.020 - sway * 0.022, kBody);
+      hipsBone.rotation.y = lerp(hipsBone.rotation.y, 0.032 + sway2 * 0.026, kBody);
+    }
+    if (spineBone) {
+      // Natural S-curve counter-tilt so her torso balances softly over her hips
+      spineBone.rotation.z = lerp(spineBone.rotation.z, 0.016 + sway * 0.019, kBody);
+      spineBone.rotation.x = lerp(spineBone.rotation.x, 0.016 + breathe * 0.006 - gestureEnv * 0.014, kBody);
+      spineBone.rotation.y = lerp(spineBone.rotation.y, -0.018 - sway2 * 0.015, kBody);
+    }
+    if (chestBone) {
+      // Negative X opens/lifts the ribcage gently on inhale (+Y leans slightly -Z)
+      chestBone.rotation.x = lerp(chestBone.rotation.x, -breathe * 0.009 - gestureEnv * 0.008, kBody);
+      chestBone.rotation.z = lerp(chestBone.rotation.z, sway * 0.008, kBody);
+    }
+
+    // Shoulders rise subtly on inhale and relax on exhale
+    if (bodyBones.leftShoulder) {
+      bodyBones.leftShoulder.rotation.z = lerp(bodyBones.leftShoulder.rotation.z, -0.045 + breathe * 0.010, kBody);
+    }
+    if (bodyBones.rightShoulder) {
+      bodyBones.rightShoulder.rotation.z = lerp(bodyBones.rightShoulder.rotation.z, 0.052 - breathe * 0.010, kBody);
+    }
+
+    // Asymmetric relaxed arms with bent elbows + slow conversational hand cadence when speaking
+    const gWaveR = Math.sin(t * 1.15) * gestureEnv;
+    const gWaveL = Math.sin(t * 0.88 + 1.9) * gestureEnv;
+    if (bodyBones.leftUpperArm) {
+      bodyBones.leftUpperArm.rotation.x = lerp(bodyBones.leftUpperArm.rotation.x, -0.14 - gestureEnv * 0.08 - gWaveL * 0.035, kBody);
+      bodyBones.leftUpperArm.rotation.y = lerp(bodyBones.leftUpperArm.rotation.y, 0.04 + sway * 0.02, kBody);
+      bodyBones.leftUpperArm.rotation.z = lerp(bodyBones.leftUpperArm.rotation.z, -(73.5 * Math.PI / 180) + breathe * 0.010 + gestureEnv * 0.04, kBody);
+    }
+    if (bodyBones.rightUpperArm) {
+      bodyBones.rightUpperArm.rotation.x = lerp(bodyBones.rightUpperArm.rotation.x, -0.19 - gestureEnv * 0.13 - gWaveR * 0.05, kBody);
+      bodyBones.rightUpperArm.rotation.y = lerp(bodyBones.rightUpperArm.rotation.y, -0.06 + sway2 * 0.025, kBody);
+      bodyBones.rightUpperArm.rotation.z = lerp(bodyBones.rightUpperArm.rotation.z, (75.0 * Math.PI / 180) - breathe * 0.010 - gestureEnv * 0.055, kBody);
+    }
+    if (bodyBones.leftLowerArm) {
+      bodyBones.leftLowerArm.rotation.x = lerp(bodyBones.leftLowerArm.rotation.x, 0.05 + gestureEnv * 0.06, kBody);
+      bodyBones.leftLowerArm.rotation.y = lerp(bodyBones.leftLowerArm.rotation.y, -0.44 - gestureEnv * 0.16 - gWaveL * 0.07, kBody);
+      bodyBones.leftLowerArm.rotation.z = lerp(bodyBones.leftLowerArm.rotation.z, 0.13 + sway * 0.02, kBody);
+    }
+    if (bodyBones.rightLowerArm) {
+      bodyBones.rightLowerArm.rotation.x = lerp(bodyBones.rightLowerArm.rotation.x, 0.07 + gestureEnv * 0.09, kBody);
+      bodyBones.rightLowerArm.rotation.y = lerp(bodyBones.rightLowerArm.rotation.y, 0.56 + gestureEnv * 0.24 + gWaveR * 0.10, kBody);
+      bodyBones.rightLowerArm.rotation.z = lerp(bodyBones.rightLowerArm.rotation.z, -0.16 + sway * 0.02, kBody);
+    }
+    if (bodyBones.leftHand) {
+      bodyBones.leftHand.rotation.z = lerp(bodyBones.leftHand.rotation.z, -0.08 + gWaveL * 0.06, kBody);
+      bodyBones.leftHand.rotation.x = lerp(bodyBones.leftHand.rotation.x, 0.06 + gestureEnv * 0.08, kBody);
+    }
+    if (bodyBones.rightHand) {
+      bodyBones.rightHand.rotation.z = lerp(bodyBones.rightHand.rotation.z, 0.10 - gWaveR * 0.08, kBody);
+      bodyBones.rightHand.rotation.x = lerp(bodyBones.rightHand.rotation.x, 0.08 + gestureEnv * 0.11, kBody);
+    }
+
+    // Soft contrapposto knee relaxation (for -Y leg bones: negative X = thigh forward +Z, positive X = knee bends shin back -Z)
+    const rightRelax = clamp(0.5 - sway * 0.35, 0.15, 0.85);
+    const leftRelax = clamp(0.5 + sway * 0.35, 0.15, 0.85);
+    if (bodyBones.rightUpperLeg) {
+      bodyBones.rightUpperLeg.rotation.x = lerp(bodyBones.rightUpperLeg.rotation.x, -0.06 * rightRelax, kBody);
+      bodyBones.rightUpperLeg.rotation.z = lerp(bodyBones.rightUpperLeg.rotation.z, 0.016, kBody);
+    }
+    if (bodyBones.rightLowerLeg) {
+      bodyBones.rightLowerLeg.rotation.x = lerp(bodyBones.rightLowerLeg.rotation.x, 0.12 * rightRelax, kBody);
+    }
+    if (bodyBones.rightFoot) {
+      bodyBones.rightFoot.rotation.x = lerp(bodyBones.rightFoot.rotation.x, -0.06 * rightRelax, kBody);
+    }
+    if (bodyBones.leftUpperLeg) {
+      bodyBones.leftUpperLeg.rotation.x = lerp(bodyBones.leftUpperLeg.rotation.x, -0.045 * leftRelax, kBody);
+      bodyBones.leftUpperLeg.rotation.z = lerp(bodyBones.leftUpperLeg.rotation.z, -0.014, kBody);
+    }
+    if (bodyBones.leftLowerLeg) {
+      bodyBones.leftLowerLeg.rotation.x = lerp(bodyBones.leftLowerLeg.rotation.x, 0.09 * leftRelax, kBody);
+    }
+    if (bodyBones.leftFoot) {
+      bodyBones.leftFoot.rotation.x = lerp(bodyBones.leftFoot.rotation.x, -0.045 * leftRelax, kBody);
+    }
+
     vrm.scene.position.y = 0;
 
     key.intensity = 1.4 + Math.max(0, curExpr.happy) * 0.4;
