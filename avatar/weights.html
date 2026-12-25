@@ -250,7 +250,7 @@
       <span>Online ΔW Updates: <b id="hdr-updates" style="color:#6ee7b7">0</b></span>
     </div>
     <div class="hdr-actions">
-      <button class="btn" id="btn-live-poll" title="Continuously refresh slice while Lily plays games">⟳ Live Follow: ON</button>
+      <button class="btn" id="btn-live-poll" title="Continuously refresh active slice while Lily plays games">⟳ Live Follow: OFF</button>
       <button class="btn" id="btn-refresh" title="Reload active tensor slice from live model RAM">↻ Reload</button>
       <button class="btn" id="btn-reset-dw" title="Reset online ΔW weights back to Round-24 checkpoint anchor">↺ Reset ΔW</button>
       <button class="btn amber" id="btn-expand-full" title="Toggle between split-screen alongside Lily and full-page CT workstation">⛶ Full Page</button>
@@ -460,21 +460,61 @@
   let axialColsRef = 7168;
   let wheelScrollsZ = true;
 
-  // Loaded slice buffer (primary plane; in "tri" mode this is Axial, plus Coronal & Sagittal buffers)
-  let sliceData = null; // Float32Array
-  let sliceMeta = null; // { rows, cols, min, max, mean, std, ... }
+  // Strict fixed-capacity preallocated buffers in Chrome (8.0 MiB primary + 1.0 MiB MPR sub-panes = ZERO heap growth!)
+  const MAX_PRIMARY_VOXELS = 2097152;
+  const MAX_SUB_VOXELS = 262144;
+  const fixedPrimaryF32 = new Float32Array(MAX_PRIMARY_VOXELS);
+  const fixedPrimaryU8 = new Uint8Array(fixedPrimaryF32.buffer);
+  const fixedCorF32 = new Float32Array(MAX_SUB_VOXELS);
+  const fixedCorU8 = new Uint8Array(fixedCorF32.buffer);
+  const fixedSagF32 = new Float32Array(MAX_SUB_VOXELS);
+  const fixedSagU8 = new Uint8Array(fixedSagF32.buffer);
+  const fixedHistBins = new Float64Array(180);
+
+  // Zero-alloc typed subarray views into the fixed buffers above
+  let sliceData = null; // Float32Array subarray view
+  let sliceMeta = null;
   let corData = null, corMeta = null;
   let sagData = null, sagMeta = null;
+  let histBins = null;
+  let histMin = -0.1;
+  let histMax = 0.1;
   const corCanvas = document.createElement("canvas");
   const corCtx = corCanvas.getContext("2d");
+  let corImgCache = null, corPixels32 = null;
   const sagCanvas = document.createElement("canvas");
   const sagCtx = sagCanvas.getContext("2d");
+  let sagImgCache = null, sagPixels32 = null;
   let triBoxes = { axial: null, coronal: null, sagittal: null };
   let mprSubAbort = null;
   let sliderThrottleTimer = null;
-  let histBins = null;  // Float64Array(180)
-  let histMin = -0.1;
-  let histMax = 0.1;
+
+  async function readStreamIntoFixedU8(resp, dstU8, dstF32) {
+    if (!resp.body || !resp.body.getReader) {
+      const ab = await resp.arrayBuffer();
+      const nBytes = Math.min(ab.byteLength, dstU8.byteLength);
+      dstU8.set(new Uint8Array(ab, 0, nBytes), 0);
+      return dstF32.subarray(0, nBytes >> 2);
+    }
+    const reader = resp.body.getReader();
+    let offset = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength) {
+        const take = Math.min(value.byteLength, dstU8.byteLength - offset);
+        if (take > 0) {
+          dstU8.set(take === value.byteLength ? value : value.subarray(0, take), offset);
+          offset += take;
+        }
+        if (offset >= dstU8.byteLength) {
+          try { await reader.cancel(); } catch {}
+          break;
+        }
+      }
+    }
+    return dstF32.subarray(0, offset >> 2);
+  }
 
   // Radiology Window Level (WL) & Window Width (WW)
   let wl = 0.0;
@@ -590,22 +630,27 @@
     colorbarCtx.putImageData(img, 0, 0);
   }
 
-  // --- Windowing: Float32Array -> Offscreen ImageData ----------------------
-  function paintBufferToCanvas(buf, meta, targetCv, targetCtx) {
+  // --- Windowing: Float32Array -> Cached Offscreen ImageData (zero per-frame allocs!) ---
+  function paintBufferToCanvas(buf, meta, targetCv, targetCtx, which) {
     if (!buf || !meta) return;
     const rows = meta.rows, cols = meta.cols;
-    if (targetCv.width !== cols || targetCv.height !== rows) {
+    let img = which === "cor" ? corImgCache : sagImgCache;
+    let dst = which === "cor" ? corPixels32 : sagPixels32;
+    if (targetCv.width !== cols || targetCv.height !== rows || !img) {
       targetCv.width = cols;
       targetCv.height = rows;
+      img = targetCtx.createImageData(cols, rows);
+      dst = new Uint32Array(img.data.buffer);
+      if (which === "cor") { corImgCache = img; corPixels32 = dst; }
+      else { sagImgCache = img; sagPixels32 = dst; }
     }
-    const img = targetCtx.createImageData(cols, rows);
-    const dst = new Uint32Array(img.data.buffer);
     const safeWW = Math.max(1e-12, ww);
     const low = wl - safeWW * 0.5;
     const scale = (LUT_SIZE - 1) / safeWW;
     const lut = colorLut;
     const maxIdx = LUT_SIZE - 1;
-    for (let i = 0; i < buf.length; i++) {
+    const n = Math.min(buf.length, dst.length);
+    for (let i = 0; i < n; i++) {
       let idx = ((buf[i] - low) * scale) | 0;
       if (idx < 0) idx = 0;
       else if (idx > maxIdx) idx = maxIdx;
@@ -641,8 +686,8 @@
     }
     offCtx.putImageData(offImageData, 0, 0);
     if (activePlane === "tri") {
-      paintBufferToCanvas(corData, corMeta, corCanvas, corCtx);
-      paintBufferToCanvas(sagData, sagMeta, sagCanvas, sagCtx);
+      paintBufferToCanvas(corData, corMeta, corCanvas, corCtx, "cor");
+      paintBufferToCanvas(sagData, sagMeta, sagCanvas, sagCtx, "sag");
     }
     updateWindowReadouts();
     renderViewport();
@@ -877,7 +922,8 @@
   // --- Histogram & Window Ramp Overlay -------------------------------------
   function computeHistogram() {
     if (!sliceData || sliceData.length === 0) return;
-    const bins = new Float64Array(180);
+    const bins = fixedHistBins;
+    bins.fill(0);
     let mn = sliceMeta.min;
     let mx = sliceMeta.max;
     if (mx - mn < 1e-9) {
@@ -1250,12 +1296,15 @@
       if (!rCor.ok || !rSag.ok || sig.aborted) return;
       const mCor = JSON.parse(rCor.headers.get("X-Tensor-Meta") || "null");
       const mSag = JSON.parse(rSag.headers.get("X-Tensor-Meta") || "null");
-      const [bCor, bSag] = await Promise.all([rCor.arrayBuffer(), rSag.arrayBuffer()]);
+      const [vCor, vSag] = await Promise.all([
+        readStreamIntoFixedU8(rCor, fixedCorU8, fixedCorF32),
+        readStreamIntoFixedU8(rSag, fixedSagU8, fixedSagF32),
+      ]);
       if (sig.aborted) return;
-      corData = new Float32Array(bCor); corMeta = mCor;
-      sagData = new Float32Array(bSag); sagMeta = mSag;
-      paintBufferToCanvas(corData, corMeta, corCanvas, corCtx);
-      paintBufferToCanvas(sagData, sagMeta, sagCanvas, sagCtx);
+      corData = vCor; corMeta = mCor;
+      sagData = vSag; sagMeta = mSag;
+      paintBufferToCanvas(corData, corMeta, corCanvas, corCtx, "cor");
+      paintBufferToCanvas(sagData, sagMeta, sagCanvas, sagCtx, "sag");
       renderViewport();
     } catch (e) {
       if (e && e.name === "AbortError") return;
@@ -1283,11 +1332,11 @@
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const metaRaw = resp.headers.get("X-Tensor-Meta");
       const meta = metaRaw ? JSON.parse(metaRaw) : null;
-      const buf = await resp.arrayBuffer();
+      const viewF32 = await readStreamIntoFixedU8(resp, fixedPrimaryU8, fixedPrimaryF32);
       if (sig.aborted) return;
 
       const prevShapeKey = sliceMeta ? `${sliceMeta.plane}:${sliceMeta.rows}x${sliceMeta.cols}` : "";
-      sliceData = new Float32Array(buf);
+      sliceData = viewF32;
       sliceMeta = meta;
       if (Array.isArray(meta.axial_shape) && meta.axial_shape.length === 2) {
         axialRowsRef = meta.axial_shape[0];
@@ -1674,7 +1723,8 @@
 
   const isEmbedded = new URLSearchParams(location.search).get("embed") === "1";
   if (isEmbedded) document.body.classList.add("embedded");
-  let liveFollowSse = true;
+  let liveFollowSse = false;
+  let lastLiveFetchMs = 0;
 
   const btnExpandFull = document.getElementById("btn-expand-full");
   if (btnExpandFull) {
@@ -1693,17 +1743,16 @@
         btnExpandFull.textContent = ev.data.full ? "◧ Split w/ Lily" : "⛶ Full Page";
       }
       setTimeout(() => { resizeViewportCanvas(); fitCamera(); }, 40);
-    } else if (ev.data.type === "kindera-mech-update" && liveFollowSse) {
+    } else if (ev.data.type === "kindera-mech-update") {
       if (typeof ev.data.updateCount === "number") {
-        const curT = tensors.find((t) => t.name === activeName);
-        if (curT && curT.is_activation) {
-          fetchActiveSlice({ resetCamera: false, autoWindow: false });
-        } else if (ev.data.updateCount !== lastSeenUpdateCount) {
-          lastSeenUpdateCount = ev.data.updateCount;
-          if (activeMode === "dw" || activeName === "out0.Wo" || activeName.endsWith(".W2")) {
+        document.getElementById("hdr-updates").textContent = String(ev.data.updateCount);
+        const nowMs = performance.now();
+        if (liveFollowSse && !document.hidden && nowMs - lastLiveFetchMs > 3000) {
+          const curT = tensors.find((t) => t.name === activeName);
+          if ((curT && curT.is_activation) || (ev.data.updateCount !== lastSeenUpdateCount && (activeMode === "dw" || activeName === "out0.Wo" || activeName.endsWith(".W2")))) {
+            lastSeenUpdateCount = ev.data.updateCount;
+            lastLiveFetchMs = nowMs;
             fetchActiveSlice({ resetCamera: false, autoWindow: activeMode === "dw" });
-          } else {
-            document.getElementById("hdr-updates").textContent = String(ev.data.updateCount);
           }
         }
       }
@@ -1711,7 +1760,6 @@
   });
 
   const btnPoll = document.getElementById("btn-live-poll");
-  btnPoll.classList.add("active");
   btnPoll.addEventListener("click", () => {
     liveFollowSse = !liveFollowSse;
     if (liveFollowSse) {

@@ -838,6 +838,17 @@ async function pumpSpeech() {
   if (speechQueue.length) pumpSpeech();
   else { speaking = false; mouthDrive = 0; }
 }
+let sharedLilyAnalyser = null;
+const sharedAnalyserData = new Float32Array(512);
+function getLilyAnalyser(ctx) {
+  if (!sharedLilyAnalyser) {
+    sharedLilyAnalyser = ctx.createAnalyser();
+    sharedLilyAnalyser.fftSize = 512;
+    sharedLilyAnalyser.connect(ctx.destination);
+  }
+  return sharedLilyAnalyser;
+}
+
 async function speakLocalWav(clean, marks, speaker = "lily") {
   const ctx = ensureAudioCtx();
   if (ctx.state === "suspended") {
@@ -857,42 +868,45 @@ async function speakLocalWav(clean, marks, speaker = "lily") {
   src.buffer = buf;
   activeWavSource = src;
 
-  if (speaker === "lily") {
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 512;
-    src.connect(analyser);
-    analyser.connect(ctx.destination);
+  try {
+    if (speaker === "lily") {
+      const analyser = getLilyAnalyser(ctx);
+      src.connect(analyser);
 
-    const durMs = buf.duration * 1000;
-    const timers = marks.map((mk) => setTimeout(() => {
-      for (const p of mk.pulses) pulseExpr(p.dim, p.intensity);
-    }, durMs * (mk.offset / Math.max(1, clean.length))));
+      const durMs = buf.duration * 1000;
+      const timers = marks.map((mk) => setTimeout(() => {
+        for (const p of mk.pulses) pulseExpr(p.dim, p.intensity);
+      }, durMs * (mk.offset / Math.max(1, clean.length))));
 
-    kokoroPlaying = true;
-    const data = new Float32Array(analyser.fftSize);
-    (function amp() {
-      if (!kokoroPlaying) return;
-      analyser.getFloatTimeDomainData(data);
-      let sum = 0;
-      for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
-      mouthDrive = clamp(Math.sqrt(sum / data.length) * 9.5, 0, 1);
-      requestAnimationFrame(amp);
-    })();
+      kokoroPlaying = true;
+      (function amp() {
+        if (!kokoroPlaying) return;
+        analyser.getFloatTimeDomainData(sharedAnalyserData);
+        let sum = 0;
+        for (let i = 0; i < sharedAnalyserData.length; i++) sum += sharedAnalyserData[i] * sharedAnalyserData[i];
+        mouthDrive = clamp(Math.sqrt(sum / sharedAnalyserData.length) * 9.5, 0, 1);
+        requestAnimationFrame(amp);
+      })();
 
-    await new Promise((resolve) => { src.onended = resolve; src.start(); });
+      await new Promise((resolve) => { src.onended = resolve; src.start(); });
+      for (const t of timers) clearTimeout(t);
+    } else {
+      // Zork Dungeon Master / Sam / Referee narrating: Lily listens with lips closed!
+      speaking = false;
+      mouthDrive = 0;
+      src.connect(ctx.destination);
+      await new Promise((resolve) => { src.onended = resolve; src.start(); });
+    }
+  } finally {
+    try { src.disconnect(); } catch {}
+    try { src.buffer = null; } catch {}
     if (activeWavSource === src) {
       activeWavSource = null;
-      kokoroPlaying = false;
-      mouthDrive = 0;
+      if (speaker === "lily") {
+        kokoroPlaying = false;
+        mouthDrive = 0;
+      }
     }
-    for (const t of timers) clearTimeout(t);
-  } else {
-    // Zork Dungeon Master / Sam / Referee narrating: Lily listens with lips closed!
-    speaking = false;
-    mouthDrive = 0;
-    src.connect(ctx.destination);
-    await new Promise((resolve) => { src.onended = resolve; src.start(); });
-    if (activeWavSource === src) activeWavSource = null;
   }
 }
 
