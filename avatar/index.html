@@ -35,31 +35,62 @@
     border-color: #7fffe8;
   }
   #yt-play-btn svg { width: 38px; height: 38px; margin-left: 4px; fill: #e6f7f4; }
-  #zork-toggle {
-    position: fixed; left: 14px; top: 12px; color: #fbbf24;
-    font: 12px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .04em;
-    cursor: pointer; z-index: 30; background: rgba(20,18,10,.86);
-    border: 1px solid rgba(251,191,36,.45); padding: 5px 12px; border-radius: 999px;
-    box-shadow: 0 0 14px rgba(251,191,36,.14); transition: transform .15s, border-color .2s;
+  :root {
+    --split-left: 50vw;
+    --pane-width: 50vw;
+    --divider-left: 50vw;
   }
-  #zork-toggle:hover { transform: translateY(-1px); border-color: #fbbf24; }
-  body.game-open #eye { right: calc(54vw + 14px); }
-  body.game-open #heartbeat { right: calc(54vw + 14px); }
+  body.resizing-split { user-select: none !important; cursor: col-resize !important; }
+  body.resizing-split iframe { pointer-events: none !important; }
+  #split-divider {
+    position: fixed; top: 0; bottom: 0; left: var(--divider-left, 50vw);
+    width: 16px; transform: translateX(-50%);
+    z-index: 48; cursor: col-resize; display: none;
+    align-items: center; justify-content: center; touch-action: none;
+  }
+  body.game-open #split-divider { display: flex; }
+  #split-divider::before {
+    content: ""; position: absolute; top: 0; bottom: 0; left: 50%;
+    width: 1px; transform: translateX(-50%);
+    background: rgba(45, 212, 191, 0.22); transition: background .15s, width .15s;
+  }
+  #split-divider:hover::before,
+  body.resizing-split #split-divider::before {
+    width: 2px; background: rgba(56, 189, 248, 0.78);
+  }
+  #split-handle {
+    position: relative; z-index: 2;
+    display: flex; align-items: center; justify-content: center; gap: 3px;
+    padding: 7px 6px; border-radius: 999px;
+    background: rgba(7, 18, 26, 0.94); color: #9ee8ff;
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.65), 0 0 12px rgba(56, 189, 248, 0.2);
+    font: 700 10.5px/1 ui-monospace, Menlo, monospace;
+    user-select: none; transition: transform .14s, border-color .14s, background .14s;
+  }
+  #split-divider:hover #split-handle,
+  body.resizing-split #split-handle {
+    transform: scale(1.08);
+    border-color: #38bdf8; background: rgba(12, 34, 48, 0.98); color: #f0f9ff;
+  }
+  .split-arr {
+    padding: 2px 2px; cursor: pointer; opacity: .88;
+  }
+  .split-arr:hover { opacity: 1; color: #fde68a; }
+  body.game-open #eye { right: calc(var(--pane-width, 50vw) + 18px); }
+  body.game-open #heartbeat { right: calc(var(--pane-width, 50vw) + 18px); }
+  body.left-collapsed #eye,
+  body.left-collapsed #heartbeat,
+  body.left-collapsed #hud { display: none; }
   #zork-pane {
-    position: fixed; top: 0; right: 0; width: 54vw; height: 100vh;
+    position: fixed; top: 0; right: 0; width: var(--pane-width, 50vw); height: 100vh;
     background: linear-gradient(180deg, #071014 0%, #05090d 100%);
     border-left: 1px solid #153c37; display: none; flex-direction: column;
     font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #d5ece8; z-index: 25;
     box-shadow: -12px 0 36px rgba(0,0,0,.55);
   }
   body.game-open #zork-pane { display: flex; }
-  body.game-open.ct-tab-open #zork-pane { width: 62vw; }
-  body.game-open.ct-tab-open.ct-fullpage #zork-pane { width: 100vw; border-left: none; }
-  body.game-open.ct-tab-open #eye,
-  body.game-open.ct-tab-open #heartbeat { right: calc(62vw + 14px); }
-  body.game-open.ct-tab-open.ct-fullpage #eye,
-  body.game-open.ct-tab-open.ct-fullpage #heartbeat,
-  body.game-open.ct-tab-open.ct-fullpage #zork-toggle { display: none; }
+  body.right-collapsed #zork-pane { display: none !important; }
   .g-tab.ct-tab { color: #7dd3fc; border-color: rgba(56,189,248,.48); background: rgba(12,38,56,.55); }
   .g-tab.ct-tab:hover { background: rgba(14,65,94,.75); color: #e0f2fe; }
   .g-tab.ct-tab.active {
@@ -72,15 +103,133 @@
   #ct-frame {
     width: 100%; height: 100%; border: 0; display: block; background: #03060a;
   }
+  #context-pane-wrap {
+    display: none; flex: 1; min-height: 0; width: 100%;
+    background: #04080e; color: #dcebf7; flex-direction: column; overflow: hidden;
+  }
   body.ct-tab-open #ct-pane-wrap { display: flex; }
+  body.ctx-tab-open #context-pane-wrap { display: flex; }
   body.ct-tab-open #zork-header,
   body.ct-tab-open #turbo-banner,
   body.ct-tab-open #zork-worldbar,
   body.ct-tab-open #mech-panel,
+  body.ct-tab-open #chess-board-wrap,
   body.ct-tab-open #zork-log,
   body.ct-tab-open #zork-cands,
-  body.ct-tab-open #zork-controls { display: none !important; }
-  body.ct-tab-open #mech-toggle-btn { display: none; }
+  body.ct-tab-open #zork-controls,
+  body.ctx-tab-open #zork-header,
+  body.ctx-tab-open #turbo-banner,
+  body.ctx-tab-open #zork-worldbar,
+  body.ctx-tab-open #mech-panel,
+  body.ctx-tab-open #chess-board-wrap,
+  body.ctx-tab-open #zork-log,
+  body.ctx-tab-open #zork-cands,
+  body.ctx-tab-open #zork-controls { display: none !important; }
+  body.ct-tab-open #game-tabs,
+  body.ctx-tab-open #game-tabs { display: none; }
+  body.ct-tab-open #mech-toggle-btn,
+  body.ctx-tab-open #mech-toggle-btn { display: none; }
+  .ws-btn.ctx-ws {
+    color: #fde68a; border-color: rgba(251, 191, 36, 0.45); background: rgba(42, 30, 10, 0.62);
+  }
+  .ws-btn.ctx-ws.active {
+    background: rgba(251, 191, 36, 0.24); color: #fef9c3; border-color: #fbbf24;
+    box-shadow: 0 0 14px rgba(251, 191, 36, 0.24);
+  }
+  #ctx-topbar {
+    padding: 9px 14px; background: #060d15; border-bottom: 1px solid #17334a;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .ctx-meter-track {
+    width: 100%; height: 7px; background: #0a1622; border: 1px solid #1a3a54;
+    border-radius: 999px; overflow: hidden;
+  }
+  .ctx-meter-fill {
+    height: 100%; background: linear-gradient(90deg, #2dd4bf, #38bdf8, #fbbf24);
+    width: 0%; transition: width .2s ease;
+  }
+  #ctx-history-bar {
+    display: flex; gap: 5px; overflow-x: auto; padding-bottom: 2px;
+  }
+  .ctx-call-pill {
+    background: #0a1724; color: #8cb4ce; border: 1px solid #19384f;
+    border-radius: 6px; padding: 3px 8px; font: 600 10.5px ui-monospace, Menlo, monospace;
+    cursor: pointer; white-space: nowrap;
+  }
+  .ctx-call-pill:hover { border-color: #38bdf8; color: #e0f2fe; }
+  .ctx-call-pill.active {
+    background: rgba(251, 191, 36, 0.2); color: #fde68a; border-color: #fbbf24;
+  }
+  #ctx-scroll {
+    flex: 1; overflow-y: auto; padding: 12px 14px 20px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .ctx-sec {
+    background: #071019; border: 1px solid #163247; border-radius: 8px; overflow: hidden;
+  }
+  .ctx-sec-hdr {
+    padding: 6px 11px; background: #0a1826; border-bottom: 1px solid #163247;
+    font-size: 11px; font-weight: 700; color: #7dd3fc;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .ctx-pre {
+    margin: 0; padding: 10px 12px; white-space: pre-wrap; word-break: break-word;
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e2f1fc;
+    background: #04090f; max-height: 340px; overflow-y: auto;
+  }
+  .ctx-msg-list {
+    display: flex; flex-direction: column; gap: 6px; padding: 9px 11px;
+  }
+  .ctx-msg {
+    padding: 7px 10px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; word-break: break-word;
+    border-left: 3px solid #38bdf8; background: rgba(14, 34, 52, 0.48);
+  }
+  .ctx-msg.role-system { border-left-color: #fbbf24; background: rgba(66, 46, 12, 0.34); color: #fef3c7; }
+  .ctx-msg.role-assistant { border-left-color: #2dd4bf; background: rgba(13, 58, 54, 0.36); color: #ccfbf1; }
+  .ctx-tok-wrap {
+    padding: 9px 11px; display: flex; flex-wrap: wrap; gap: 3px;
+    max-height: 280px; overflow-y: auto; background: #04090f;
+  }
+  .ctx-tok {
+    padding: 1px 4px; border-radius: 3px; font: 11px/1.35 ui-monospace, Menlo, monospace;
+    border: 1px solid rgba(56, 189, 248, 0.24); background: rgba(14, 42, 66, 0.55); color: #dbeafe;
+  }
+  .ctx-tok:nth-child(even) {
+    background: rgba(20, 62, 58, 0.48); border-color: rgba(45, 212, 191, 0.25); color: #ccfbf1;
+  }
+  .ctx-tok.out-tok {
+    background: rgba(16, 185, 129, 0.24); border-color: rgba(52, 211, 153, 0.58); color: #ecfdf5; font-weight: 600;
+  }
+  #workspace-tier {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 14px;
+    background: linear-gradient(90deg, rgba(3, 9, 15, 0.99), rgba(7, 20, 30, 0.98));
+    border-bottom: 1px solid #1e4968;
+  }
+  .ws-tier-left {
+    display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  }
+  .ws-tier-lbl {
+    font: 700 10px ui-monospace, Menlo, monospace; letter-spacing: .11em;
+    color: #648da8; text-transform: uppercase; margin-right: 3px;
+  }
+  .ws-btn {
+    background: rgba(11, 27, 36, 0.72); color: #9ec8dc; border: 1px solid #1e465c;
+    border-radius: 7px; padding: 5px 13px; font: 700 12px ui-monospace, Menlo, monospace;
+    cursor: pointer; transition: all .15s; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .ws-btn:hover { background: rgba(18, 48, 66, 0.9); color: #e6f6ff; border-color: #38bdf8; }
+  .ws-btn.active {
+    background: rgba(20, 184, 166, 0.22); color: #b2fff2; border-color: #2dd4bf;
+    box-shadow: 0 0 12px rgba(45, 212, 191, 0.18);
+  }
+  .ws-btn.ct-ws {
+    color: #7dd3fc; border-color: rgba(56, 189, 248, 0.52); background: rgba(10, 36, 56, 0.68);
+  }
+  .ws-btn.ct-ws.active {
+    background: rgba(56, 189, 248, 0.26); color: #f0f9ff; border-color: #38bdf8;
+    box-shadow: 0 0 16px rgba(56, 189, 248, 0.28);
+  }
   #game-tabs {
     display: flex; gap: 6px; padding: 8px 14px; background: rgba(5, 13, 16, 0.96);
     border-bottom: 1px solid #133631; align-items: center; flex-wrap: wrap;
@@ -266,8 +415,21 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l11.02-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z"/></svg>
   </button>
 </div>
-<button id="zork-toggle" title="Toggle split-screen MIT Games & Live Mechanistic Interpretability">🗡 Hide Game Pane</button>
+<div id="split-divider" title="Drag left/right to shift split · Click ◀ or ▶ · Double-click for 50/50">
+  <div id="split-handle">
+    <span class="split-arr" id="split-arr-left" title="Shift divider left">◀</span>
+    <span class="split-arr" id="split-arr-right" title="Shift divider right">▶</span>
+  </div>
+</div>
 <aside id="zork-pane">
+  <div id="workspace-tier">
+    <div class="ws-tier-left">
+      <button class="ws-btn active" id="ws-worlds-btn" title="Chat & Menagerie Games">Game</button>
+      <button class="ws-btn ct-ws" id="ct-tab-btn" title="Full-resolution Neural CT Tensor Scanner & Excitatory/Inhibitory Brush">Scanner</button>
+      <button class="ws-btn ctx-ws" id="ctx-tab-btn" title="Inspect everything currently inside Lily's live context window">Context</button>
+    </div>
+    <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight & activation matrices" style="margin-left:0">🧠 W · A · ΔW</button>
+  </div>
   <div id="game-tabs">
     <button class="g-tab active" data-mode="chat" title="Chat directly face-to-face with Voiced Biggest-Lily (Default)">💬 Chat</button>
     <button class="g-tab" data-mode="whisper_chess" title="Animal 4: Hand & Brain Whisper Chess vs Escalating 700+ Elo Engine">♟️ Whisper Chess</button>
@@ -278,11 +440,55 @@
     <button class="g-tab" data-mode="truth_and_deception" title="MIT TextArena Social Deduction">🕵️ Deception</button>
     <button class="g-tab" data-mode="simple_negotiation" title="MIT TextArena Asymmetric Trade">🤝 Negotiation</button>
     <button class="g-tab" data-mode="zork" title="MIT Infocom Zork I + xyppy">🗡 Zork I</button>
-    <button class="g-tab ct-tab" id="ct-tab-btn" title="Full-resolution CT-scanner weight tensor viewer with Window Width & Level">🩻 CT Scanner</button>
-    <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight & activation matrices">🧠 W · A · ΔW</button>
   </div>
   <div id="ct-pane-wrap">
     <iframe id="ct-frame" title="Kindera Neural CT Weight Tensor Scanner"></iframe>
+  </div>
+  <div id="context-pane-wrap">
+    <div id="ctx-topbar">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div style="font-size:11.5px;color:#e2f1fc">
+          <b style="color:#fde68a">📜 LIVE CONTEXT WINDOW</b> ·
+          <span id="ctx-summary-lbl">Loading live context…</span>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <button class="z-cand-btn" id="ctx-live-btn" style="padding:2px 9px;font-size:10.5px;border-color:#2dd4bf;color:#a7f3d0">● Live Follow: ON</button>
+          <button class="z-cand-btn" id="ctx-refresh-btn" style="padding:2px 9px;font-size:10.5px">↻ Refresh</button>
+        </div>
+      </div>
+      <div class="ctx-meter-track"><div class="ctx-meter-fill" id="ctx-meter-fill"></div></div>
+      <div id="ctx-history-bar"></div>
+    </div>
+    <div id="ctx-scroll">
+      <div class="ctx-sec">
+        <div class="ctx-sec-hdr">
+          <span>1 · EXACT KV-CACHE PROMPT IN LILY'S BRAIN (VERBATIM)</span>
+          <span id="ctx-kv-meta" style="color:#94a3b8;font-weight:400">—</span>
+        </div>
+        <pre class="ctx-pre" id="ctx-raw-window">(awaiting context fetch…)</pre>
+      </div>
+      <div class="ctx-sec" id="ctx-out-sec">
+        <div class="ctx-sec-hdr">
+          <span id="ctx-out-title">2 · MODEL OUTPUT / SCORED CANDIDATE OPTIONS</span>
+          <span id="ctx-out-meta" style="color:#6ee7b7;font-weight:400">—</span>
+        </div>
+        <div id="ctx-out-body" class="ctx-msg-list"></div>
+      </div>
+      <div class="ctx-sec">
+        <div class="ctx-sec-hdr">
+          <span>3 · STRUCTURED INPUT MESSAGES &amp; ACTIVE SESSION / SOCIAL STATE</span>
+          <span id="ctx-msg-meta" style="color:#94a3b8;font-weight:400">—</span>
+        </div>
+        <div id="ctx-msg-list" class="ctx-msg-list"></div>
+      </div>
+      <div class="ctx-sec">
+        <div class="ctx-sec-hdr">
+          <span>4 · EXACT BPE TOKEN STREAM (PROMPT + GENERATED TOKENS)</span>
+          <span id="ctx-tok-meta" style="color:#94a3b8;font-weight:400">hover any chip for token ID</span>
+        </div>
+        <div id="ctx-tok-wrap" class="ctx-tok-wrap"></div>
+      </div>
+    </div>
   </div>
   <div id="zork-header">
     <div id="zork-title">🧭 TABOO CHARADES &amp; WORLD NAVIGATION <span style="opacity:.6;font-weight:400">(OUR GAME)</span></div>
@@ -364,19 +570,36 @@ import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 
 // --- scene ---------------------------------------------------------------
 const scene = new THREE.Scene();
+let splitRatio = 0.50; // exact 50/50 default split across Worlds & Chat and Neural CT!
+let initialPaneBooted = false;
+
+function applySplitRatio(nextRatio) {
+  splitRatio = Math.max(0.0, Math.min(1.0, Number(nextRatio)));
+  const totalW = Math.max(320, innerWidth);
+  const leftPx = Math.round(totalW * splitRatio);
+  const rightPx = Math.max(0, totalW - leftPx);
+  const divPx = Math.max(14, Math.min(totalW - 14, leftPx));
+  document.documentElement.style.setProperty("--split-left", leftPx + "px");
+  document.documentElement.style.setProperty("--pane-width", rightPx + "px");
+  document.documentElement.style.setProperty("--divider-left", divPx + "px");
+  document.body.classList.toggle("left-collapsed", leftPx < 120);
+  document.body.classList.toggle("right-collapsed", rightPx < 24);
+  syncRendererViewport();
+  if (ctFrame && ctFrame.contentWindow) {
+    try { ctFrame.contentWindow.postMessage({ type: "kindera-split-resize" }, "*"); } catch {}
+  }
+}
+
 function avatarViewportWidth() {
   if (!document.body.classList.contains("game-open")) return innerWidth;
-  if (document.body.classList.contains("ct-tab-open")) {
-    if (document.body.classList.contains("ct-fullpage")) return innerWidth;
-    return Math.max(260, Math.round(innerWidth * 0.38));
-  }
-  return Math.max(300, Math.round(innerWidth * 0.46));
+  return Math.max(1, Math.round(innerWidth * splitRatio));
 }
 function syncRendererViewport() {
   const w = avatarViewportWidth();
-  camera.aspect = w / innerHeight;
+  renderer.domElement.style.display = w < 6 ? "none" : "block";
+  camera.aspect = Math.max(1, w) / Math.max(1, innerHeight);
   camera.updateProjectionMatrix();
-  renderer.setSize(w, innerHeight);
+  renderer.setSize(Math.max(1, w), innerHeight);
 }
 const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(0, 0, 4.2); // frames the built-in face; reframed if/when a VRM mesh loads
@@ -387,7 +610,7 @@ renderer.domElement.style.position = "fixed";
 renderer.domElement.style.left = "0";
 renderer.domElement.style.top = "0";
 document.body.appendChild(renderer.domElement);
-addEventListener("resize", syncRendererViewport);
+addEventListener("resize", () => applySplitRatio(splitRatio));
 
 const orbitControls = new OrbitControls(camera, renderer.domElement);
 orbitControls.enableDamping = true;
@@ -1372,7 +1595,9 @@ fetch("/config").then(r => r.json()).then(c => {
 }).catch(() => {});
 
 // --- Split-screen MIT Zork I + Dual-Speed TextArena + Live Mechanistic Interpretability ---
-const zToggle = document.getElementById("zork-toggle");
+const splitDivider = document.getElementById("split-divider");
+const splitArrLeft = document.getElementById("split-arr-left");
+const splitArrRight = document.getElementById("split-arr-right");
 const zTitle = document.getElementById("zork-title");
 const zRoom = document.getElementById("z-room");
 const zScore = document.getElementById("z-score");
@@ -1400,39 +1625,181 @@ const mechPanel = document.getElementById("mech-panel");
 const mechToggleBtn = document.getElementById("mech-toggle-btn");
 const mResetBtn = document.getElementById("m-reset-btn");
 const ctTabBtn = document.getElementById("ct-tab-btn");
+const ctxTabBtn = document.getElementById("ctx-tab-btn");
+const wsWorldsBtn = document.getElementById("ws-worlds-btn");
 const ctFrame = document.getElementById("ct-frame");
 const mOpenCtBtn = document.getElementById("m-open-ct-btn");
 
 let currentMode = "chat";
 let zorkAutoPlaying = false;
 let ctTabActive = false;
+let ctxTabActive = false;
+let topWorkspaceView = "game"; // "game" | "scanner" | "context"
+let ctxFollowLatest = true;
+let ctxSelectedSeqId = -1;
+let lastCtxPayload = null;
 
-function setCtTabOpen(open) {
-  ctTabActive = !!open;
+function fmtVisibleToken(s) {
+  return String(s || "")
+    .replace(/ /g, "·")
+    .replace(/\n/g, "↵\n")
+    .replace(/\t/g, "→");
+}
+
+function renderContextPayload(payload) {
+  if (!payload || !payload.ok) return;
+  lastCtxPayload = payload;
+  const mc = payload.modelContext || {};
+  const hist = Array.isArray(mc.history) ? mc.history : [];
+  if (ctxFollowLatest || ctxSelectedSeqId < 0 || !hist.some((h) => h.seq_id === ctxSelectedSeqId)) {
+    ctxSelectedSeqId = hist.length ? hist[0].seq_id : -1;
+  }
+  const activeCall = hist.find((h) => h.seq_id === ctxSelectedSeqId) || mc.latest || null;
+  const limitTok = Number((activeCall && activeCall.context_limit_tokens) || mc.context_limit_tokens || 2048);
+  const usedTok = Number((activeCall && activeCall.prompt_tokens) || 0);
+  const outTok = Number((activeCall && activeCall.output_tokens) || 0);
+  const truncTok = Number((activeCall && activeCall.truncated_tokens) || 0);
+  const usedChars = Number((activeCall && activeCall.prompt_chars) || 0);
+  const fillPct = Math.min(100, ((usedTok + outTok) / Math.max(1, limitTok)) * 100);
+
+  document.getElementById("ctx-meter-fill").style.width = fillPct.toFixed(1) + "%";
+  document.getElementById("ctx-summary-lbl").textContent =
+    `${usedTok} + ${outTok} / ${limitTok} BPE tokens (${fillPct.toFixed(1)}%) · ${usedChars.toLocaleString()} chars` +
+    (truncTok > 0 ? ` · ⚠️ ${truncTok} older tokens trimmed` : " · 0 trimmed") +
+    ` · Active Tab: ${payload.activeGameMode || "chat"}`;
+
+  // History pills
+  const hBar = document.getElementById("ctx-history-bar");
+  hBar.innerHTML = hist.map((h) => {
+    const tag = h.kind === "score_options" ? "🎯 Score" : h.kind === "boot_probe" ? "🌱 Boot" : "💬 Gen";
+    const cls = "ctx-call-pill" + (h.seq_id === ctxSelectedSeqId ? " active" : "");
+    return `<button class="${cls}" data-seq="${h.seq_id}">#${h.seq_id} ${tag} (${h.prompt_tokens}→${h.output_tokens}t)</button>`;
+  }).join("");
+  for (const btn of hBar.querySelectorAll("[data-seq]")) {
+    btn.addEventListener("click", () => {
+      ctxSelectedSeqId = Number(btn.getAttribute("data-seq"));
+      ctxFollowLatest = (hist.length > 0 && ctxSelectedSeqId === hist[0].seq_id);
+      const liveBtn = document.getElementById("ctx-live-btn");
+      liveBtn.textContent = ctxFollowLatest ? "● Live Follow: ON" : "○ Live Follow: PAUSED";
+      renderContextPayload(lastCtxPayload);
+    });
+  }
+
+  if (!activeCall) {
+    document.getElementById("ctx-raw-window").textContent = "(No model forward pass recorded yet.)";
+    return;
+  }
+
+  document.getElementById("ctx-kv-meta").textContent =
+    `${activeCall.model} · ${activeCall.kind} · KV cap=${activeCall.tight_kv_capacity} · T=${activeCall.temperature} · top_p=${activeCall.top_p}`;
+  document.getElementById("ctx-raw-window").textContent = activeCall.active_window_text || activeCall.raw_bpe_prompt || "";
+
+  // Output / Scored Options section
+  const outBody = document.getElementById("ctx-out-body");
+  if (activeCall.kind === "score_options" && Array.isArray(activeCall.scored_options) && activeCall.scored_options.length) {
+    document.getElementById("ctx-out-title").textContent = "2 · RANKED CANDIDATE OPTIONS (/v1/score_options)";
+    document.getElementById("ctx-out-meta").textContent = `Picked: "${activeCall.output_text}"`;
+    const sorted = [...activeCall.scored_options].sort((a, b) => b.logprob - a.logprob);
+    outBody.innerHTML = sorted.map((o, rank) => {
+      const hi = o.picked ? "border-left-color:#34d399;background:rgba(6,78,59,.45);color:#ecfdf5" : "border-left-color:#475569;opacity:.86";
+      return `<div class="ctx-msg" style="${hi}"><b>#${rank + 1} ${o.picked ? "✓ PICKED" : ""}</b> · log P = <b>${o.logprob.toFixed(4)}</b> (${o.tokens} tok) — ${escapeHtml(o.option)}</div>`;
+    }).join("");
+  } else {
+    document.getElementById("ctx-out-title").textContent = "2 · GENERATED NEURAL CONTINUATION";
+    document.getElementById("ctx-out-meta").textContent = `${outTok} BPE tokens generated`;
+    outBody.innerHTML = `<div class="ctx-msg role-assistant"><b>Lily (${escapeHtml(activeCall.model)}):</b> ${escapeHtml(activeCall.output_text || "(boot probe — awaiting first turn)")}</div>`;
+  }
+
+  // Structured input messages + live session & social memory
+  const msgs = Array.isArray(activeCall.messages) ? activeCall.messages : [];
+  const soc = payload.socialMemory || {};
+  const sess = payload.session || {};
+  document.getElementById("ctx-msg-meta").textContent =
+    `${msgs.length} prompt messages · Eye frame: ${payload.eyeHasFrame ? "active" : "none"}`;
+  let msgHtml = msgs.map((m, idx) => {
+    const r = String(m.role || "user").toLowerCase();
+    const cls = r === "system" ? "ctx-msg role-system" : r === "assistant" ? "ctx-msg role-assistant" : "ctx-msg";
+    return `<div class="${cls}"><div style="font-size:10px;opacity:.72;margin-bottom:2px">#${idx + 1} ROLE: ${escapeHtml(r.toUpperCase())} (${String(m.content || "").length} chars)</div>${escapeHtml(m.content || "")}</div>`;
+  }).join("");
+  if (soc && (Array.isArray(soc.friends) || Array.isArray(soc.not_friends))) {
+    msgHtml += `<div class="ctx-msg role-system"><div style="font-size:10px;opacity:.75;margin-bottom:2px">ACTIVE SOCIAL &amp; KINSHIP MEMORY (INJECTED INTO CHAT/FAMILY CONTEXT)</div>Friends 💚: ${escapeHtml((soc.friends || []).join(", ") || "none")} · Not Friends 💔: ${escapeHtml((soc.not_friends || []).join(", ") || "none")}</div>`;
+  }
+  if (sess && sess.board && Object.keys(sess.board).length) {
+    msgHtml += `<div class="ctx-msg"><div style="font-size:10px;opacity:.75;margin-bottom:2px">ACTIVE GAME BOARD STATE (${escapeHtml(sess.gameKey || payload.activeGameMode || "")})</div>${escapeHtml(JSON.stringify(sess.board, null, 2))}</div>`;
+  }
+  document.getElementById("ctx-msg-list").innerHTML = msgHtml;
+
+  // BPE Token chips
+  const pToks = Array.isArray(activeCall.prompt_bpe_tokens) ? activeCall.prompt_bpe_tokens : [];
+  const oToks = Array.isArray(activeCall.output_bpe_tokens) ? activeCall.output_bpe_tokens : [];
+  document.getElementById("ctx-tok-meta").textContent = `${pToks.length} prompt + ${oToks.length} output tokens`;
+  document.getElementById("ctx-tok-wrap").innerHTML =
+    pToks.map((t, i) => `<span class="ctx-tok" title="Prompt token #${i} · BPE ID=${t.id}">${escapeHtml(fmtVisibleToken(t.text))}</span>`).join("") +
+    oToks.map((t, i) => `<span class="ctx-tok out-tok" title="Output token #${i} · BPE ID=${t.id}">${escapeHtml(fmtVisibleToken(t.text))}</span>`).join("");
+}
+
+async function refreshContextInspector() {
+  try {
+    const r = await fetch("/context/state");
+    if (r.ok) renderContextPayload(await r.json());
+  } catch (err) {
+    console.error("context inspector:", err);
+  }
+}
+
+function setWorkspaceView(view) {
+  topWorkspaceView = (view === "scanner" || view === "context") ? view : "game";
+  ctTabActive = topWorkspaceView === "scanner";
+  ctxTabActive = topWorkspaceView === "context";
   document.body.classList.toggle("ct-tab-open", ctTabActive);
+  document.body.classList.toggle("ctx-tab-open", ctxTabActive);
+  if (wsWorldsBtn) wsWorldsBtn.classList.toggle("active", topWorkspaceView === "game");
   if (ctTabBtn) ctTabBtn.classList.toggle("active", ctTabActive);
+  if (ctxTabBtn) ctxTabBtn.classList.toggle("active", ctxTabActive);
+
   if (ctTabActive) {
-    for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
-      btn.classList.remove("active");
-    }
     if (ctFrame && !ctFrame.getAttribute("src")) {
       ctFrame.setAttribute("src", "/weights?embed=1&v=" + Date.now());
     }
+  } else if (ctxTabActive) {
+    void refreshContextInspector();
   } else {
     document.body.classList.remove("ct-fullpage");
     for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
       btn.classList.toggle("active", btn.getAttribute("data-mode") === currentMode);
     }
   }
-  syncRendererViewport();
+  applySplitRatio(splitRatio);
+}
+
+function setCtTabOpen(open) {
+  setWorkspaceView(open ? "scanner" : "game");
 }
 
 if (ctTabBtn) {
   ctTabBtn.addEventListener("click", () => {
     setGamePaneOpen(true);
-    setCtTabOpen(!ctTabActive);
+    setWorkspaceView("scanner");
   });
 }
+if (ctxTabBtn) {
+  ctxTabBtn.addEventListener("click", () => {
+    setGamePaneOpen(true);
+    setWorkspaceView("context");
+  });
+}
+if (wsWorldsBtn) {
+  wsWorldsBtn.addEventListener("click", () => {
+    setGamePaneOpen(true);
+    setWorkspaceView("game");
+  });
+}
+document.getElementById("ctx-refresh-btn")?.addEventListener("click", () => void refreshContextInspector());
+document.getElementById("ctx-live-btn")?.addEventListener("click", () => {
+  ctxFollowLatest = !ctxFollowLatest;
+  document.getElementById("ctx-live-btn").textContent = ctxFollowLatest ? "● Live Follow: ON" : "○ Live Follow: PAUSED";
+  if (ctxFollowLatest) void refreshContextInspector();
+});
 if (mOpenCtBtn) {
   mOpenCtBtn.addEventListener("click", () => {
     setGamePaneOpen(true);
@@ -1442,20 +1809,16 @@ if (mOpenCtBtn) {
 window.addEventListener("message", (ev) => {
   if (!ev.data || typeof ev.data !== "object") return;
   if (ev.data.type === "kindera-toggle-fullpage") {
-    const full = document.body.classList.toggle("ct-fullpage");
-    syncRendererViewport();
-    if (ctFrame && ctFrame.contentWindow) {
-      ctFrame.contentWindow.postMessage({ type: "kindera-fullpage-state", full }, "*");
-    }
+    applySplitRatio(splitRatio < 0.08 ? 0.50 : 0.0);
   }
 });
 
 function setActiveTabUI(mode, forceExitCt = false) {
   currentMode = mode;
-  if (forceExitCt && ctTabActive) {
-    setCtTabOpen(false);
+  if (forceExitCt && (ctTabActive || ctxTabActive)) {
+    setWorkspaceView("game");
   }
-  if (!ctTabActive) {
+  if (!ctTabActive && !ctxTabActive) {
     for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
       btn.classList.toggle("active", btn.getAttribute("data-mode") === mode);
     }
@@ -1471,7 +1834,7 @@ function setActiveTabUI(mode, forceExitCt = false) {
     zReset.textContent = "↻ Reset";
   }
   zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
-  if (mode !== "whisper_chess") {
+  if (mode !== "whisper_chess" && mode !== "charades_nav") {
     setTwinOnStage(false);
   }
   const chessWrapEl = document.getElementById("chess-board-wrap");
@@ -1651,8 +2014,10 @@ function escapeHtml(s) {
 
 function setGamePaneOpen(open) {
   document.body.classList.toggle("game-open", !!open);
-  zToggle.textContent = open ? "✕ Hide Game Pane" : "🗡 Open Game + Matrices";
-  syncRendererViewport();
+  if (open && splitRatio > 0.96) {
+    splitRatio = 0.50;
+  }
+  applySplitRatio(splitRatio);
 }
 
 async function sendGameAction(action, hint, modeOverride, episodes, reward) {
@@ -1820,7 +2185,7 @@ function renderArenaState(st) {
   }
 
   const b = st.board || {};
-  const showTwinNow = gk === "whisper_chess" && (
+  const showTwinNow = (gk === "whisper_chess" || gk === "charades_nav") && (
     Number(b.hint_rung ?? 0) >= 2 ||
     String(b.brain_source || "").includes("Twin") ||
     (st.transcript || []).some((t) => t.speaker === "twin")
@@ -1873,8 +2238,12 @@ function renderArenaState(st) {
 
 function renderGameState(st) {
   if (!st) return;
-  if (st.active && !document.body.classList.contains("game-open")) {
+  if (st.active && !initialPaneBooted) {
+    initialPaneBooted = true;
     setGamePaneOpen(true);
+  }
+  if (ctxTabActive && ctxFollowLatest) {
+    void refreshContextInspector();
   }
   if (st.gameKind === "chat") {
     renderChatState(st);
@@ -1931,10 +2300,53 @@ function renderGameState(st) {
   }
 }
 
-zToggle.addEventListener("click", () => {
-  const willOpen = !document.body.classList.contains("game-open");
-  setGamePaneOpen(willOpen);
-});
+// Center 50/50 Draggable Split-Line Handle (`◀ ▶`)
+if (splitDivider) {
+  let draggingSplit = false;
+  let dragMoved = false;
+  let downX = 0;
+  let downTarget = null;
+
+  splitDivider.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    draggingSplit = true;
+    dragMoved = false;
+    downX = e.clientX;
+    downTarget = e.target;
+    document.body.classList.add("resizing-split");
+    try { splitDivider.setPointerCapture(e.pointerId); } catch {}
+  });
+
+  splitDivider.addEventListener("pointermove", (e) => {
+    if (!draggingSplit) return;
+    if (Math.abs(e.clientX - downX) > 3) dragMoved = true;
+    if (!dragMoved) return;
+    let r = e.clientX / Math.max(320, innerWidth);
+    if (Math.abs(r - 0.50) < 0.012) r = 0.50;
+    else if (r < 0.025) r = 0.0;
+    else if (r > 0.975) r = 1.0;
+    applySplitRatio(r);
+  });
+
+  const endSplitDrag = (e) => {
+    if (!draggingSplit) return;
+    draggingSplit = false;
+    document.body.classList.remove("resizing-split");
+    try { splitDivider.releasePointerCapture(e.pointerId); } catch {}
+    if (!dragMoved) {
+      if (downTarget === splitArrLeft) {
+        applySplitRatio(splitRatio > 0.55 ? 0.50 : 0.0);
+      } else if (downTarget === splitArrRight) {
+        applySplitRatio(splitRatio < 0.45 ? 0.50 : 1.0);
+      }
+    }
+  };
+  splitDivider.addEventListener("pointerup", endSplitDrag);
+  splitDivider.addEventListener("pointercancel", endSplitDrag);
+  splitDivider.addEventListener("dblclick", () => applySplitRatio(0.50));
+}
+applySplitRatio(0.50);
 zAuto.addEventListener("click", () => {
   if (zorkAutoPlaying) clearSpeechQueue();
   sendGameAction(zorkAutoPlaying ? "pause" : "auto");

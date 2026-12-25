@@ -14,7 +14,7 @@
  * front end) needs to satisfy.
  */
 
-import { createServer, get as httpGet } from "node:http";
+import { createServer, get as httpGet, request as httpRequest } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -87,6 +87,58 @@ function proxyBigBabyTalkGet(upstreamPathAndQuery: string, res: ServerResponse):
   });
 }
 
+function proxyBigBabyTalkPost(
+  upstreamPath: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+  onDone?: () => void,
+): void {
+  const base = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+  const target = new URL(`${base}${upstreamPath}`);
+  const chunks: Buffer[] = [];
+  let total = 0;
+  req.on("data", (c: Buffer) => {
+    total += c.length;
+    if (total > 262144) {
+      req.destroy();
+      return;
+    }
+    chunks.push(c);
+  });
+  req.on("end", () => {
+    const payload = Buffer.concat(chunks);
+    const reqUp = httpRequest(
+      {
+        hostname: target.hostname,
+        port: Number(target.port || 80),
+        path: target.pathname + target.search,
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": payload.length,
+        },
+      },
+      (upRes) => {
+        res.writeHead(upRes.statusCode || 502, {
+          "Content-Type": upRes.headers["content-type"] || "application/json",
+          "Cache-Control": "no-store",
+        });
+        upRes.pipe(res);
+        upRes.on("end", () => {
+          if (onDone) onDone();
+        });
+      },
+    );
+    reqUp.on("error", (err) => {
+      if (!res.headersSent) {
+        res.writeHead(502, { "Content-Type": "application/json" });
+      }
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    });
+    reqUp.end(payload);
+  });
+}
+
 /** Discover default .vrm / .glb mesh in avatar/models/ when no env var is set. */
 function defaultAvatarModelFilename(): string {
   const dirs = [
@@ -139,9 +191,53 @@ export function startBodyServer(port: number): void {
       return;
     }
 
+    if (url === "/context/state" && req.method === "GET") {
+      void (async () => {
+        const base = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+        let modelCtx: Record<string, unknown> = { ok: false };
+        try {
+          const r = await fetch(`${base}/context`);
+          if (r.ok) modelCtx = (await r.json()) as Record<string, unknown>;
+        } catch { /* fallback below */ }
+        let socialObj: unknown = null;
+        for (const sp of [
+          join(__dirname_resolved, "..", "games", "textarena", "lily_social_state.json"),
+          join(process.cwd(), "games", "textarena", "lily_social_state.json"),
+        ]) {
+          if (existsSync(sp)) {
+            try { socialObj = JSON.parse(readFileSync(sp, "utf-8")); break; } catch { /* ignore */ }
+          }
+        }
+        const chatSt = chatPlayer.getState();
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({
+          ok: true,
+          activeGameMode,
+          session: currentGameState(),
+          chatState: chatSt,
+          socialMemory: socialObj,
+          eyeHasFrame: !!EyeStore.latest(),
+          modelContext: modelCtx,
+        }));
+      })();
+      return;
+    }
+
     if (url === "/weights/slice" && req.method === "GET") {
       const qs = (req.url || "").includes("?") ? "?" + (req.url || "").split("?").slice(1).join("?") : "";
       proxyBigBabyTalkGet(`/weights/slice${qs}`, res);
+      return;
+    }
+
+    if (url === "/weights/paint" && req.method === "POST") {
+      proxyBigBabyTalkPost("/weights/paint", req, res);
+      return;
+    }
+
+    if (url === "/weights/revert" && req.method === "POST") {
+      proxyBigBabyTalkPost("/weights/revert", req, res, () => {
+        void fetchAndBroadcastMechInterp();
+      });
       return;
     }
 
