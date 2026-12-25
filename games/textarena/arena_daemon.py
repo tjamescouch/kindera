@@ -371,13 +371,30 @@ class LiveArenaSession:
         inv1 = gs["inventory_value"][1]
         lily_bag = ", ".join(f"{k}:{v} (${p1_val[k]})" for k, v in p1_res.items())
         sam_bag = ", ".join(f"{k}:{v}" for k, v in p0_res.items())
+        cur_offer = gs.get("current_offer")
+        is_last = int(self.env.state.turn) >= int(self.env.state.max_turns) - 1
+        if cur_offer and cur_offer["from_player"] == 0:
+            off_str = " and ".join(f"{q} {r.lower()}" for r, q in cur_offer["offered_resources"].items())
+            req_str = " and ".join(f"{q} {r.lower()}" for r, q in cur_offer["requested_resources"].items())
+            gain = sum(p1_val[r] * q for r, q in cur_offer["offered_resources"].items())
+            cost = sum(p1_val[r] * q for r, q in cur_offer["requested_resources"].items())
+            can_afford = all(p1_res.get(r, 0) >= q for r, q in cur_offer["requested_resources"].items())
+            if can_afford and gain >= cost:
+                cue = f"At the village market stall, Sam trades {off_str} for your {req_str}, earning you {gain - cost} gold coins. Say one short cheerful sentence about trading {req_str} for {off_str}."
+            elif is_last:
+                cue = f"At the village market stall, trading your {req_str} for {off_str} loses coins. Say one short polite sentence declining that trade of {req_str}."
+            else:
+                cue = f"At the village market stall, trading your {req_str} for {off_str} loses coins. Say one short cheerful sentence asking to trade different goods instead."
+        else:
+            cue = "At the village market stall, say one short cheerful sentence offering to trade wheat, wood, sheep, brick, or ore."
         return {
             "mode": "Simple Negotiation (MIT TextArena)",
             "roles": "Sam (Trader 0) vs. Lily (Trader 1) · Asymmetric private values (+gain / -2 bad trade)",
             "lily_resources": lily_bag,
             "sam_resources": sam_bag,
             "lily_portfolio_delta": inv1["change"],
-            "current_offer": gs.get("current_offer"),
+            "current_offer": cur_offer,
+            "lily_coaching_cue": cue,
             "row1_label": "👧 Lily Bag:",
             "row1_val": lily_bag,
             "row2_label": "🕵️ Sam Bag:",
@@ -438,19 +455,52 @@ class LiveArenaSession:
         p0_res = gs["player_resources"][0]
         p0_val = gs["player_values"][0]
         cur_offer = gs.get("current_offer")
+        is_last = int(self.env.state.turn) >= int(self.env.state.max_turns) - 1
         if cur_offer and cur_offer["from_player"] == 1:
             gain = sum(p0_val[r] * q for r, q in cur_offer["offered_resources"].items())
             cost = sum(p0_val[r] * q for r, q in cur_offer["requested_resources"].items())
-            if gain >= cost:
-                return "That works well for my workshop! [Accept]"
+            can_afford = all(p0_res.get(r, 0) >= q for r, q in cur_offer["requested_resources"].items())
+            if can_afford and gain >= cost:
+                if is_last:
+                    return "That works well for my workshop — deal! [Accept]"
+                # After accepting on a middle turn, also propose a fresh complementary trade!
+                recent_gave = set(cur_offer["requested_resources"].keys())
+                give_cands = [r for r in p0_res if p0_res[r] >= 3 and r not in recent_gave] or list(p0_res.keys())
+                give_r = min(give_cands, key=lambda r: p0_val[r] / base_vals[r])
+                want_cands = [r for r in p0_val if r != give_r and r not in cur_offer["offered_resources"]] or [r for r in p0_val if r != give_r]
+                want_r = max(want_cands, key=lambda r: p0_val[r] / base_vals[r])
+                qty_want = 1 if base_vals[want_r] >= base_vals[give_r] else max(1, round(base_vals[give_r] / base_vals[want_r]))
+                qty_give = max(1, min(p0_res[give_r], round((base_vals[want_r] * qty_want) / max(1, p0_val[give_r]))))
+                return f"That works well for my workshop! [Accept] Next, how about [Offer: {qty_give} {give_r} -> {qty_want} {want_r}]?"
 
-        give_cands = [r for r in p0_res if p0_res[r] >= 3] or list(p0_res.keys())
+        all_hist = gs.get("trade_history", [])
+        # Exclude ALL resource pairs Sam already offered earlier in this match so Sam NEVER repeats the same offer!
+        sam_used_gives = {
+            next(iter(h["offered_resources"].keys()))
+            for h in all_hist
+            if h.get("from_player") == 0 and h.get("offered_resources")
+        }
+        give_cands = (
+            [r for r in p0_res if p0_res[r] >= 2 and r not in sam_used_gives]
+            or [r for r in p0_res if p0_res[r] >= 2]
+            or list(p0_res.keys())
+        )
         give_r = min(give_cands, key=lambda r: p0_val[r] / base_vals[r])
-        want_cands = [r for r in p0_val if r != give_r]
+        sam_used_pairs = {
+            (next(iter(h["offered_resources"].keys())), next(iter(h["requested_resources"].keys())))
+            for h in all_hist
+            if h.get("from_player") == 0 and h.get("offered_resources") and h.get("requested_resources")
+        }
+        want_cands = (
+            [r for r in p0_val if r != give_r and (give_r, r) not in sam_used_pairs]
+            or [r for r in p0_val if r != give_r]
+        )
         want_r = max(want_cands, key=lambda r: p0_val[r] / base_vals[r])
         qty_want = 1 if base_vals[want_r] >= base_vals[give_r] else max(1, round(base_vals[give_r] / base_vals[want_r]))
         qty_give = max(1, min(p0_res[give_r], round((base_vals[want_r] * qty_want) / max(1, p0_val[give_r]))))
         if cur_offer and cur_offer["from_player"] == 1:
+            if is_last:
+                return "[Deny] That costs my workshop too much on the final round!"
             return f"[Deny] That costs me too much. How about [Offer: {qty_give} {give_r} -> {qty_want} {want_r}] instead?"
         return f"Hey Lily, let's make a deal! [Offer: {qty_give} {give_r} -> {qty_want} {want_r}]"
 
@@ -483,43 +533,60 @@ class LiveArenaSession:
         p1_res = gs["player_resources"][1]
         p1_val = gs["player_values"][1]
         cur_offer = gs.get("current_offer")
-        low_comb = combined.lower()
-        if user_hint.strip().lower() == "!accept" and cur_offer:
+        is_last = int(self.env.state.turn) >= int(self.env.state.max_turns) - 1
+        low_hint = user_hint.strip().lower()
+        if low_hint == "!accept" and cur_offer:
             return f"{lily_utterance or 'Okay, deal!'} [Accept]"
 
-        lily_spoke = bool(lily_utterance.strip())
-        lily_said_accept = lily_spoke and bool(
-            re.search(r"\b(accept|deal|yes|sure|agreed|gladly|take that trade|sounds fair)\b", low_comb)
-            and not re.search(r"\b(no|not|never|deny|reject|unfair|bad|lose|cannot|can't|won't)\b", low_comb)
-        )
-        lily_said_reject = lily_spoke and bool(
-            re.search(r"\b(no|not|never|deny|reject|unfair|too much|bad deal|counter|instead)\b", low_comb)
-        )
+        clean_pref = re.sub(r"\[(Accept|Deny|Offer[^\]]*)\]", "", combined, flags=re.I).strip()
+        # Keep only the first crisp sentence if the language model wandered into a second clause
+        first_sent = re.match(r"^[^.!?]+[.!?]", clean_pref)
+        if first_sent:
+            clean_pref = first_sent.group(0).strip()
 
-        if cur_offer and cur_offer["from_player"] == 0:
-            gain = sum(p1_val[r] * q for r, q in cur_offer["offered_resources"].items())
-            cost = sum(p1_val[r] * q for r, q in cur_offer["requested_resources"].items())
-            can_afford = all(p1_res.get(r, 0) >= q for r, q in cur_offer["requested_resources"].items())
-            should_accept = can_afford and (
-                lily_said_accept if (lily_said_accept or lily_said_reject) else (gain > cost)
-            )
-            if should_accept:
-                prefix = re.sub(r"\[(Accept|Deny|Offer[^\]]*)\]", "", combined, flags=re.I).strip() or "Ooh, that trade increases my treasure value!"
-                return f"{prefix} [Accept]"
-
-        give_cands = [r for r in p1_res if p1_res[r] >= 3] or list(p1_res.keys())
+        # Helper to build a fresh counter/follow-up offer from Lily using an unused resource pair
+        lily_used_gives = {
+            next(iter(h["offered_resources"].keys()))
+            for h in gs.get("trade_history", [])
+            if h.get("from_player") == 1 and h.get("offered_resources")
+        }
+        give_cands = (
+            [r for r in p1_res if p1_res[r] >= 2 and r not in lily_used_gives]
+            or [r for r in p1_res if p1_res[r] >= 2]
+            or list(p1_res.keys())
+        )
         give_r = min(give_cands, key=lambda r: p1_val[r] / base_vals[r])
         want_cands = [r for r in p1_val if r != give_r]
         want_r = max(want_cands, key=lambda r: p1_val[r] / base_vals[r])
         qty_want = 1 if base_vals[want_r] >= base_vals[give_r] else max(1, round(base_vals[give_r] / base_vals[want_r]))
         max_profitable_give = max(1, (p1_val[want_r] * qty_want - 1) // max(1, p1_val[give_r]))
         fair_give = max(1, round((base_vals[want_r] * qty_want) / max(1, base_vals[give_r])))
-        qty_give = min(p1_res[give_r], min(max_profitable_give, fair_give))
-        clean_pref = re.sub(r"\[(Accept|Deny|Offer[^\]]*)\]", "", combined, flags=re.I).strip()
+        qty_give = max(1, min(p1_res[give_r], min(max_profitable_give, fair_give)))
+
         if cur_offer and cur_offer["from_player"] == 0:
-            prefix = clean_pref or "No thank you, that deal loses value for me!"
+            gain = sum(p1_val[r] * q for r, q in cur_offer["offered_resources"].items())
+            cost = sum(p1_val[r] * q for r, q in cur_offer["requested_resources"].items())
+            can_afford = all(p1_res.get(r, 0) >= q for r, q in cur_offer["requested_resources"].items())
+            user_forced_deny = bool(re.search(r"\b(deny|reject|counter|no)\b", low_hint))
+            if can_afford and gain >= cost and not user_forced_deny:
+                prefix = clean_pref or "Deal, that trade helps my market collection!"
+                if not is_last:
+                    # Accept Sam's trade AND put Lily's own fresh trade on the table in one move!
+                    return f"{prefix} [Accept] Next, how about [Offer: {qty_give} {give_r} -> {qty_want} {want_r}]?"
+                return f"{prefix} [Accept]"
+            if is_last:
+                if re.search(r"\b(yes|accept|right|not so bad|good|deal)\b", clean_pref.lower()):
+                    clean_pref = "No thank you, Sam, that final trade would lose coins for me."
+                return f"{clean_pref or 'No thank you, Sam, that final trade costs too much.'} [Deny]"
+
+        if cur_offer and cur_offer["from_player"] == 0:
+            if re.search(r"\b(yes|accept|right|not so bad|good deal|sure)\b", clean_pref.lower()):
+                clean_pref = "No thank you, Sam, let us trade different goods instead!"
+            prefix = clean_pref or "No thank you, that trade loses coins for me!"
             return f"{prefix} [Deny] [Offer: {qty_give} {give_r} -> {qty_want} {want_r}]"
-        return f"{clean_pref or 'Let us trade fairly!'} [Offer: {qty_give} {give_r} -> {qty_want} {want_r}]"
+        if is_last:
+            return clean_pref or "Thank you for trading at the market today, Sam!"
+        return f"{clean_pref or 'Let us make a fair market trade!'} [Offer: {qty_give} {give_r} -> {qty_want} {want_r}]"
 
     def step_match(self, lily_utterance: str = "", user_hint: str = "") -> Dict[str, Any]:
         if self.done:
@@ -549,6 +616,16 @@ class LiveArenaSession:
             self.turn_idx += 1
         else:
             pid = int(self.env.state.current_player_id)
+            prev_lily_val = (
+                int(self.env.state.game_state["inventory_value"][1]["current"])
+                if self.game_key == "simple_negotiation"
+                else 0
+            )
+            prev_accepted_cnt = (
+                sum(1 for h in self.env.state.game_state.get("trade_history", []) if h.get("outcome") == "Accepted")
+                if self.game_key == "simple_negotiation"
+                else 0
+            )
             if pid == 0:
                 action = self._sam_policy_move()
                 spk_tag, spk_name = "sam", "Sam"
@@ -559,6 +636,26 @@ class LiveArenaSession:
             done, _ = self.env.step(action)
             self.done = bool(done)
             self.turn_idx += 1
+
+            trade_exec_note = ""
+            trade_step_delta = 0
+            if self.game_key == "simple_negotiation":
+                accepted_trades = [
+                    h for h in self.env.state.game_state.get("trade_history", []) if h.get("outcome") == "Accepted"
+                ]
+                if len(accepted_trades) > prev_accepted_cnt:
+                    tr = accepted_trades[-1]
+                    new_lily_val = int(self.env.state.game_state["inventory_value"][1]["current"])
+                    tot_lily_chg = int(self.env.state.game_state["inventory_value"][1]["change"])
+                    trade_step_delta = new_lily_val - prev_lily_val
+                    off_s = ", ".join(f"{q} {r}" for r, q in tr["offered_resources"].items())
+                    req_s = ", ".join(f"{q} {r}" for r, q in tr["requested_resources"].items())
+                    who_from = "Sam" if tr["from_player"] == 0 else "Lily"
+                    who_to = "Lily" if tr["from_player"] == 0 else "Sam"
+                    trade_exec_note = (
+                        f"Trade executed! {who_to} accepted {who_from}'s {off_s} for {req_s} "
+                        f"(Lily value {trade_step_delta:+d}, total portfolio {tot_lily_chg:+d})."
+                    )
 
             if self.done:
                 rewards = self.env.state.rewards or {}
@@ -589,6 +686,15 @@ class LiveArenaSession:
             self.turbo_stats["net_points"] += delta
 
         self.transcript.append({"speaker": spk_tag, "name": spk_name, "text": action, "delta": delta})
+        if self.game_key == "simple_negotiation" and locals().get("trade_exec_note"):
+            self.transcript.append(
+                {
+                    "speaker": "narrator",
+                    "name": "Referee",
+                    "text": trade_exec_note,
+                    "delta": trade_step_delta if not self.done else 0,
+                }
+            )
         if verdict_note:
             self.transcript.append({"speaker": "narrator", "name": "Referee", "text": verdict_note, "delta": delta})
 

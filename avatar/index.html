@@ -256,7 +256,7 @@
   </div>
   <div id="mech-panel">
     <div id="mech-topbar">
-      <span>🧠 <b>Bigger-Lily 201.94M</b> (<span id="m-arch">20L × 896d × 16H</span>)</span>
+      <span>🧠 <b id="m-title">Biggest-Lily 943.41M</b> (<span id="m-arch">24L × 1792d × 32H</span>)</span>
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
         <span class="m-pill" id="m-updates">Updates: 0</span>
         <span class="m-pill" id="m-reward">Last r: 0.0</span>
@@ -266,15 +266,15 @@
     </div>
     <div id="mech-grid">
       <div class="mech-card">
-        <div class="mech-card-hdr"><span><b>Activations A</b> [20×32]</span><span id="m-seq-lbl">h_l</span></div>
-        <canvas class="mech-canvas" id="cv-act" width="32" height="20"></canvas>
+        <div class="mech-card-hdr"><span><b id="m-act-hdr">Activations A</b></span><span id="m-seq-lbl">h_l</span></div>
+        <canvas class="mech-canvas" id="cv-act" width="32" height="24"></canvas>
       </div>
       <div class="mech-card">
-        <div class="mech-card-hdr"><span><b>Attn Heads</b> [20×16]</span><span id="m-relu-lbl">ReLU %</span></div>
-        <canvas class="mech-canvas" id="cv-attn" width="16" height="20"></canvas>
+        <div class="mech-card-hdr"><span><b id="m-attn-hdr">Attn Heads</b></span><span id="m-relu-lbl">ReLU %</span></div>
+        <canvas class="mech-canvas" id="cv-attn" width="32" height="24"></canvas>
       </div>
       <div class="mech-card">
-        <div class="mech-card-hdr"><span><b>Weights W</b> [24×32]</span><span>ffn19.W2</span></div>
+        <div class="mech-card-hdr"><span><b>Weights W</b> [24×32]</span><span id="m-wlayer-lbl">ffn23.W2</span></div>
         <canvas class="mech-canvas" id="cv-w" width="32" height="24"></canvas>
       </div>
       <div class="mech-card">
@@ -1284,7 +1284,13 @@ function drawDivergingMatrix(canvas, mat, palette = "signed") {
 
 function renderMechInterp(m) {
   if (!m || !m.ok) return;
+  const nParamsM = ((Number(m.parameters) || 201940480) / 1e6).toFixed(2);
+  const personaName = Number(m.parameters) >= 500000000 ? "Biggest-Lily" : "Bigger-Lily";
+  document.getElementById("m-title").textContent = `${personaName} ${nParamsM}M`;
   document.getElementById("m-arch").textContent = `${m.layers}L × ${m.d_model}d × ${m.n_heads}H`;
+  document.getElementById("m-act-hdr").textContent = `Activations [${m.layers}×32]`;
+  document.getElementById("m-attn-hdr").textContent = `Attn [${m.layers}×${m.n_heads}]`;
+  if (m.weight_layer) document.getElementById("m-wlayer-lbl").textContent = m.weight_layer;
   document.getElementById("m-updates").textContent = `Updates: ${m.update_count ?? 0}`;
   const rEl = document.getElementById("m-reward");
   const rv = Number(m.last_reward ?? 0);

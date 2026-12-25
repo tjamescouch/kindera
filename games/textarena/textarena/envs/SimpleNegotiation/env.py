@@ -53,7 +53,8 @@ class SimpleNegotiationEnv(ta.Env):
         self.state.add_observation(from_id=self.state.current_player_id, message=action, observation_type=ta.ObservationType.PLAYER_ACTION)
         self._check_and_execute_existing_offer(player_id=self.state.current_player_id, action=action) # Check if the player is responding to an existing offer
         self._check_for_new_offer(player_id=self.state.current_player_id, action=action) # Check if the player's action contains a new trade offer
-        if self.state.check_turn_limit(): self._determine_winner() # If turn limit, determine winner
+        if (self.state.turn + 1 >= self.state.max_turns) and not self.state.done:
+            self._determine_winner() # Determine winner cleanly on final turn (self.turn increments inside state.step)
         return self.state.step()
 
     def _check_and_execute_existing_offer(self, player_id: int, action: str) -> None:
