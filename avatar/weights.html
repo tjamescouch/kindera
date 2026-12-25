@@ -1141,12 +1141,6 @@
     }
   }
 
-  async function selectTensor(name, opts = {}) {
-    const tInfo = tensors.find((t) => t.name === name);
-    if (!tInfo) return;
-    const prevGroup = (tensors.find((t) => t.name === activeName) || {}).group;
-    activeName = name;
-
   function syncSliceAxisControls() {
     const zSlider = document.getElementById("z-slider");
     const zLbl = document.getElementById("z-lbl");
