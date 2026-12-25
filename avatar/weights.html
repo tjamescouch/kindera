@@ -128,6 +128,11 @@
     border: 1px solid rgba(56,189,248,.35); border-radius: 99px;
     padding: 0 5px; font-size: 9.5px;
   }
+  .pill-act {
+    background: rgba(251,191,36,.18); color: #fde68a;
+    border: 1px solid rgba(251,191,36,.5); border-radius: 99px;
+    padding: 0 5px; font-size: 9.5px; font-weight: 600;
+  }
 
   /* Center CT Viewport */
   #center-pane {
@@ -261,6 +266,10 @@
     </div>
     <div id="series-tabs">
       <button class="s-tab active" data-grp="all">All</button>
+      <button class="s-tab" data-grp="act" style="color:#fde68a;border-color:rgba(251,191,36,.4)">⚡ All Act</button>
+      <button class="s-tab" data-grp="act_resid">⚡ Resid</button>
+      <button class="s-tab" data-grp="act_attn">⚡ Attn Map</button>
+      <button class="s-tab" data-grp="act_ffn">⚡ FFN ReLU</button>
       <button class="s-tab" data-grp="W2">FFN W2</button>
       <button class="s-tab" data-grp="W1">FFN W1</button>
       <button class="s-tab" data-grp="Wq">Wq</button>
@@ -679,7 +688,11 @@
     if (meta.rows === 1) return Math.max(64, Math.round(meta.cols * 0.08));
     if (meta.plane === "coronal" || meta.plane === "sagittal") {
       // Stretch 24-layer depth slab cleanly into a readable cross-sectional tomogram
-      return Math.max(8, Math.round((meta.cols * 0.36) / Math.max(1, meta.rows)));
+      return Math.max(6, Math.round((meta.cols * 0.36) / Math.max(1, meta.rows)));
+    }
+    if (meta.is_activation && meta.rows < 160 && meta.cols >= 512) {
+      // Stretch token-by-channel activation matrices (`[Seq_Tokens × 1792/7168]`) cleanly in viewport
+      return Math.max(2, Math.min(28, Math.round((meta.cols * 0.44) / Math.max(1, meta.rows))));
     }
     return 1.0;
   }
@@ -1098,8 +1111,12 @@
   function matchesFilter(t, q) {
     if (q && !t.name.toLowerCase().includes(q)) return false;
     if (activeGroupFilter === "all") return true;
+    if (activeGroupFilter === "act") return !!t.is_activation;
     if (activeGroupFilter === "bias") return t.group === "b1" || t.group === "b2";
-    if (activeGroupFilter === "io") return t.group === "embed" || t.group === "posenc" || t.group === "out";
+    if (activeGroupFilter === "io") {
+      return t.group === "embed" || t.group === "posenc" || t.group === "out" ||
+             t.group === "act_embed" || t.group === "act_logits";
+    }
     if (activeGroupFilter === "dw") return !!t.has_delta;
     return t.group === activeGroupFilter;
   }
@@ -1113,12 +1130,14 @@
     for (const t of filtered) {
       const div = document.createElement("div");
       div.className = "t-item" + (t.name === activeName ? " active" : "");
-      const isZeroInit = t.l2_norm < 1e-4 && (t.group === "Wo" || t.group === "W2");
-      const badgeHtml = t.has_delta
-        ? `<span class="pill-dw">ΔW LIVE</span>`
-        : isZeroInit
-          ? `<span class="pill-zero">STEP-0 ZERO</span>`
-          : "";
+      const isZeroInit = !t.is_activation && t.l2_norm < 1e-4 && (t.group === "Wo" || t.group === "W2");
+      const badgeHtml = t.is_activation
+        ? `<span class="pill-act">⚡ LIVE ACT</span>`
+        : t.has_delta
+          ? `<span class="pill-dw">ΔW LIVE</span>`
+          : isZeroInit
+            ? `<span class="pill-zero">STEP-0 ZERO</span>`
+            : "";
       const numStr = t.numel >= 1e6
         ? (t.numel / 1e6).toFixed(2) + "M"
         : t.numel >= 1e3
@@ -1303,7 +1322,11 @@
       // Architectural slice annotation
       const tInfo = tensors.find((t) => t.name === meta.name);
       let note = `Orig tensor ${JSON.stringify(meta.orig_shape)}`;
-      if (meta.plane === "coronal") {
+      if (meta.is_activation) {
+        note = meta.plane === "axial"
+          ? `Live Forward-Pass Activation (${meta.rows} tokens × ${meta.cols} features/keys · updates every turn)`
+          : `${meta.plane.toUpperCase()} Multiplanar Activation Reformat across ${meta.rows} Layers`;
+      } else if (meta.plane === "coronal") {
         note = `Coronal ZY Multiplanar Reformat across ${meta.rows} Layers at Input Col X=${meta.coord}`;
       } else if (meta.plane === "sagittal") {
         note = `Sagittal ZX Multiplanar Reformat across ${meta.rows} Layers at Output Row Y=${meta.coord}`;
@@ -1365,11 +1388,13 @@
     const L = Math.max(0, Math.min(catalog.layers - 1, Math.round(targetVal)));
     const cur = tensors.find((t) => t.name === activeName);
     let grp = cur ? cur.group : "W2";
-    if (!["Wq", "Wk", "Wv", "Wo", "W1", "b1", "W2", "b2"].includes(grp)) {
-      grp = "W2";
+    const stackable = ["Wq", "Wk", "Wv", "Wo", "W1", "b1", "W2", "b2", "act_attn", "act_ffn", "act_resid"];
+    if (!stackable.includes(grp)) {
+      grp = cur && cur.is_activation ? "act_resid" : "W2";
     }
-    const prefix = ["Wq", "Wk", "Wv", "Wo"].includes(grp) ? "attn" : "ffn";
-    const nextName = `${prefix}${L}.${grp}`;
+    const nextName = grp.startsWith("act_")
+      ? `act${L}.${grp.slice(4)}`
+      : `${["Wq", "Wk", "Wv", "Wo"].includes(grp) ? "attn" : "ffn"}${L}.${grp}`;
     if (tensors.some((t) => t.name === nextName)) {
       selectTensor(nextName, { resetCamera: false, autoWindow: false });
     }
@@ -1669,12 +1694,17 @@
       }
       setTimeout(() => { resizeViewportCanvas(); fitCamera(); }, 40);
     } else if (ev.data.type === "kindera-mech-update" && liveFollowSse) {
-      if (typeof ev.data.updateCount === "number" && ev.data.updateCount !== lastSeenUpdateCount) {
-        lastSeenUpdateCount = ev.data.updateCount;
-        if (activeMode === "dw" || activeName === "out0.Wo" || activeName.endsWith(".W2")) {
-          fetchActiveSlice({ resetCamera: false, autoWindow: activeMode === "dw" });
-        } else {
-          document.getElementById("hdr-updates").textContent = String(ev.data.updateCount);
+      if (typeof ev.data.updateCount === "number") {
+        const curT = tensors.find((t) => t.name === activeName);
+        if (curT && curT.is_activation) {
+          fetchActiveSlice({ resetCamera: false, autoWindow: false });
+        } else if (ev.data.updateCount !== lastSeenUpdateCount) {
+          lastSeenUpdateCount = ev.data.updateCount;
+          if (activeMode === "dw" || activeName === "out0.Wo" || activeName.endsWith(".W2")) {
+            fetchActiveSlice({ resetCamera: false, autoWindow: activeMode === "dw" });
+          } else {
+            document.getElementById("hdr-updates").textContent = String(ev.data.updateCount);
+          }
         }
       }
     }
