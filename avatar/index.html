@@ -53,6 +53,34 @@
     box-shadow: -12px 0 36px rgba(0,0,0,.55);
   }
   body.game-open #zork-pane { display: flex; }
+  body.game-open.ct-tab-open #zork-pane { width: 62vw; }
+  body.game-open.ct-tab-open.ct-fullpage #zork-pane { width: 100vw; border-left: none; }
+  body.game-open.ct-tab-open #eye,
+  body.game-open.ct-tab-open #heartbeat { right: calc(62vw + 14px); }
+  body.game-open.ct-tab-open.ct-fullpage #eye,
+  body.game-open.ct-tab-open.ct-fullpage #heartbeat,
+  body.game-open.ct-tab-open.ct-fullpage #zork-toggle { display: none; }
+  .g-tab.ct-tab { color: #7dd3fc; border-color: rgba(56,189,248,.48); background: rgba(12,38,56,.55); }
+  .g-tab.ct-tab:hover { background: rgba(14,65,94,.75); color: #e0f2fe; }
+  .g-tab.ct-tab.active {
+    background: rgba(56,189,248,.24); color: #e0f2fe; border-color: #38bdf8;
+    box-shadow: 0 0 14px rgba(56,189,248,.25);
+  }
+  #ct-pane-wrap {
+    display: none; flex: 1; min-height: 0; width: 100%; background: #03060a;
+  }
+  #ct-frame {
+    width: 100%; height: 100%; border: 0; display: block; background: #03060a;
+  }
+  body.ct-tab-open #ct-pane-wrap { display: flex; }
+  body.ct-tab-open #zork-header,
+  body.ct-tab-open #turbo-banner,
+  body.ct-tab-open #zork-worldbar,
+  body.ct-tab-open #mech-panel,
+  body.ct-tab-open #zork-log,
+  body.ct-tab-open #zork-cands,
+  body.ct-tab-open #zork-controls { display: none !important; }
+  body.ct-tab-open #mech-toggle-btn { display: none; }
   #game-tabs {
     display: flex; gap: 6px; padding: 8px 14px; background: rgba(5, 13, 16, 0.96);
     border-bottom: 1px solid #133631; align-items: center; flex-wrap: wrap;
@@ -237,7 +265,11 @@
     <button class="g-tab" data-mode="truth_and_deception" title="MIT TextArena Social Deduction">🕵️ Deception</button>
     <button class="g-tab" data-mode="simple_negotiation" title="MIT TextArena Asymmetric Trade">🤝 Negotiation</button>
     <button class="g-tab" data-mode="zork" title="MIT Infocom Zork I + xyppy">🗡 Zork I</button>
-    <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live 202M weight & activation matrices">🧠 W · A · ΔW</button>
+    <button class="g-tab ct-tab" id="ct-tab-btn" title="Full-resolution CT-scanner weight tensor viewer with Window Width & Level">🩻 CT Scanner</button>
+    <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight & activation matrices">🧠 W · A · ΔW</button>
+  </div>
+  <div id="ct-pane-wrap">
+    <iframe id="ct-frame" title="Kindera Neural CT Weight Tensor Scanner"></iframe>
   </div>
   <div id="zork-header">
     <div id="zork-title">🧭 TABOO CHARADES &amp; WORLD NAVIGATION <span style="opacity:.6;font-weight:400">(OUR GAME)</span></div>
@@ -261,6 +293,7 @@
         <span class="m-pill" id="m-updates">Updates: 0</span>
         <span class="m-pill" id="m-reward">Last r: 0.0</span>
         <span class="m-pill" id="m-norm">‖ΔW‖_F: 0.00000</span>
+        <button class="z-cand-btn" id="m-open-ct-btn" title="Switch to the full-resolution CT Scanner tab" style="padding:1px 8px;font-size:10.5px;color:#7dd3fc;border-color:rgba(56,189,248,.45);background:rgba(12,38,56,.55)">🩻 CT Tab</button>
         <button class="z-cand-btn" id="m-reset-btn" title="Reset live weights back to Round-24 checkpoint anchor" style="padding:1px 8px;font-size:10.5px">↺ Reset ΔW</button>
       </div>
     </div>
@@ -317,7 +350,12 @@ import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 // --- scene ---------------------------------------------------------------
 const scene = new THREE.Scene();
 function avatarViewportWidth() {
-  return document.body.classList.contains("game-open") ? Math.max(300, Math.round(innerWidth * 0.46)) : innerWidth;
+  if (!document.body.classList.contains("game-open")) return innerWidth;
+  if (document.body.classList.contains("ct-tab-open")) {
+    if (document.body.classList.contains("ct-fullpage")) return innerWidth;
+    return Math.max(260, Math.round(innerWidth * 0.38));
+  }
+  return Math.max(300, Math.round(innerWidth * 0.46));
 }
 function syncRendererViewport() {
   const w = avatarViewportWidth();
@@ -659,7 +697,7 @@ es.addEventListener("boot", (e) => {
   try {
     const { bootId } = JSON.parse(e.data);
     if (knownBootId && bootId && knownBootId !== bootId) {
-      location.reload();
+      location.replace("/?v=" + encodeURIComponent(bootId));
       return;
     }
     knownBootId = bootId;
@@ -1171,14 +1209,66 @@ const zSend = document.getElementById("z-send");
 const mechPanel = document.getElementById("mech-panel");
 const mechToggleBtn = document.getElementById("mech-toggle-btn");
 const mResetBtn = document.getElementById("m-reset-btn");
+const ctTabBtn = document.getElementById("ct-tab-btn");
+const ctFrame = document.getElementById("ct-frame");
+const mOpenCtBtn = document.getElementById("m-open-ct-btn");
 
 let currentMode = "charades_nav";
 let zorkAutoPlaying = false;
+let ctTabActive = false;
 
-function setActiveTabUI(mode) {
+function setCtTabOpen(open) {
+  ctTabActive = !!open;
+  document.body.classList.toggle("ct-tab-open", ctTabActive);
+  if (ctTabBtn) ctTabBtn.classList.toggle("active", ctTabActive);
+  if (ctTabActive) {
+    for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
+      btn.classList.remove("active");
+    }
+    if (ctFrame && !ctFrame.getAttribute("src")) {
+      ctFrame.setAttribute("src", "/weights?embed=1&v=" + Date.now());
+    }
+  } else {
+    document.body.classList.remove("ct-fullpage");
+    for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
+      btn.classList.toggle("active", btn.getAttribute("data-mode") === currentMode);
+    }
+  }
+  syncRendererViewport();
+}
+
+if (ctTabBtn) {
+  ctTabBtn.addEventListener("click", () => {
+    setGamePaneOpen(true);
+    setCtTabOpen(!ctTabActive);
+  });
+}
+if (mOpenCtBtn) {
+  mOpenCtBtn.addEventListener("click", () => {
+    setGamePaneOpen(true);
+    setCtTabOpen(true);
+  });
+}
+window.addEventListener("message", (ev) => {
+  if (!ev.data || typeof ev.data !== "object") return;
+  if (ev.data.type === "kindera-toggle-fullpage") {
+    const full = document.body.classList.toggle("ct-fullpage");
+    syncRendererViewport();
+    if (ctFrame && ctFrame.contentWindow) {
+      ctFrame.contentWindow.postMessage({ type: "kindera-fullpage-state", full }, "*");
+    }
+  }
+});
+
+function setActiveTabUI(mode, forceExitCt = false) {
   currentMode = mode;
-  for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
-    btn.classList.toggle("active", btn.getAttribute("data-mode") === mode);
+  if (forceExitCt && ctTabActive) {
+    setCtTabOpen(false);
+  }
+  if (!ctTabActive) {
+    for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
+      btn.classList.toggle("active", btn.getAttribute("data-mode") === mode);
+    }
   }
   turboWrap.classList.add("show");
   zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
@@ -1201,7 +1291,7 @@ for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
     if (!nextMode) return;
     unlockVoice();
     clearSpeechQueue();
-    setActiveTabUI(nextMode);
+    setActiveTabUI(nextMode, true);
     await sendGameAction("auto", undefined, nextMode);
   });
 }
@@ -1312,6 +1402,9 @@ function renderMechInterp(m) {
   if (Array.isArray(m.top_tokens) && m.top_tokens.length) {
     const tStr = m.top_tokens.map((t) => `'${t.token}' ${(t.prob * 100).toFixed(1)}%`).join(" · ");
     document.getElementById("m-tokens").textContent = `Action: ${m.last_action || "—"}  |  Top Readout Logits: ${tStr}`;
+  }
+  if (ctTabActive && ctFrame && ctFrame.contentWindow) {
+    try { ctFrame.contentWindow.postMessage({ type: "kindera-mech-update", updateCount: m.update_count }, "*"); } catch {}
   }
 }
 
