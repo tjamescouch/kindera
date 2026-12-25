@@ -26,6 +26,7 @@ let browserClaimedCount = 0;
 let activeSayProc: ChildProcess | null = null;
 let hostQueue: string[] = [];
 let pumpingHost = false;
+let ttsSynthChain: Promise<void> = Promise.resolve();
 
 export function cleanSpeechText(raw: string): string {
   return String(raw || "")
@@ -211,17 +212,36 @@ export async function synthesizeLocalWav(
     ? ["-v", voice, "-r", clampedRate, "-o", tmpWav, "--data-format=LEI16@22050", clean]
     : ["-r", clampedRate, "-o", tmpWav, "--data-format=LEI16@22050", clean];
 
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const child = spawn(SAY_BIN, args, { stdio: "ignore" });
-      child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`say exited ${code}`))));
-      child.on("error", reject);
-    });
-    if (!existsSync(tmpWav)) return null;
-    return readFileSync(tmpWav);
-  } catch {
-    return null;
-  } finally {
-    try { unlinkSync(tmpWav); } catch { /* ignore */ }
-  }
+  const runOne = async (): Promise<Buffer | null> => {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(SAY_BIN, args, { stdio: "ignore" });
+        const killTimer = setTimeout(() => {
+          try { child.kill("SIGKILL"); } catch { /* ignore */ }
+          reject(new Error("say timed out"));
+        }, 7000);
+        killTimer.unref?.();
+        child.on("close", (code) => {
+          clearTimeout(killTimer);
+          if (code === 0) resolve();
+          else reject(new Error(`say exited ${code}`));
+        });
+        child.on("error", (err) => {
+          clearTimeout(killTimer);
+          reject(err);
+        });
+      });
+      if (!existsSync(tmpWav)) return null;
+      return readFileSync(tmpWav);
+    } catch {
+      return null;
+    } finally {
+      try { unlinkSync(tmpWav); } catch { /* ignore */ }
+    }
+  };
+
+  // Serialize macOS /usr/bin/say invocations so speechsynthesisd never wedges under concurrent spawns
+  const resultPromise = ttsSynthChain.then(runOne, runOne);
+  ttsSynthChain = resultPromise.then(() => undefined, () => undefined);
+  return resultPromise;
 }

@@ -27,7 +27,12 @@ import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
-export type ArenaGameKey = "truth_and_deception" | "simple_negotiation";
+export type ArenaGameKey =
+  | "charades_nav"
+  | "courtroom_trial"
+  | "pocket_clue"
+  | "truth_and_deception"
+  | "simple_negotiation";
 
 export interface ArenaTranscriptTurn {
   speaker: "lily" | "sam" | "narrator";
@@ -120,12 +125,30 @@ function publishAvatarMood(
 }
 
 function gameTitle(key: ArenaGameKey): string {
-  return key === "simple_negotiation"
-    ? "TEXTARENA: RESOURCE NEGOTIATION"
-    : "TEXTARENA: TRUTH & DECEPTION";
+  switch (key) {
+    case "charades_nav":
+      return "TABOO CHARADES & WORLD NAVIGATION";
+    case "courtroom_trial":
+      return "COURTROOM PERSUASION TRIAL";
+    case "pocket_clue":
+      return "POCKET CLUE & MENTAL LIFO STACK";
+    case "simple_negotiation":
+      return "TEXTARENA: RESOURCE NEGOTIATION";
+    default:
+      return "TEXTARENA: TRUTH & DECEPTION";
+  }
 }
 
 function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Record<string, unknown>): string[] {
+  if (key === "charades_nav") {
+    return ["Door 1", "Door 2", "Door 3", "Door 4"];
+  }
+  if (key === "courtroom_trial") {
+    return ["Cite Exhibit A", "Cite Exhibit B", "Cite Exhibit C", "Challenge timeline!"];
+  }
+  if (key === "pocket_clue") {
+    return ["Track stack top!", "Solve the culprit & room!"];
+  }
   if (key === "truth_and_deception") {
     const turn = Number(board.current_turn ?? 0);
     const maxTurns = Number(board.max_turns ?? 4);
@@ -143,6 +166,8 @@ class ArenaGameController {
   private pendingResolvers: Array<(resp: ArenaDaemonResponse) => void> = [];
   private stepping = false;
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
+  private watchdogTimer: ReturnType<typeof setInterval> | null = null;
+  private lastStepFinishedAt = 0;
 
   private state: ArenaGameState = {
     gameKind: "arena",
@@ -245,7 +270,7 @@ class ArenaGameController {
       gameKey,
       active: true,
       title: gameTitle(gameKey),
-      room: gameKey === "simple_negotiation" ? `Negotiation (Turn ${turnNum}/${maxTurns})` : `Social Deduction (Turn ${turnNum}/${maxTurns})`,
+      room: `${String(board.mode || gameKey).split("(")[0].trim()} (Turn ${turnNum}/${maxTurns})`,
       score: Math.max(0, stats.net_points - stats.penalties),
       netScore: stats.net_points,
       totalPenalties: stats.penalties,
@@ -289,14 +314,29 @@ class ArenaGameController {
 
   setAutoPlay(enabled: boolean, initialDelayMs = 600): ArenaGameState {
     this.state.autoPlaying = enabled;
-    if (!enabled && this.autoTimer) {
-      clearTimeout(this.autoTimer);
-      this.autoTimer = null;
+    if (!enabled) {
+      if (this.autoTimer) {
+        clearTimeout(this.autoTimer);
+        this.autoTimer = null;
+      }
+      if (this.watchdogTimer) {
+        clearInterval(this.watchdogTimer);
+        this.watchdogTimer = null;
+      }
+    } else {
+      // Unconditionally schedule next auto-step (even if a prior step() is finishing!) + start watchdog
+      this.scheduleNextAutoStep(initialDelayMs);
+      if (!this.watchdogTimer) {
+        this.watchdogTimer = setInterval(() => {
+          if (!this.state.autoPlaying) return;
+          if (!this.stepping && !this.autoTimer && Date.now() - this.lastStepFinishedAt > 3500) {
+            this.scheduleNextAutoStep(250);
+          }
+        }, 2500);
+        this.watchdogTimer.unref?.();
+      }
     }
     this.emitState();
-    if (enabled && !this.stepping) {
-      this.scheduleNextAutoStep(initialDelayMs);
-    }
     return this.state;
   }
 
@@ -304,6 +344,7 @@ class ArenaGameController {
     if (!this.state.autoPlaying) return;
     if (this.autoTimer) clearTimeout(this.autoTimer);
     this.autoTimer = setTimeout(() => {
+      this.autoTimer = null;
       if (!this.state.autoPlaying) return;
       void this.step();
     }, delayMs);
@@ -320,14 +361,21 @@ class ArenaGameController {
     const offerDesc = curOffer
       ? `Current offer on table: Sam gives ${JSON.stringify(curOffer.offered_resources || {})} and asks you for ${JSON.stringify(curOffer.requested_resources || {})}.`
       : "No offer on table yet.";
-    const prompt = this.state.gameKey === "truth_and_deception"
-      ? `We are playing a bluffing game! Fact 1 is '${String(board.fact1 || "").slice(0, 110)}'. Fact 2 is '${String(board.fact2 || "").slice(0, 110)}'. Sam just told you: '${lastSam.slice(0, 140)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply to Sam in one short playful sentence—and if it is time to guess, say Fact 1 or Fact 2!`
-      : `We are trading resources! Your bag and private dollar values are: ${String(board.lily_resources || "")}. ${offerDesc} Sam said: '${lastSam.slice(0, 120)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply in one short sentence: say 'Yes, deal!' only if you gain dollar value, or say 'No, unfair!' to counter!`;
+    const prompt = this.state.gameKey === "charades_nav"
+      ? `We are playing Taboo Charades Navigation! Doors: ${String(board.row1_val || "")}. Sam gave you this clue: '${lastSam.slice(0, 160)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply in one short lively sentence naming which door matches his clue and avoiding the hazard!`
+      : this.state.gameKey === "courtroom_trial"
+        ? `We are in a Courtroom Trial! Charge: ${String(board.row1_val || "")}. Evidence: ${String(board.row2_val || "").slice(0, 220)}. Prosecutor Sam argued: '${lastSam.slice(0, 140)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply as sharp Defense Counsel Lily in one short persuasive sentence!`
+        : this.state.gameKey === "pocket_clue"
+          ? `We are playing Pocket Clue and Mental LIFO Stack! ${String(board.row1_val || "")}. Stack ops: ${String(board.row2_val || "")}. Sam said: '${lastSam.slice(0, 150)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply in one short clever detective sentence!`
+          : this.state.gameKey === "truth_and_deception"
+            ? `We are playing a bluffing game! Fact 1 is '${String(board.fact1 || "").slice(0, 110)}'. Fact 2 is '${String(board.fact2 || "").slice(0, 110)}'. Sam just told you: '${lastSam.slice(0, 140)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply to Sam in one short playful sentence—and if it is time to guess, say Fact 1 or Fact 2!`
+            : `We are trading resources! Your bag and private dollar values are: ${String(board.lily_resources || "")}. ${offerDesc} Sam said: '${lastSam.slice(0, 120)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply in one short sentence: say 'Yes, deal!' only if you gain dollar value, or say 'No, unfair!' to counter!`;
 
     try {
       const resp = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(5500),
         body: JSON.stringify({
           model: "bigger-lily-202m",
           stream: false,
@@ -356,11 +404,16 @@ class ArenaGameController {
 
   /** Step one voiced turn (Sam in `Reed`, Lily in `Ava (Premium)` + 3D lip-sync, Referee in `Daniel`). */
   async step(userHint?: string): Promise<ArenaGameState> {
-    if (this.stepping) return this.state;
+    if (this.stepping) {
+      if (this.state.autoPlaying) {
+        this.scheduleNextAutoStep(900);
+      }
+      return this.state;
+    }
     this.stepping = true;
     try {
       if (!this.state.active || !this.proc) {
-        await this.start(this.state.gameKey, false);
+        await this.start(this.state.gameKey, false, this.state.autoPlaying);
       }
       if (this.state.done) {
         const keepAuto = this.state.autoPlaying;
@@ -426,8 +479,20 @@ class ArenaGameController {
         this.scheduleNextAutoStep(Math.max(2600, totalWaitMs));
       }
       return this.state;
+    } catch (err: unknown) {
+      this.state.thinking = false;
+      this.state.error = err instanceof Error ? err.message : String(err);
+      this.emitState();
+      if (this.state.autoPlaying) {
+        this.scheduleNextAutoStep(2000);
+      }
+      return this.state;
     } finally {
       this.stepping = false;
+      this.lastStepFinishedAt = Date.now();
+      if (this.state.autoPlaying && !this.autoTimer) {
+        this.scheduleNextAutoStep(2200);
+      }
     }
   }
 

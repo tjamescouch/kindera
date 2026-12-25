@@ -35,7 +35,14 @@ import { Logger } from "./logger.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const SERVER_BOOT_ID = String(Date.now());
-let activeGameMode: "zork" | ArenaGameKey = "truth_and_deception";
+const VALID_ARENA_MODES = new Set<ArenaGameKey>([
+  "charades_nav",
+  "courtroom_trial",
+  "pocket_clue",
+  "truth_and_deception",
+  "simple_negotiation",
+]);
+let activeGameMode: "zork" | ArenaGameKey = "charades_nav";
 
 function currentGameState(): unknown {
   return activeGameMode === "zork" ? zorkPlayer.getState() : arenaPlayer.getState();
@@ -257,11 +264,11 @@ export function startBodyServer(port: number): void {
       req.on("end", async () => {
         try {
           const { action, hint, mode, episodes } = JSON.parse(body || "{}");
-          if (mode === "zork" || mode === "truth_and_deception" || mode === "simple_negotiation") {
+          if (mode === "zork" || VALID_ARENA_MODES.has(mode as ArenaGameKey)) {
             if (mode !== activeGameMode) {
               zorkPlayer.setAutoPlay(false);
               arenaPlayer.setAutoPlay(false);
-              activeGameMode = mode;
+              activeGameMode = mode as "zork" | ArenaGameKey;
             }
           }
 
@@ -280,6 +287,8 @@ export function startBodyServer(port: number): void {
               st = zorkPlayer.setAutoPlay(false);
             } else if (action === "step") {
               st = await zorkPlayer.step(typeof hint === "string" ? hint : undefined);
+            } else if (action === "turbo") {
+              st = await zorkPlayer.turboZip(typeof episodes === "number" ? episodes : 25, true);
             }
           } else {
             const arenaKey: ArenaGameKey = activeGameMode;

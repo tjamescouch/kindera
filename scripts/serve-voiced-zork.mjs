@@ -17,7 +17,7 @@ startBodyServer(port);
 setInterval(() => {}, 60_000);
 
 setTimeout(async () => {
-  // Stage MIT TextArena Truth & Deception ready on screen (paused until user clicks the big YouTube Play button!)
-  await arenaPlayer.start("truth_and_deception", false);
-  console.log(`[voiced-dashboard] Live split-screen Lily + TextArena / Zork I + Mech Interp ready at http://localhost:${port}`);
+  // Stage our Taboo Charades World Navigation ready on screen (paused until user clicks the centered Play button!)
+  await arenaPlayer.start("charades_nav", false);
+  console.log(`[voiced-dashboard] Live split-screen Lily + Custom Games / TextArena / Zork I + Mech Interp ready at http://localhost:${port}`);
 }, 500);

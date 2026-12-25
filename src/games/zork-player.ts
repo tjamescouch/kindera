@@ -54,6 +54,7 @@ export interface ZorkGameState {
   visitedRooms: string[];
   candidates: string[];
   entries: ZorkTurnEntry[];
+  lastTurboSummary?: string;
   error?: string;
 }
 
@@ -71,6 +72,21 @@ interface DaemonResponse {
   inventory?: string[];
   room_objects?: string[];
   candidates: string[];
+  turbo_steps?: number;
+  elapsed_ms?: number;
+  steps_per_sec?: number;
+  score_gained?: number;
+  penalties?: number;
+  rooms_discovered?: string[];
+  history_tail?: Array<{
+    room: string;
+    score: number;
+    moves: number;
+    score_delta: number;
+    penalty_delta: number;
+    command: string;
+    text: string;
+  }>;
   error?: string;
 }
 
@@ -362,7 +378,7 @@ class ZorkGameController {
       this.autoTimer = null;
     }
     this.emitState();
-    if (enabled && !this.stepping) {
+    if (enabled) {
       this.scheduleNextAutoStep(400);
     }
     return this.state;
@@ -385,6 +401,7 @@ class ZorkGameController {
     if (!this.state.autoPlaying) return;
     if (this.autoTimer) clearTimeout(this.autoTimer);
     this.autoTimer = setTimeout(() => {
+      this.autoTimer = null;
       if (!this.state.autoPlaying) return;
       void this.step();
     }, delayMs);
@@ -432,6 +449,7 @@ class ZorkGameController {
       const resp = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(5500),
         body: JSON.stringify({
           model: "bigger-lily-202m",
           stream: false,
@@ -500,7 +518,10 @@ class ZorkGameController {
   }
 
   async step(userHint?: string): Promise<ZorkGameState> {
-    if (this.stepping) return this.state;
+    if (this.stepping) {
+      if (this.state.autoPlaying) this.scheduleNextAutoStep(900);
+      return this.state;
+    }
     this.stepping = true;
     try {
       if (!this.state.active || !this.proc) {
@@ -643,10 +664,80 @@ class ZorkGameController {
       this.state.thinking = false;
       this.state.error = err instanceof Error ? err.message : String(err);
       this.emitState();
+      if (this.state.autoPlaying) this.scheduleNextAutoStep(2000);
       return this.state;
     } finally {
       this.stepping = false;
+      if (this.state.autoPlaying && !this.autoTimer) {
+        this.scheduleNextAutoStep(2500);
+      }
     }
+  }
+
+  /** ⚡ Headless Zork I Z-machine Turbo Zip (`1..5,000` moves in milliseconds + live ΔW update)! */
+  async turboZip(steps = 25, voiceSummary = true): Promise<ZorkGameState> {
+    this.setAutoPlay(false);
+    if (!this.state.active || !this.proc) {
+      await this.start(false);
+    }
+    const res = await this.sendDaemonReq({ op: "turbo_zip", steps });
+    const gained = Number(res.score_gained ?? 0);
+    const pens = Number(res.penalties ?? 0);
+    const updatedPenalties = this.state.totalPenalties + pens;
+    const netScore = res.score + updatedPenalties;
+    const discovered = res.rooms_discovered || [res.room];
+    const mergedVisited = [...this.state.visitedRooms];
+    for (const r of discovered) {
+      if (!mergedVisited.includes(r)) mergedVisited.push(r);
+    }
+    const tail = res.history_tail || [];
+    const baseTurn = (this.state.entries[this.state.entries.length - 1]?.turn ?? 0);
+    const newEntries: ZorkTurnEntry[] = tail.map((h, i) => ({
+      turn: baseTurn + i + 1,
+      room: h.room,
+      score: h.score,
+      netScore: h.score + updatedPenalties,
+      moves: h.moves,
+      scoreDelta: h.score_delta,
+      penaltyDelta: h.penalty_delta,
+      penaltyReason: h.penalty_delta < 0 ? "blocked/hazard during zip" : undefined,
+      zorkText: h.text,
+      command: h.command,
+    }));
+
+    const summary = `⚡ Zipped ${res.turbo_steps ?? steps} Zork moves in ${res.elapsed_ms ?? 0} ms (${res.steps_per_sec ?? 0} moves/sec) · Score ${res.score}/350 (+${gained} pts, ${pens} pen) · ${discovered.length} rooms explored!`;
+    this.state = {
+      ...this.state,
+      active: true,
+      room: res.room,
+      score: res.score,
+      netScore,
+      totalPenalties: updatedPenalties,
+      moves: res.moves,
+      thinking: false,
+      inventory: res.inventory || [],
+      roomObjects: res.room_objects || [],
+      visitedRooms: mergedVisited.slice(-12),
+      candidates: res.candidates || [],
+      lastTurboSummary: summary,
+      entries: [...this.state.entries.slice(-10), ...newEntries].slice(-24),
+    };
+    this.emitState();
+
+    const lastCmd = tail.length ? tail[tail.length - 1].command : "open window";
+    const netBatchSignal = gained + pens * 0.25;
+    if (netBatchSignal !== 0) {
+      void applyGameRewardWeightUpdate(Math.max(-6, Math.min(12, netBatchSignal)), lastCmd, 4.5e-4);
+    }
+
+    if (voiceSummary && process.env.KINDERA_MUTE !== "1") {
+      publishAvatarMood({ excitement: 0.88, joy: 0.8 }, "excitement", "you", "lifted", 11);
+      bodyStream.publishSpeech(
+        `Zipped ${res.turbo_steps ?? steps} Zork moves into ${res.room} at ${Math.round(Number(res.steps_per_sec ?? 1000))} moves per second!`,
+        "lily",
+      );
+    }
+    return this.state;
   }
 }
 

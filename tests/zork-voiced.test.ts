@@ -71,5 +71,17 @@ describe("Kindera system prompt & MIT Zork I voiced integration", () => {
     const neg = await arenaPlayer.turboZip(10, "simple_negotiation", false);
     assert.equal(neg.gameKey, "simple_negotiation");
     assert.equal(neg.stats.episodes_zipped >= 20, true);
+
+    // Verify our own 3 zero-distillation Menagerie games + Zork I Turbo Zip!
+    for (const customKey of ["charades_nav", "courtroom_trial", "pocket_clue"] as const) {
+      const customSnap = await arenaPlayer.turboZip(10, customKey, false);
+      assert.equal(customSnap.gameKey, customKey);
+      assert.ok(customSnap.stats.last_batch_games_per_sec > 200);
+    }
+
+    const zorkZipped = await zorkPlayer.turboZip(20, false);
+    assert.equal(zorkZipped.active, true);
+    assert.ok(zorkZipped.moves >= 20);
+    assert.ok(zorkZipped.lastTurboSummary?.includes("Zipped 20 Zork moves"));
   });
 });
