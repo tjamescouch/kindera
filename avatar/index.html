@@ -820,7 +820,7 @@ async function speakOne(text, speaker = "lily") {
     if (speaker === "lily") return visualLipSyncFallback(clean, marks);
     return;
   }
-  if (speaker === "narrator") return speakNarratorWebSpeech(clean);
+  if (speaker === "narrator" || speaker === "sam") return speakNarratorWebSpeech(clean);
   if (kokoroState === "ready" && kokoro) return speakKokoro(clean, marks);
   return speakWebSpeech(clean, marks);
 }
@@ -1002,7 +1002,6 @@ async function handleYoutubePlayStart(e) {
   if (e) e.stopPropagation();
   unlockVoice();
   setGamePaneOpen(true);
-  await sendGameAction("start");
   await sendGameAction("auto");
 }
 ytOverlay.addEventListener("click", handleYoutubePlayStart);
@@ -1139,7 +1138,7 @@ for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
     if (!nextMode) return;
     unlockVoice();
     setActiveTabUI(nextMode);
-    await sendGameAction("start", undefined, nextMode);
+    await sendGameAction("auto", undefined, nextMode);
   });
 }
 

@@ -288,10 +288,16 @@ export function startBodyServer(port: number): void {
             } else if (action === "switch") {
               st = await arenaPlayer.start(arenaKey, false);
             } else if (action === "auto") {
-              if (!arenaPlayer.getState().active || arenaPlayer.getState().gameKey !== arenaKey) {
-                await arenaPlayer.start(arenaKey, true);
+              let firstDelay = 500;
+              const cur = arenaPlayer.getState();
+              if (!cur.active || cur.gameKey !== arenaKey || cur.done) {
+                const booted = await arenaPlayer.start(arenaKey, true, false);
+                firstDelay = Math.max(3000, (booted.transcript[0]?.text?.length || 60) * 52);
+              } else if (cur.moves === 0 && cur.transcript[0]?.text) {
+                bodyStream.publishSpeech(cur.transcript[0].text, "narrator");
+                firstDelay = Math.max(3000, cur.transcript[0].text.length * 52);
               }
-              st = arenaPlayer.setAutoPlay(true);
+              st = arenaPlayer.setAutoPlay(true, firstDelay);
             } else if (action === "pause") {
               st = arenaPlayer.setAutoPlay(false);
             } else if (action === "step") {

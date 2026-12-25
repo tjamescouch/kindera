@@ -263,11 +263,18 @@ class ArenaGameController {
     };
   }
 
-  async start(gameKey: ArenaGameKey = "truth_and_deception", voiceIntro = false): Promise<ArenaGameState> {
-    this.setAutoPlay(false);
+  async start(
+    gameKey: ArenaGameKey = "truth_and_deception",
+    voiceIntro = false,
+    preserveAuto = false,
+  ): Promise<ArenaGameState> {
+    if (!preserveAuto) {
+      this.setAutoPlay(false);
+    }
     await this.ensureDaemon();
     const snap = await this.sendReq({ op: "start_match", game: gameKey });
     this.applyDaemonSnapshot(snap, gameKey);
+    this.state.autoPlaying = preserveAuto ? true : this.state.autoPlaying;
     this.emitState();
     if (voiceIntro && snap.last_speech) {
       publishAvatarMood({ curiosity: 0.78, excitement: 0.45 }, "curiosity", "inward", "tilted", 8);
@@ -280,7 +287,7 @@ class ArenaGameController {
     return this.start(this.state.gameKey, true);
   }
 
-  setAutoPlay(enabled: boolean): ArenaGameState {
+  setAutoPlay(enabled: boolean, initialDelayMs = 600): ArenaGameState {
     this.state.autoPlaying = enabled;
     if (!enabled && this.autoTimer) {
       clearTimeout(this.autoTimer);
@@ -288,7 +295,7 @@ class ArenaGameController {
     }
     this.emitState();
     if (enabled && !this.stepping) {
-      this.scheduleNextAutoStep(350);
+      this.scheduleNextAutoStep(initialDelayMs);
     }
     return this.state;
   }
@@ -350,10 +357,11 @@ class ArenaGameController {
         await this.start(this.state.gameKey, false);
       }
       if (this.state.done) {
-        const restarted = await this.start(this.state.gameKey, true);
-        if (this.state.autoPlaying) {
+        const keepAuto = this.state.autoPlaying;
+        const restarted = await this.start(this.state.gameKey, true, keepAuto);
+        if (keepAuto) {
           const introText = restarted.transcript[0]?.text || "";
-          this.scheduleNextAutoStep(Math.max(2400, estimateSpeechDurationMs(introText) + 450));
+          this.scheduleNextAutoStep(Math.max(3200, estimateSpeechDurationMs(introText) + 700));
         }
         return restarted;
       }
