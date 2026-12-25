@@ -160,7 +160,16 @@ function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Reco
     return ["Answer family relation!", "Update Friends vs Not Friends!", "Forgive & rebuild trust", "Hold firm boundary"];
   }
   if (key === "charades_nav") {
-    return ["Door 1", "Door 2", "Door 3", "Door 4"];
+    return [
+      "Follow Director's clue!",
+      "!rung+ (Graduate Clue Rung)",
+      "!rung4 (100% Same-Weights Twin)",
+      "!rung0 (Reset to Oracle Rung 0)",
+      "Door 1",
+      "Door 2",
+      "Door 3",
+      "Door 4",
+    ];
   }
   if (key === "courtroom_trial") {
     return ["Cite Exhibit A", "Cite Exhibit B", "Cite Exhibit C", "Challenge timeline!"];
@@ -184,7 +193,9 @@ class ArenaGameController {
   private rl: Interface | null = null;
   private pendingResolvers: Array<{ resolve: (resp: ArenaDaemonResponse) => void; reject: (err: Error) => void }> = [];
   private stepping = false;
+  private zipping = false;
   private stepStartedAt = 0;
+  private stepAbort: AbortController | null = null;
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
   private watchdogTimer: ReturnType<typeof setInterval> | null = null;
   private lastStepFinishedAt = 0;
@@ -393,33 +404,49 @@ class ArenaGameController {
     }, delayMs);
   }
 
-  /** Query local Bigger-Lily (`127.0.0.1:8421`) for her live conversational interrogation or trade line! */
+  /** Query local Biggest-Lily (`127.0.0.1:8421`) for her live conversational line grounded in Sam/Twin + visible board! */
   private async generateBiggerLilyLine(userHint?: string): Promise<string> {
     const baseUrl = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
-    const lastSam = [...this.state.transcript].reverse().find((t) => t.speaker === "sam")?.text || "";
+    const lastPartnerTurn = [...this.state.transcript].reverse().find((t) => t.speaker === "sam" || t.speaker === "twin");
+    const lastLilyIdx = [...this.state.transcript].map((t) => t.speaker).lastIndexOf("lily");
+    const recentRefPenalty = [...this.state.transcript.slice(Math.max(0, lastLilyIdx))]
+      .reverse()
+      .find((t) => t.speaker === "narrator" && ((t.delta ?? 0) < 0 || /points lost|point deduction|penalty|⚠️/i.test(t.text)));
+    const refNotice = recentRefPenalty
+      ? ` Referee deduction on your last turn: ${recentRefPenalty.text.replace(/[⚠️]/g, "").replace(/\s+/g, " ").trim().slice(0, 130)} (points lost is a point deduction lowering your score — match your words to your exact move!).`
+      : "";
+    const lastSam = lastPartnerTurn?.text || "";
+    const partnerWho = lastPartnerTurn?.speaker === "twin" ? "Your twin sister" : "Sam";
     const board = this.state.board;
-    // Pure natural-English dialogue prompts (zero raw JSON braces or colon/dollar syntax so Bigger-Lily stays squarely in-distribution!)
-    const cleanSam = lastSam.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 130);
+    // Pure natural-English dialogue prompts including actual visible board options + Referee deduction feedback!
+    const cleanSam = lastSam.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 150);
+    const whisperWord = String(board.last_whisper_word || "knight");
+    const row1 = String(board.row1_val || "").slice(0, 140);
+    const row2 = String(board.row2_val || "").slice(0, 150);
     const negCue = String(board.lily_coaching_cue || "Tell Sam cheerfully that you want to make a fair trade at the market.");
     const prompt = this.state.gameKey === "whisper_chess"
-      ? `We are playing Hand and Brain chess as teammates against a computer chess engine. Sam is the Brain and whispered: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Reply as Lily the Hand in one short confident sentence about moving that chess piece safely.`
+      ? `We are playing Hand and Brain chess. ${partnerWho} whispered '${whisperWord}' (${cleanSam}).${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as Lily in one short sentence naming your ${whisperWord} move.`
       : this.state.gameKey === "family_social"
-      ? `Your twin brother Sam just told you about your family and friends: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Reply warmly as Lily in one short clear sentence about your family or who is truly your friend today.`
+      ? `${partnerWho} asked about your family and friends (${row1}; Not friends: ${row2}): ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as Lily in one short accurate sentence naming that family relation and friend status.`
       : this.state.gameKey === "charades_nav"
-        ? `We are playing a guessing game with four doors. Sam gave you this clue: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Tell Sam in one short cheerful sentence which door matches his clue.`
+        ? `Four doors stand ahead (${row2}). ${partnerWho} gave this clue: ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as Lily in one short sentence naming the exact door that matches the clue.`
       : this.state.gameKey === "courtroom_trial"
-        ? `We are in a courtroom play. Sam just argued: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Reply as a clever lawyer in one short clear sentence defending your friend's alibi.`
+        ? `Courtroom trial for ${row1}. Exhibits: ${row2}. Prosecutor Sam argued: ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as defense lawyer Lily citing the exact alibi exhibit.`
         : this.state.gameKey === "pocket_clue"
-          ? `We are solving a detective mystery together. Sam told you: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Reply in one short cheerful detective sentence about the clues.`
+          ? `Detective case (${row1}; Stack: ${row2}). Sam said: ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as detective Lily naming the remaining suspect, room, and top stack item.`
           : this.state.gameKey === "truth_and_deception"
-            ? `Sam is trying to trick you between two stories. Sam said: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Ask Sam one short clever question to test if he is telling the truth.`
-            : `${negCue}${userHint ? ` ${userHint}.` : ""}`;
+            ? `Fact 1: ${row1}. Fact 2: ${row2}. Sam said: ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as Lily testing which fact is true.`
+            : `${negCue}${refNotice}${userHint ? ` ${userHint}.` : ""}`;
 
+    const ctrl = new AbortController();
+    this.stepAbort = ctrl;
+    const timeoutTimer = setTimeout(() => ctrl.abort(), 5500);
+    timeoutTimer.unref?.();
     try {
       const resp = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(5500),
+        signal: ctrl.signal,
         body: JSON.stringify({
           model: "bigger-lily-202m",
           stream: false,
@@ -441,13 +468,19 @@ class ArenaGameController {
           .trim();
       }
     } catch {
-      // Fallback to daemon's pragmatic line if server is offline
+      // Fallback to daemon's pragmatic line if server is offline or aborted by turboZip
+    } finally {
+      clearTimeout(timeoutTimer);
+      if (this.stepAbort === ctrl) this.stepAbort = null;
     }
     return "";
   }
 
   /** Step one voiced turn (Sam in `Reed`, Lily in `Ava (Premium)` + 3D lip-sync, Referee in `Daniel`). */
   async step(userHint?: string): Promise<ArenaGameState> {
+    if (this.zipping) {
+      return this.state;
+    }
     if (this.stepping && Date.now() - this.stepStartedAt < 10000) {
       if (this.state.autoPlaying) {
         this.scheduleNextAutoStep(900);
@@ -559,35 +592,56 @@ class ArenaGameController {
    * saves winning native-BPE dialogues to `rollouts_bpe.jsonl`, and updates the dashboard!
    */
   async turboZip(episodes = 25, gameKey?: ArenaGameKey, voiceSummary = true): Promise<ArenaGameState> {
+    const wasAutoPlaying = this.state.autoPlaying;
     this.setAutoPlay(false);
-    await this.ensureDaemon();
-    const targetKey = gameKey || this.state.gameKey;
-    const snap = await this.sendReq({
-      op: "turbo_zip",
-      episodes,
-      game: targetKey,
-    });
-    const stats = snap.stats || this.state.stats;
-    const winPct = stats.episodes_zipped > 0
-      ? ((100 * stats.wins) / stats.episodes_zipped).toFixed(1)
-      : "0.0";
-    const summary = `⚡ Zipped ${snap.turbo_batch_episodes ?? episodes} games in ${snap.elapsed_ms ?? 0} ms (${snap.games_per_sec ?? 0} games/sec) · Win rate ${winPct}% · Net ${stats.net_points >= 0 ? "+" + stats.net_points : stats.net_points} pts · ${stats.saved_bpe_trajectories} BPE training rollouts saved!`;
-    this.applyDaemonSnapshot(snap, targetKey, summary);
-    this.emitState();
-
-    // Apply live batch ΔW plasticity update from the zipped winning rollouts!
-    const lastLilyMove = [...(snap.transcript || [])].reverse().find((t) => t.speaker === "lily")?.text || "I choose [Fact 2]!";
-    const batchSignal = Math.max(-5, Math.min(12, (Number(snap.saved_new_trajectories ?? 1) > 0 ? 8 : -3)));
-    void applyGameRewardWeightUpdate(batchSignal, lastLilyMove, 5.0e-4);
-
-    if (voiceSummary && process.env.KINDERA_MUTE !== "1") {
-      publishAvatarMood({ excitement: 0.88, joy: 0.82 }, "excitement", "you", "lifted", 11);
-      bodyStream.publishSpeech(
-        `Zipped ${snap.turbo_batch_episodes ?? episodes} training games at ${Math.round(Number(snap.games_per_sec ?? 1000))} games per second!`,
-        "narrator",
-      );
+    // Abort any slow in-flight LLM generation and wait cleanly for any in-flight daemon line to drain (zero FIFO race!)
+    if (this.stepAbort) {
+      try { this.stepAbort.abort(); } catch { /* ignore */ }
     }
-    return this.state;
+    const waitStart = Date.now();
+    while ((this.stepping || this.zipping) && Date.now() - waitStart < 4500) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    this.zipping = true;
+    try {
+      await this.ensureDaemon();
+      const targetKey = gameKey || this.state.gameKey;
+      const snap = await this.sendReq(
+        {
+          op: "turbo_zip",
+          episodes,
+          game: targetKey,
+        },
+        30000,
+      );
+      const stats = snap.stats || this.state.stats;
+      const winPct = stats.episodes_zipped > 0
+        ? ((100 * stats.wins) / stats.episodes_zipped).toFixed(1)
+        : "0.0";
+      const summary = `⚡ Zipped ${snap.turbo_batch_episodes ?? episodes} games in ${snap.elapsed_ms ?? 0} ms (${snap.games_per_sec ?? 0} games/sec) · Win rate ${winPct}% · Net ${stats.net_points >= 0 ? "+" + stats.net_points : stats.net_points} pts · ${stats.saved_bpe_trajectories} BPE training rollouts saved!`;
+      this.applyDaemonSnapshot(snap, targetKey, summary);
+      this.emitState();
+
+      const lastLilyMove = [...(snap.transcript || [])].reverse().find((t) => t.speaker === "lily")?.text || "move";
+      const batchSignal = Math.max(-5, Math.min(12, (Number(snap.saved_new_trajectories ?? 1) > 0 ? 8 : -3)));
+      void applyGameRewardWeightUpdate(batchSignal, lastLilyMove, 5.0e-4);
+
+      if (voiceSummary && process.env.KINDERA_MUTE !== "1") {
+        publishAvatarMood({ excitement: 0.88, joy: 0.82 }, "excitement", "you", "lifted", 11);
+        bodyStream.publishSpeech(
+          `Zipped ${snap.turbo_batch_episodes ?? episodes} training games at ${Math.round(Number(snap.games_per_sec ?? 1000))} games per second!`,
+          "narrator",
+        );
+      }
+      return this.state;
+    } finally {
+      this.zipping = false;
+      this.lastStepFinishedAt = Date.now();
+      // Always bring Lily right back into live play if Auto-Play was running when Zip was clicked!
+      if (wasAutoPlaying) {
+        this.setAutoPlay(true, 2600);
+      }
+    }
   }
 
   shutdown(): void {

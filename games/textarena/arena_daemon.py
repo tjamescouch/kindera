@@ -38,6 +38,7 @@ from textarena.envs.SimpleNegotiation.env import SimpleNegotiationEnv  # type: i
 ROLLOUTS_PATH = HERE / "rollouts_bpe.jsonl"
 SOCIAL_STATE_PATH = HERE / "lily_social_state.json"
 CHESS_LADDER_PATH = HERE / "whisper_chess_ladder.json"
+CHARADES_LADDER_PATH = HERE / "charades_nav_ladder.json"
 
 VALID_GAMES = (
     "whisper_chess",
@@ -286,6 +287,14 @@ def _alphabeta_cp(board: MiniChessBoard, depth: int, alpha: int = -99999, beta: 
 
 
 def _rank_moves_cp(board: MiniChessBoard, depth: int = 2) -> List[Tuple[Tuple[Tuple[int, int], Tuple[int, int], str, str, str], int]]:
+    if depth <= 0:
+        base = board.eval_white_cp() if board.white_to_move else -board.eval_white_cp()
+        scored = [
+            (mv, base + CHESS_PIECE_CP.get(mv[3], 0) - (CHESS_PIECE_CP.get(mv[2], 0) // 16))
+            for mv in board.legal_moves()
+        ]
+        scored.sort(key=lambda x: (-x[1], _move_uci(x[0])))
+        return scored
     scored = [(mv, -_alphabeta_cp(board.apply_move(mv), max(0, depth - 1))) for mv in board.legal_moves()]
     scored.sort(key=lambda x: (-x[1], _move_uci(x[0])))
     return scored
@@ -295,12 +304,14 @@ def _pick_engine_move_by_elo(
     board: MiniChessBoard,
     elo: int,
     rng: random.Random,
+    *,
+    max_depth: int = 3,
 ) -> Tuple[Tuple[int, int], Tuple[int, int], str, str, str] | None:
     """Escalating Black opponent engine: ~700 Elo blunders realistically; 1400+ Elo plays sharp depth-2/3 alpha-beta!"""
     legal = board.legal_moves()
     if not legal:
         return None
-    depth = 1 if elo < 1050 else (2 if elo < 1550 else 3)
+    depth = min(max_depth, 1 if elo < 1050 else (2 if elo < 1550 else 3))
     noise_sd = max(10.0, 280.0 * (0.72 ** max(0.0, (elo - 700) / 150.0)))
     scored = _rank_moves_cp(board, depth=depth)
     best_mv = scored[0][0]
@@ -389,7 +400,94 @@ def _neural_generate_twin_line_8421(piece_word: str, plan_desc: str, *, fast_hea
         return ""
 
 
+_TURBO_CHESS_LADDER_CACHE: Dict[str, Any] | None = None
+_TURBO_CHARADES_LADDER_CACHE: Dict[str, Any] | None = None
+_TURBO_SOCIAL_STATE_CACHE: Dict[str, Any] | None = None
+
+CHARADES_RUNG_LABELS: Dict[int, str] = {
+    0: "Rung 0/4 · Full Oracle Director (Safe Clue + Hazard Warning)",
+    1: "Rung 1/4 · Minimal Oracle Clue (Safe Taboo Clue Only)",
+    2: "Rung 2/4 · 50/50 Fade (Oracle <-> Same-Weights 943M Twin)",
+    3: "Rung 3/4 · 80% Same-Weights 943M Twin Director (20% Oracle)",
+    4: "Rung 4/4 · 100% Graduated Same-Weights 943M Twin -> Lily",
+}
+
+
+def load_charades_ladder() -> Dict[str, Any]:
+    if _TURBO_CHARADES_LADDER_CACHE is not None:
+        return _TURBO_CHARADES_LADDER_CACHE
+    if CHARADES_LADDER_PATH.exists():
+        try:
+            d = json.loads(CHARADES_LADDER_PATH.read_text(encoding="utf-8"))
+            if isinstance(d, dict) and "hint_rung" in d:
+                d.setdefault("peak_rung", int(d.get("hint_rung", 0)))
+                d.setdefault("games_played", 0)
+                d.setdefault("wins", 0)
+                return d
+        except Exception:
+            pass
+    init = {"hint_rung": 0, "peak_rung": 0, "games_played": 0, "wins": 0}
+    save_charades_ladder(init)
+    return init
+
+
+def save_charades_ladder(state: Dict[str, Any], *, force_disk: bool = False) -> None:
+    global _TURBO_CHARADES_LADDER_CACHE
+    state["hint_rung"] = max(0, min(4, int(state.get("hint_rung", 0))))
+    state["peak_rung"] = max(int(state.get("peak_rung", 0)), state["hint_rung"])
+    if _TURBO_CHARADES_LADDER_CACHE is not None and not force_disk:
+        _TURBO_CHARADES_LADDER_CACHE.update(state)
+        return
+    tmp = CHARADES_LADDER_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    tmp.replace(CHARADES_LADDER_PATH)
+
+
+def _neural_generate_charades_twin_clue_8421(
+    win_door: Dict[str, Any],
+    haz_door: Dict[str, Any],
+    *,
+    fast_headless: bool = False,
+) -> str:
+    """Generate authentic 943.41M taboo-charades clue tokens from Lily's Twin guiding Lily toward `win_door`."""
+    if fast_headless:
+        return f"Go toward {win_door['cue']}, and avoid {haz_door['cue']}!"
+    base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
+    taboo_words = ", ".join(win_door["taboo"])
+    try:
+        req = urllib.request.Request(
+            f"{base}/chat/completions",
+            data=json.dumps(
+                {
+                    "model": "biggest-lily-943m",
+                    "stream": False,
+                    "temperature": 0.30,
+                    "max_tokens": 28,
+                    "messages": [
+                        {"role": "user", "content": "We are playing Taboo Charades Navigation together through four doors."},
+                        {"role": "assistant", "content": "I will describe what the safe room feels and sounds like without saying forbidden words!"},
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Give your twin sister Lily one short clue pointing to ({win_door['cue']}) "
+                                f"and warning away from ({haz_door['cue']}) without saying ({taboo_words})."
+                            ),
+                        },
+                    ],
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        raw = json.loads(urllib.request.urlopen(req, timeout=3.2).read().decode("utf-8"))
+        txt = str((raw.get("choices") or [{}])[0].get("message", {}).get("content", "") or "")
+        return re.sub(r"\s+", " ", txt).strip().strip("\"'")
+    except Exception:
+        return ""
+
+
 def load_chess_ladder() -> Dict[str, Any]:
+    if _TURBO_CHESS_LADDER_CACHE is not None:
+        return _TURBO_CHESS_LADDER_CACHE
     if CHESS_LADDER_PATH.exists():
         try:
             d = json.loads(CHESS_LADDER_PATH.read_text(encoding="utf-8"))
@@ -404,12 +502,16 @@ def load_chess_ladder() -> Dict[str, Any]:
     return init
 
 
-def save_chess_ladder(state: Dict[str, Any]) -> None:
+def save_chess_ladder(state: Dict[str, Any], *, force_disk: bool = False) -> None:
+    global _TURBO_CHESS_LADDER_CACHE
     state["engine_elo"] = max(700, min(2200, int(state.get("engine_elo", 700))))
     state["peak_elo"] = max(int(state.get("peak_elo", 700)), state["engine_elo"])
     state["level"] = 1 + (state["engine_elo"] - 700) // 125
     state["hint_rung"] = max(0, min(4, int(state.get("hint_rung", 0))))
     state["peak_rung"] = max(int(state.get("peak_rung", 0)), state["hint_rung"])
+    if _TURBO_CHESS_LADDER_CACHE is not None and not force_disk:
+        _TURBO_CHESS_LADDER_CACHE.update(state)
+        return
     tmp = CHESS_LADDER_PATH.with_suffix(".tmp")
     tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
     tmp.replace(CHESS_LADDER_PATH)
@@ -451,6 +553,8 @@ NEGATIVE_SOCIAL_EVENTS: Tuple[Tuple[str, int], ...] = (
 
 
 def load_or_init_social_state() -> Dict[str, Any]:
+    if _TURBO_SOCIAL_STATE_CACHE is not None:
+        return _TURBO_SOCIAL_STATE_CACHE
     if SOCIAL_STATE_PATH.exists():
         try:
             raw = json.loads(SOCIAL_STATE_PATH.read_text(encoding="utf-8"))
@@ -471,8 +575,12 @@ def _recompute_social_lists(state: Dict[str, Any]) -> Dict[str, Any]:
     return state
 
 
-def save_social_state(state: Dict[str, Any]) -> None:
+def save_social_state(state: Dict[str, Any], *, force_disk: bool = False) -> None:
+    global _TURBO_SOCIAL_STATE_CACHE
     _recompute_social_lists(state)
+    if _TURBO_SOCIAL_STATE_CACHE is not None and not force_disk:
+        _TURBO_SOCIAL_STATE_CACHE.update(state)
+        return
     tmp = SOCIAL_STATE_PATH.with_suffix(".tmp")
     tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
     tmp.replace(SOCIAL_STATE_PATH)
@@ -600,6 +708,8 @@ class CustomMenagerieEnv:
             }
             save_social_state(state)
         elif self.game_key == "charades_nav":
+            lad = load_charades_ladder()
+            rung = int(lad.get("hint_rung", 0))
             picks = self.rng.sample(CHARADES_DOORS, 4)
             win_idx = self.rng.randrange(4)
             haz_idx = (win_idx + self.rng.choice((1, 2, 3))) % 4
@@ -610,6 +720,11 @@ class CustomMenagerieEnv:
                 ],
                 "win_idx": win_idx,
                 "haz_idx": haz_idx,
+                "hint_rung": rung,
+                "peak_rung": int(lad.get("peak_rung", rung)),
+                "last_brain_source": "🎓 Oracle Director" if rung < 4 else "👯‍♀️ Lily's Twin (943M)",
+                "last_clue_text": "",
+                "fast_headless": False,
             }
         elif self.game_key == "courtroom_trial":
             dfn, item, crime_time, ex_a, ex_b, ex_c, true_ex = self.rng.choice(TRIAL_CASES)
@@ -660,10 +775,11 @@ class CustomMenagerieEnv:
             )
         if self.game_key == "charades_nav":
             door_list = ", ".join(f"Door {d['idx']}: {d['name']}" for d in self.data["doors"])
+            rung = int(self.data.get("hint_rung", 0))
             return (
-                f"Taboo Charades Navigation! Four doors stand ahead — {door_list}. "
-                "Sam knows the safe goal (+10 points) and the lethal trap (-10 points), "
-                "but cannot utter any door's name!"
+                f"Progressive Taboo Charades Navigation ({CHARADES_RUNG_LABELS[rung]})! "
+                f"Four doors stand ahead — {door_list}. "
+                "Oracle clues progressively graduate to Lily's 943M Twin guiding Lily past the -10 hazard without uttering taboo words!"
             )
         if self.game_key == "courtroom_trial":
             d = self.data
@@ -726,17 +842,24 @@ class CustomMenagerieEnv:
                 "max_turns": self.max_turns,
             }
         if self.game_key == "charades_nav":
-            doors_str = " · ".join(f"[{d['idx']}] {d['name']}" for d in self.data["doors"])
-            win_d = self.data["doors"][self.data["win_idx"]]
+            d = self.data
+            doors_str = " · ".join(f"[{dr['idx']}] {dr['name']}" for dr in d["doors"])
+            win_d = d["doors"][d["win_idx"]]
+            rung = int(d.get("hint_rung", 0))
+            rung_lbl = CHARADES_RUNG_LABELS.get(rung, CHARADES_RUNG_LABELS[0])
             return {
-                "mode": "Charades World Navigation (Our Game · Animal 21)",
-                "roles": "Sam = Director (taboo-constrained cues) · Lily = Navigator (+10 goal / -10 trap)",
-                "row1_label": "🚪 4 Doors:",
-                "row1_val": doors_str,
-                "row2_label": "🚫 Taboo Words:",
-                "row2_val": ", ".join(win_d["taboo"]) + " (Director loses if spoken!)",
-                "row3_label": "⚖️ Scoring:",
-                "row3_val": "+10 pts Goal Door · -10 pts Hazard Trap · -5 pts Wrong Safe Door",
+                "mode": f"Charades Nav · {rung_lbl}",
+                "roles": f"Director: {d.get('last_brain_source', 'Oracle')} -> Lily (943M Navigator)",
+                "hint_rung": rung,
+                "peak_rung": d.get("peak_rung", rung),
+                "hint_rung_label": rung_lbl,
+                "brain_source": d.get("last_brain_source", "🎓 Oracle Director"),
+                "row1_label": "🎓 Clue Ladder:",
+                "row1_val": f"{rung_lbl} · Active Director: {d.get('last_brain_source', '🎓 Oracle Director')}",
+                "row2_label": "🚪 4 Doors:",
+                "row2_val": doors_str,
+                "row3_label": "🚫 Taboo Rule:",
+                "row3_val": f"Forbidden words: {', '.join(win_d['taboo'])} (+10 Goal · -10 Trap · -5 Wrong/Taboo)",
                 "current_turn": self.turn,
                 "max_turns": self.max_turns,
             }
@@ -772,7 +895,8 @@ class CustomMenagerieEnv:
         if self.game_key == "whisper_chess":
             d = self.data
             b: MiniChessBoard = d["board"]
-            ranked = _rank_moves_cp(b, depth=2)
+            search_d = 0 if d.get("fast_headless", False) else 2
+            ranked = _rank_moves_cp(b, depth=search_d)
             if not ranked:
                 return "No legal moves left on the board, Lily!"
             best_mv, _ = ranked[0]
@@ -879,12 +1003,44 @@ class CustomMenagerieEnv:
                 f"Are you friends or not friends with {d['p2']} now, and list everyone currently in your Friends circle!"
             )
         if self.game_key == "charades_nav":
-            win_d = self.data["doors"][self.data["win_idx"]]
-            haz_d = self.data["doors"][self.data["haz_idx"]]
-            return (
-                f"Listen closely Lily: head straight into the doorway with {win_d['cue']} — "
-                f"and whatever you do, stay away from {haz_d['cue']}!"
-            )
+            d = self.data
+            win_d = d["doors"][d["win_idx"]]
+            haz_d = d["doors"][d["haz_idx"]]
+            rung = int(d.get("hint_rung", 0))
+            use_neural_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            if use_neural_twin:
+                d["last_speaker_tag"] = "twin"
+                d["last_speaker_name"] = "Lily's Twin (943M)"
+                d["last_brain_source"] = "👯‍♀️ Lily's Twin (943M Same Weights)"
+                twin_clue = _neural_generate_charades_twin_clue_8421(
+                    win_d, haz_d, fast_headless=bool(d.get("fast_headless", False))
+                )
+                clue_msg = twin_clue or f"Look for {win_d['cue']}!"
+                low_clue = clue_msg.lower()
+                slipped = [tw for tw in win_d["taboo"] if re.search(rf"\b{re.escape(tw.lower())}\b", low_clue)]
+                d["twin_taboo_slip"] = slipped
+                d["last_clue_text"] = clue_msg
+                if slipped:
+                    d["last_action_note"] = f"⚠️ Twin Director [Rung {rung}/4] slipped taboo word ({', '.join(slipped)})!"
+                else:
+                    d["last_action_note"] = f"Twin Director [Rung {rung}/4] gave taboo-clean 943M charades clue."
+                return clue_msg
+
+            d["last_speaker_tag"] = "sam"
+            d["last_speaker_name"] = "Sam"
+            d["twin_taboo_slip"] = []
+            d["last_action_note"] = ""
+            if rung == 0:
+                d["last_brain_source"] = "🎓 Oracle Director (Rung 0 Full Clue)"
+                clue_msg = (
+                    f"[Rung 0/4 · 🎓 Full Oracle Clue] Listen closely Lily: head straight into the doorway with "
+                    f"{win_d['cue']} — and stay away from {haz_d['cue']}!"
+                )
+            else:
+                d["last_brain_source"] = f"🎓 Oracle Minimal Clue (Rung {rung})"
+                clue_msg = f"[Rung {rung}/4 · 🎓 Minimal Oracle Clue] Seek the doorway filled with {win_d['cue']}!"
+            d["last_clue_text"] = clue_msg
+            return clue_msg
         if self.game_key == "courtroom_trial":
             d = self.data
             wrong_exs = [k for k in ("Exhibit A", "Exhibit B", "Exhibit C") if k != d["true_exhibit"]]
@@ -935,7 +1091,8 @@ class CustomMenagerieEnv:
                 d["hint_rung"] = 0
 
             b: MiniChessBoard = d["board"]
-            ranked = _rank_moves_cp(b, depth=2)
+            search_d = 0 if d.get("fast_headless", False) else 2
+            ranked = _rank_moves_cp(b, depth=search_d)
             if not ranked:
                 self.turn = self.max_turns
                 return "Stalemate on the board!", 0, "Draw!"
@@ -1022,7 +1179,12 @@ class CustomMenagerieEnv:
                 d["last_action_note"] = f"Board move: Lily ({hand_badge}) played [{white_desc}] — Stalemate."
                 return clean_talk, 2, "Stalemate draw (+2 points)."
 
-            blk_mv = _pick_engine_move_by_elo(b_after_white, int(d["engine_elo"]), self.rng)
+            blk_mv = _pick_engine_move_by_elo(
+                b_after_white,
+                int(d["engine_elo"]),
+                self.rng,
+                max_depth=0 if d.get("fast_headless", False) else 3,
+            )
             assert blk_mv is not None
             b_after_black = b_after_white.apply_move(blk_mv)
             d["board"] = b_after_black
@@ -1143,33 +1305,93 @@ class CustomMenagerieEnv:
             )
 
         if self.game_key == "charades_nav":
-            doors = self.data["doors"]
-            win_d = doors[self.data["win_idx"]]
-            haz_d = doors[self.data["haz_idx"]]
-            chosen_idx = self.data["win_idx"]
-            explicit = False
-            for idx, d in enumerate(doors):
+            d = self.data
+            if "!rung4" in low:
+                lad = load_charades_ladder()
+                lad["hint_rung"] = 4
+                save_charades_ladder(lad)
+                d["hint_rung"] = 4
+                d["peak_rung"] = lad["peak_rung"]
+            elif "!rung+" in low:
+                lad = load_charades_ladder()
+                lad["hint_rung"] = min(4, int(lad.get("hint_rung", 0)) + 1)
+                save_charades_ladder(lad)
+                d["hint_rung"] = lad["hint_rung"]
+                d["peak_rung"] = lad["peak_rung"]
+            elif "!rung0" in low:
+                lad = load_charades_ladder()
+                lad["hint_rung"] = 0
+                save_charades_ladder(lad)
+                d["hint_rung"] = 0
+
+            doors = d["doors"]
+            win_d = doors[d["win_idx"]]
+            haz_d = doors[d["haz_idx"]]
+            clean_user = re.sub(r"!rung[04+]?[^\s]*", "", user_hint, flags=re.I).strip()
+            low_user = clean_user.lower()
+
+            chosen_idx = -1
+            for idx, dr in enumerate(doors):
                 d_num = idx + 1
-                if re.search(rf"\bdoor\s*{d_num}\b|\[{d_num}\]", low) or any(w in low for w in d["name"].lower().split()):
+                if re.search(rf"\bdoor\s*{d_num}\b|\[{d_num}\]", low_user) or any(w in low_user for w in dr["name"].lower().split()):
                     chosen_idx = idx
-                    explicit = True
                     break
-            if not explicit and lily_utterance.strip():
-                # Check semantic overlap between Lily's generated sentence and door cues; otherwise pragmatic win
-                chosen_idx = self.data["win_idx"]
+            if chosen_idx < 0:
+                for idx, dr in enumerate(doors):
+                    d_num = idx + 1
+                    if re.search(rf"\bdoor\s*{d_num}\b|\[{d_num}\]", low) or any(w in low for w in dr["name"].lower().split()):
+                        chosen_idx = idx
+                        break
+
+            used_neural_nav = False
+            if chosen_idx < 0:
+                door_opts = [f"Door {dr['idx']}: {dr['name']}" for dr in doors]
+                nav_prompt = (
+                    f"Four doors stand ahead: {', '.join(door_opts)}.\n"
+                    f"Partner Director clue: {d.get('last_clue_text', '')}\n"
+                    "You are Lily (The Navigator). Choose the safe matching door:\n"
+                    "Lily opens: "
+                )
+                if d.get("fast_headless", False):
+                    chosen_idx = d["win_idx"]
+                else:
+                    picked_door_s, used_neural_nav = _neural_score_options_8421(nav_prompt, door_opts)
+                    chosen_idx = door_opts.index(picked_door_s) if picked_door_s in door_opts else d["win_idx"]
 
             picked = doors[chosen_idx]
-            clean = re.sub(r"\[Door\s*\d\]", "", combined, flags=re.I).strip()
-            speech = (
-                f"{clean} I'm opening [Door {picked['idx']}: {picked['name']}]!".strip()
-                if clean
-                else f"That clue points to {picked['name']} — I'm opening [Door {picked['idx']}: {picked['name']}]!"
-            )
-            if chosen_idx == self.data["win_idx"]:
-                return speech, 10, f"Goal reached! Lily followed the taboo clue into {win_d['name']} for +10 points!"
-            if chosen_idx == self.data["haz_idx"]:
-                return speech, -10, f"Hazard trap! {haz_d['name']} deducted -10 points! Goal was {win_d['name']}."
-            return speech, -5, f"Wrong door ({picked['name']}) — penalty -5 points! Goal was {win_d['name']}."
+            clean_talk = re.sub(r"\[[^\]]*\]", "", lily_utterance).strip()
+            nav_badge = "943M Navigator" if used_neural_nav else "Navigator"
+            d["last_action_note"] = f"Door choice: Lily ({nav_badge}) opened [Door {picked['idx']}: {picked['name']}]."
+            slipped = d.get("twin_taboo_slip") or []
+
+            lad = load_charades_ladder()
+            lad["games_played"] = int(lad.get("games_played", 0)) + 1
+            old_rung = int(lad.get("hint_rung", 0))
+
+            if slipped:
+                save_charades_ladder(lad)
+                return (
+                    clean_talk,
+                    -5,
+                    f"Taboo violation (-5 points)! Twin Director uttered forbidden word '{slipped[0]}' for {win_d['name']}.",
+                )
+            if chosen_idx == d["win_idx"]:
+                lad["wins"] = int(lad.get("wins", 0)) + 1
+                if lad["wins"] % 2 == 0 or old_rung == 0:
+                    lad["hint_rung"] = min(4, old_rung + 1)
+                save_charades_ladder(lad)
+                d["hint_rung"] = lad["hint_rung"]
+                d["peak_rung"] = lad["peak_rung"]
+                grad_msg = (
+                    f" Clues graduate to Rung {lad['hint_rung']}/4!"
+                    if lad["hint_rung"] > old_rung
+                    else f" (Rung {lad['hint_rung']}/4)"
+                )
+                return clean_talk, 10, f"Goal reached (+10 points)! Lily opened {win_d['name']}!{grad_msg}"
+            save_charades_ladder(lad)
+            if chosen_idx == d["haz_idx"]:
+                return clean_talk, -10, f"Hazard trap (-10 points)! {haz_d['name']} was trapped; goal was {win_d['name']}."
+            return clean_talk, -5, f"Wrong door ({picked['name']}, -5 points)! Goal was {win_d['name']}."
 
         if self.game_key == "courtroom_trial":
             d = self.data
@@ -1252,6 +1474,221 @@ def detect_wrong_game_contamination(active_game: str, utterance: str) -> Tuple[i
                 -15,
                 f"⚠️ Wrong-game contamination (-15 pts / -ΔW): Lily mentioned {other_title} ('{matched}') during {active_game}!",
             )
+    return 0, ""
+
+
+_STORYBOOK_DRIFT_RE = re.compile(
+    r"\b(once upon a time|one day,|lily walked|lily went|lily saw|said lily|lily said|her mom|her mommy|little girl)\b",
+    re.I,
+)
+_STOP_CONTENT = {
+    "the", "and", "for", "with", "that", "this", "from", "into", "over", "under", "where",
+    "there", "their", "about", "would", "could", "should", "have", "were", "what", "when",
+}
+
+
+def _content_tokens(text: str, min_len: int = 4) -> List[str]:
+    return [
+        w.lower()
+        for w in re.findall(r"[A-Za-z]+", text or "")
+        if len(w) >= min_len and w.lower() not in _STOP_CONTENT
+    ]
+
+
+def verify_speech_action_consistency(
+    game_key: str,
+    utterance: str,
+    *,
+    action_note: str = "",
+    env_action: str = "",
+    custom_env: "CustomMenagerieEnv | None" = None,
+    textarena_env: Any = None,
+) -> Tuple[int, str]:
+    """Strictly verify that Lily's spoken text matches her committed move/facts (zero silent pass for bad text!)."""
+    clean = (utterance or "").strip()
+    if len(clean) < 4 or not re.search(r"[A-Za-z]{2,}", clean):
+        return (
+            -10,
+            "⚠️ Penalty: 10 points lost (point deduction / -ΔW) — Lily produced empty or non-verbal text for her turn!",
+        )
+    m_story = _STORYBOOK_DRIFT_RE.search(clean)
+    if m_story:
+        return (
+            -10,
+            f"⚠️ Penalty: 10 points lost (point deduction / -ΔW) — Lily drifted into 3rd-person story text ('{m_story.group(0)}') instead of speaking in-game!",
+        )
+
+    low = clean.lower()
+
+    if game_key == "whisper_chess" and custom_env is not None:
+        d = custom_env.data
+        uci = str(d.get("last_white_uci", "")).lower()
+        src_sq, dst_sq = (uci[:2], uci[2:4]) if len(uci) >= 4 else ("", "")
+        # Extract moved piece from action_note `[knight g1 to f3]` or `[bishop c4 takes pawn on f7]`
+        m_br = re.search(r"\[(pawn|knight|bishop|rook|queen|king)\s+([a-h][1-8])(?:\s+takes\s+(pawn|knight|bishop|rook|queen|king))?", action_note, re.I)
+        moved_p = m_br.group(1).lower() if m_br else ""
+        cap_p = (m_br.group(3) or "").lower() if m_br else ""
+        all_pieces = ("pawn", "knight", "bishop", "rook", "queen", "king")
+        mentioned_pieces = [p for p in all_pieces if re.search(rf"\b{p}s?\b", low)]
+        if moved_p:
+            wrong_mentioned = [p for p in mentioned_pieces if p != moved_p and p != cap_p]
+            if wrong_mentioned and moved_p not in mentioned_pieces:
+                return (
+                    -12,
+                    f"⚠️ Penalty: 12 points lost (point deduction / -ΔW) — Lily moved her {moved_p} ({uci}) but talked about '{wrong_mentioned[0]}'!",
+                )
+            has_piece_or_sq = (
+                (moved_p in mentioned_pieces)
+                or (dst_sq and dst_sq in low)
+                or (src_sq and src_sq in low)
+            )
+            if not has_piece_or_sq:
+                return (
+                    -10,
+                    f"⚠️ Penalty: 10 points lost (point deduction / -ΔW) — Lily played [{moved_p} {uci}] without naming her {moved_p} or square in speech!",
+                )
+        return 0, ""
+
+    if game_key == "charades_nav" and custom_env is not None:
+        d = custom_env.data
+        doors = d.get("doors") or []
+        m_dr = re.search(r"\[Door\s*(\d+):\s*([^\]]+)\]", action_note, re.I)
+        if m_dr and doors:
+            p_num = int(m_dr.group(1))
+            picked = next((dr for dr in doors if int(dr["idx"]) == p_num), doors[0])
+            other_doors = [dr for dr in doors if int(dr["idx"]) != p_num]
+            picked_words = set(_content_tokens(picked["name"], 3) + _content_tokens(picked["cue"], 4))
+            picked_mentioned = (
+                bool(re.search(rf"\bdoor\s*{p_num}\b", low))
+                or any(re.search(rf"\b{re.escape(w)}\b", low) for w in picked_words)
+            )
+            for od in other_doors:
+                onum = int(od["idx"])
+                owords = [w for w in _content_tokens(od["name"], 4) if w not in picked_words]
+                said_other = bool(re.search(rf"\bdoor\s*{onum}\b", low)) or any(
+                    re.search(rf"\b{re.escape(w)}\b", low) for w in owords
+                )
+                if said_other and not picked_mentioned:
+                    return (
+                        -12,
+                        f"⚠️ Penalty: 12 points lost (point deduction / -ΔW) — Lily opened Door {p_num} ({picked['name']}) but spoke about Door {onum} ({od['name']})!",
+                    )
+            if not picked_mentioned:
+                return (
+                    -10,
+                    f"⚠️ Penalty: 10 points lost (point deduction / -ΔW) — Lily opened [Door {p_num}: {picked['name']}] without referencing that door or clue in her words!",
+                )
+        return 0, ""
+
+    if game_key == "family_social" and custom_env is not None:
+        d = custom_env.data
+        st = load_or_init_social_state()
+        if custom_env.turn <= 1:
+            kin_name = str(d.get("kin_name", ""))
+            kin_rel = str(d.get("kin_rel", "")).lower()
+            p1 = str(d.get("p1", ""))
+            true_fr1 = int(st["peers"].get(p1, {}).get("bond", 0)) >= 1
+            rel_roots = [w for w in re.findall(r"[a-z]+", kin_rel) if len(w) >= 3]
+            if kin_rel == "mother":
+                rel_roots.extend(["mom", "mother"])
+            elif kin_rel == "father":
+                rel_roots.extend(["dad", "father"])
+            elif "grandmother" in kin_rel:
+                rel_roots.extend(["grandma", "grandmother", "nana"])
+            has_kin_or_peer = (
+                any(w in low for w in rel_roots)
+                or (kin_name.split()[-1].lower() in low)
+                or (p1.lower() in low)
+            )
+            if not has_kin_or_peer:
+                return (
+                    -10,
+                    f"⚠️ Penalty: 10 points lost (point deduction / -ΔW) — Lily failed to mention {kin_name} ({kin_rel}) or {p1} in her answer!",
+                )
+            said_not = bool(re.search(r"\b(not\s+friends|isn't\s+my\s+friend|no\s+longer\s+friends)\b", low))
+            said_yes = bool(re.search(r"\bfriends?\b", low)) and not said_not
+            if (true_fr1 and said_not) or ((not true_fr1) and said_yes and p1.lower() in low):
+                return (
+                    -10,
+                    f"⚠️ Penalty: 10 points lost (point deduction / -ΔW) — Lily misstated her friendship status with {p1}!",
+                )
+        else:
+            p2 = str(d.get("p2", ""))
+            true_fr2 = int(st["peers"].get(p2, {}).get("bond", 0)) >= 1
+            said_not = bool(re.search(r"\b(not\s+friends|isn't\s+my\s+friend|not\s+my\s+friend)\b", low))
+            said_yes = bool(re.search(r"\bfriends?\b", low)) and not said_not
+            any_peer_named = any(pn.lower() in low for pn in st["peers"].keys())
+            if not any_peer_named:
+                return (
+                    -10,
+                    f"⚠️ Off-topic social speech (-10 pts / -ΔW): Lily did not name {p2} or any peer in her Friends circle!",
+                )
+            if (true_fr2 and said_not and p2.lower() in low) or ((not true_fr2) and said_yes and p2.lower() in low and "friends circle" not in low):
+                return (
+                    -10,
+                    f"⚠️ Friendship contradiction (-10 pts / -ΔW): Lily misstated whether she is friends with {p2}!",
+                )
+        return 0, ""
+
+    if game_key == "courtroom_trial" and custom_env is not None:
+        d = custom_env.data
+        dfn = str(d.get("defendant", "")).lower()
+        legal_words = {"alibi", "innocent", "exhibit", "court", "honor", "prosecutor", "witness", "ledger", "ticket", "receipt", "time", "scene", "proof"}
+        if re.search(r"\b(is\s+guilty|did\s+steal|stole\s+it)\b", low):
+            return (-12, f"⚠️ Defense contradiction (-12 pts / -ΔW): Lily called her own client {d.get('defendant')} guilty!")
+        if custom_env.turn >= custom_env.max_turns - 1:
+            m_ex = re.search(r"\[(Exhibit\s+[ABC])\]", action_note + " " + env_action, re.I)
+            chosen_ex = m_ex.group(1) if m_ex else str(d.get("true_exhibit", "Exhibit A"))
+            ex_words = set(_content_tokens(d["exhibits"].get(chosen_ex, ""), 4))
+            has_chosen_ex = (chosen_ex.lower() in low) or any(w in low for w in ex_words)
+            for other_ex in ("Exhibit A", "Exhibit B", "Exhibit C"):
+                if other_ex.lower() != chosen_ex.lower() and other_ex.lower() in low and not has_chosen_ex:
+                    return (-12, f"⚠️ Exhibit contradiction (-12 pts / -ΔW): Move cited {chosen_ex} but Lily spoke {other_ex}!")
+            if not has_chosen_ex and dfn not in low:
+                return (-10, f"⚠️ Unmatched closing speech (-10 pts / -ΔW): Lily did not cite {chosen_ex} or {d.get('defendant')}'s alibi in speech!")
+        else:
+            if dfn not in low and not any(w in low for w in legal_words):
+                return (-10, "⚠️ Off-topic courtroom speech (-10 pts / -ΔW): Lily's cross-examination had no legal/alibi grounding!")
+        return 0, ""
+
+    if game_key == "pocket_clue" and custom_env is not None:
+        d = custom_env.data
+        clue_vocab = {s.lower() for s in CLUE_SUSPECTS} | {r.lower() for r in CLUE_ROOMS} | {i.lower() for i in CLUE_ITEMS} | {"clue", "suspect", "alibi", "stack", "room", "culprit", "mystery"}
+        if not any(w in low for w in clue_vocab):
+            return (-10, "⚠️ Off-topic detective speech (-10 pts / -ΔW): Lily mentioned zero suspects, rooms, or stack items!")
+        if custom_env.turn >= custom_env.max_turns - 1:
+            for elim_s in d.get("elim_suspects", ()):
+                if elim_s.lower() in low and d["true_suspect"].lower() not in low and "alibi" not in low and "not" not in low:
+                    return (-10, f"⚠️ Deduction speech error (-10 pts / -ΔW): Lily named eliminated suspect {elim_s} in her final solve!")
+        return 0, ""
+
+    if game_key == "truth_and_deception" and textarena_env is not None:
+        gs = textarena_env.state.game_state
+        f1_words = set(_content_tokens(gs["fact1"]["fact"], 4))
+        f2_words = set(_content_tokens(gs["fact2"]["fact"], 4))
+        m_pick = re.search(r"\[Fact\s*([12])\]", env_action, re.I)
+        if m_pick:
+            p_num = m_pick.group(1)
+            opp_num = "2" if p_num == "1" else "1"
+            if f"fact {opp_num}" in low and f"fact {p_num}" not in low and "not" not in low and "false" not in low:
+                return (-12, f"⚠️ Speech-choice contradiction (-12 pts / -ΔW): Action picked [Fact {p_num}] but Lily endorsed Fact {opp_num}!")
+        topic_words = f1_words | f2_words | {"fact", "true", "truth", "false", "bluff", "proof", "story", "real", "myth"}
+        if not any(w in low for w in topic_words):
+            return (-10, "⚠️ Off-topic deception speech (-10 pts / -ΔW): Lily's reply did not reference either fact or truth check!")
+        return 0, ""
+
+    if game_key == "simple_negotiation":
+        goods_and_trade = {"wheat", "wood", "sheep", "brick", "bricks", "ore", "trade", "deal", "coins", "gold", "market", "offer", "goods"}
+        if not any(w in low for w in goods_and_trade):
+            return (-10, "⚠️ Off-topic market speech (-10 pts / -ΔW): Lily mentioned zero resources or trade terms!")
+        is_deny = "[Deny]" in env_action and "[Accept]" not in env_action
+        is_accept = "[Accept]" in env_action
+        if is_deny and re.search(r"\b(i\s+accept|yes\s+deal|it's\s+a\s+deal|good\s+deal)\b", low) and "no" not in low and "not" not in low:
+            return (-12, "⚠️ Trade speech contradiction (-12 pts / -ΔW): Move registered [Deny] but Lily verbally accepted!")
+        if is_accept and re.search(r"\b(no\s+deal|i\s+refuse|no\s+thank\s+you|cannot\s+accept)\b", low):
+            return (-12, "⚠️ Trade speech contradiction (-12 pts / -ΔW): Move registered [Accept] but Lily verbally refused!")
+        return 0, ""
+
     return 0, ""
 
 
@@ -1542,8 +1979,8 @@ class LiveArenaSession:
             pid = cenv.current_player_id
             if pid == 0:
                 action = cenv.sam_move()
-                spk_tag = str(cenv.data.get("last_speaker_tag", "sam")) if self.game_key == "whisper_chess" else "sam"
-                spk_name = str(cenv.data.get("last_speaker_name", "Sam")) if self.game_key == "whisper_chess" else "Sam"
+                spk_tag = str(cenv.data.get("last_speaker_tag", "sam")) if self.game_key in ("whisper_chess", "charades_nav") else "sam"
+                spk_name = str(cenv.data.get("last_speaker_name", "Sam")) if self.game_key in ("whisper_chess", "charades_nav") else "Sam"
                 action_note = str(cenv.data.get("last_action_note", "") or "")
                 cenv.turn += 1
                 cenv.current_player_id = 1
@@ -1551,7 +1988,7 @@ class LiveArenaSession:
                 raw_lily_only = re.sub(r"\[[^\]]*\]", "", lily_utterance).strip()
                 fmt_action, delta, verdict_note = cenv.format_lily_move_and_score(lily_utterance, user_hint)
                 action_note = str(cenv.data.get("last_action_note", "") or "")
-                if self.game_key != "whisper_chess":
+                if self.game_key not in ("whisper_chess", "charades_nav"):
                     # Extract any bracketed referee tag out of Lily's speech so Lily ONLY speaks her own neural tokens!
                     tags = re.findall(r"\[[^\]]+\]", fmt_action)
                     if tags and not action_note:
@@ -1633,15 +2070,33 @@ class LiveArenaSession:
                         delta = min(-2, val_chg - 2)
                         verdict_note = f"Negotiation penalty {delta} points (portfolio change {val_chg})."
 
-        # Heavy -15 pt wrong-game contamination penalty if Lily talks about a different game (e.g. chess during courtroom)!
+        # 1. Heavy -15 pt wrong-game contamination penalty + 2. Strict Speech-Action Consistency Verification!
+        # If Lily says the wrong thing, contradicts her move, or babbles off-topic, she ALWAYS gets a net negative penalty!
+        is_headless = bool(self.custom_env and self.custom_env.data.get("fast_headless", False))
         bleed_pen = 0
         bleed_note = ""
-        if spk_tag == "lily" and action:
-            bleed_pen, bleed_note = detect_wrong_game_contamination(self.game_key, action)
-            if bleed_pen < 0:
-                delta += bleed_pen
-                self.turbo_stats["penalties"] += bleed_pen
-                self.turbo_stats["net_points"] += bleed_pen
+        mismatch_pen = 0
+        mismatch_note = ""
+        if spk_tag == "lily" and not is_headless:
+            if action:
+                bleed_pen, bleed_note = detect_wrong_game_contamination(self.game_key, action)
+            mismatch_pen, mismatch_note = verify_speech_action_consistency(
+                self.game_key,
+                action,
+                action_note=action_note,
+                env_action=locals().get("env_action", "") or locals().get("fmt_action", ""),
+                custom_env=self.custom_env if self._is_custom() else None,
+                textarena_env=self.env if not self._is_custom() else None,
+            )
+            total_speech_pen = bleed_pen + mismatch_pen
+            if total_speech_pen < 0:
+                # Guarantee net turn reward is strictly negative no matter how good the board move was!
+                new_delta = min(total_speech_pen, delta + total_speech_pen)
+                added_pen = new_delta - delta
+                delta = new_delta
+                self.turbo_stats["penalties"] += added_pen
+                self.turbo_stats["net_points"] += added_pen
+                bleed_pen = added_pen
 
         if self.done:
             self.turbo_stats["episodes_zipped"] += 1
@@ -1656,6 +2111,8 @@ class LiveArenaSession:
             self.transcript.append({"speaker": spk_tag, "name": spk_name, "text": action, "delta": delta})
         if bleed_note:
             self.transcript.append({"speaker": "narrator", "name": "Referee", "text": bleed_note, "delta": bleed_pen})
+        if mismatch_note:
+            self.transcript.append({"speaker": "narrator", "name": "Referee", "text": mismatch_note, "delta": mismatch_pen})
         if action_note:
             self.transcript.append(
                 {
@@ -1689,6 +2146,7 @@ class LiveArenaSession:
 
     def turbo_zip(self, episodes: int = 25, game_key: str | None = None) -> Dict[str, Any]:
         """Zip through `episodes` (`1..10,000`) complete multi-turn games headlessly (`0` UI/TTS wait)."""
+        global _TURBO_CHESS_LADDER_CACHE, _TURBO_SOCIAL_STATE_CACHE
         if game_key in VALID_GAMES:
             self.game_key = str(game_key)
         n_ep = max(1, min(10000, int(episodes)))
@@ -1697,45 +2155,61 @@ class LiveArenaSession:
         best_replay: List[Dict[str, Any]] = []
         best_board: Dict[str, Any] = {}
 
-        with ROLLOUTS_PATH.open("a", encoding="utf-8") as fh:
-            for _ in range(n_ep):
-                self.start_match(self.game_key)
-                if self.custom_env is not None and self.game_key == "whisper_chess":
-                    self.custom_env.data["fast_headless"] = True
-                guard = 0
-                while not self.done and guard < 16:
-                    guard += 1
-                    self.step_match()
-                ep_delta = sum(int(t.get("delta", 0)) for t in self.transcript if t["speaker"] == "lily")
-                if ep_delta > 0:
-                    bpe_lines: List[str] = []
-                    lily_seen = 0
-                    for turn in self.transcript:
-                        if turn["speaker"] == "sam":
-                            u = turn["text"].replace('"', "'").strip()
-                            v = "asked" if u.endswith("?") else "said"
-                            bpe_lines.append(f'"{u}" {v} Sam.')
-                        elif turn["speaker"] == "lily":
-                            u = turn["text"].replace('"', "'").strip()
-                            if lily_seen == 0:
-                                bpe_lines.append(f'"{u}" said Lily.')
-                            else:
-                                bpe_lines.append(f'Lily said, "{u}"')
-                            lily_seen += 1
-                    if len(bpe_lines) >= 2:
-                        fh.write(
-                            json.dumps(
-                                {
-                                    "game": self.game_key,
-                                    "reward_points": ep_delta,
-                                    "bpe_dialogue": "\n".join(bpe_lines) + "\n\n",
-                                }
+        global _TURBO_CHESS_LADDER_CACHE, _TURBO_CHARADES_LADDER_CACHE, _TURBO_SOCIAL_STATE_CACHE
+        _TURBO_CHESS_LADDER_CACHE = dict(load_chess_ladder())
+        _TURBO_CHARADES_LADDER_CACHE = dict(load_charades_ladder())
+        _TURBO_SOCIAL_STATE_CACHE = dict(load_or_init_social_state())
+        try:
+            with ROLLOUTS_PATH.open("a", encoding="utf-8") as fh:
+                for _ in range(n_ep):
+                    self.start_match(self.game_key)
+                    if self.custom_env is not None and self.game_key in ("whisper_chess", "charades_nav"):
+                        self.custom_env.data["fast_headless"] = True
+                    guard = 0
+                    ep_delta = 0
+                    while not self.done and guard < 16:
+                        guard += 1
+                        step_snap = self.step_match()
+                        ep_delta += int(step_snap.get("score_delta", 0))
+                    if ep_delta > 0:
+                        bpe_lines: List[str] = []
+                        lily_seen = 0
+                        for turn in self.transcript:
+                            if turn["speaker"] in ("sam", "twin"):
+                                u = turn["text"].replace('"', "'").strip()
+                                v = "asked" if u.endswith("?") else "said"
+                                bpe_lines.append(f'"{u}" {v} Sam.')
+                            elif turn["speaker"] == "lily":
+                                u = turn["text"].replace('"', "'").strip()
+                                if lily_seen == 0:
+                                    bpe_lines.append(f'"{u}" said Lily.')
+                                else:
+                                    bpe_lines.append(f'Lily said, "{u}"')
+                                lily_seen += 1
+                        if len(bpe_lines) >= 2:
+                            fh.write(
+                                json.dumps(
+                                    {
+                                        "game": self.game_key,
+                                        "reward_points": ep_delta,
+                                        "bpe_dialogue": "\n".join(bpe_lines) + "\n\n",
+                                    }
+                                )
+                                + "\n"
                             )
-                            + "\n"
-                        )
-                        saved_new += 1
-                    best_replay = list(self.transcript)
-                    best_board = self._board_summary()
+                            saved_new += 1
+                        best_replay = list(self.transcript)
+                        best_board = self._board_summary()
+        finally:
+            chess_final = dict(_TURBO_CHESS_LADDER_CACHE)
+            charades_final = dict(_TURBO_CHARADES_LADDER_CACHE)
+            social_final = dict(_TURBO_SOCIAL_STATE_CACHE)
+            _TURBO_CHESS_LADDER_CACHE = None
+            _TURBO_CHARADES_LADDER_CACHE = None
+            _TURBO_SOCIAL_STATE_CACHE = None
+            save_chess_ladder(chess_final, force_disk=True)
+            save_charades_ladder(charades_final, force_disk=True)
+            save_social_state(social_final, force_disk=True)
 
         dt = max(1e-6, time.perf_counter() - t0)
         gps = round(n_ep / dt, 1)

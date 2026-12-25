@@ -12,4 +12,6 @@ _learn.md
 social-feed.jsonl
 
 rollouts_bpe.jsonl
+*_ladder.json
+lily_social_state.json
 __pycache__/

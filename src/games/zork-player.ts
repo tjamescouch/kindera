@@ -552,7 +552,7 @@ class ZorkGameController {
       const res = await this.sendDaemonReq({ op: "cmd", command });
       const newInv = res.inventory || [];
 
-      const { penalty, reason: penaltyReason } = evaluateBadPlayPenalty({
+      let { penalty, reason: penaltyReason } = evaluateBadPlayPenalty({
         command,
         zorkText: res.text,
         prevRoom,
@@ -563,6 +563,42 @@ class ZorkGameController {
         recentRooms: this.roomHistory,
       });
 
+      // Strict Speech-Command Double-Check: penalize if Lily's spoken sentence contradicts her Zork command or drifts into 3rd-person story!
+      const lowSpeech = (lilySpeech || "").toLowerCase().trim();
+      const oppositeDirs: Record<string, string> = { north: "south", south: "north", east: "west", west: "east", up: "down", down: "up" };
+      const cmdWords = command.toLowerCase().split(/\s+/).filter((w) => w.length >= 2 && w !== "go" && w !== "the");
+      const roomWords = `${prevRoom} ${res.room} ${(res.room_objects || []).join(" ")}`
+        .toLowerCase()
+        .split(/[^a-z]+/)
+        .filter((w) => w.length >= 4);
+      let speechMismatchReason = "";
+      if (lowSpeech.length < 4) {
+        speechMismatchReason = "empty/silent speech";
+      } else if (/\b(once upon a time|one day,|said lily|lily said|lily walked|her mom|little girl)\b/i.test(lowSpeech)) {
+        speechMismatchReason = "3rd-person storybook drift";
+      } else {
+        for (const cw of cmdWords) {
+          const opp = oppositeDirs[cw];
+          if (opp && new RegExp(`\\b${opp}\\b`).test(lowSpeech) && !new RegExp(`\\b${cw}\\b`).test(lowSpeech)) {
+            speechMismatchReason = `spoke '${opp}' while moving '${cw}'`;
+            break;
+          }
+        }
+        if (!speechMismatchReason) {
+          const hasOverlap = [...cmdWords, ...roomWords, "door", "room", "look", "open", "take", "explore", "path", "house", "lamp", "sword", "trap"].some(
+            (w) => w.length >= 3 && lowSpeech.includes(w.slice(0, Math.min(w.length, 5))),
+          );
+          if (!hasOverlap) {
+            speechMismatchReason = `off-topic speech unmatched to '${command}'`;
+          }
+        }
+      }
+      if (speechMismatchReason) {
+        const speechPen = -5 - Math.max(0, res.score_delta); // guarantee net turn reward is strictly <= -5!
+        penalty += speechPen;
+        penaltyReason = penaltyReason ? `${penaltyReason} + ${speechMismatchReason}` : speechMismatchReason;
+      }
+
       this.recentCommands.push(command);
       if (this.recentCommands.length > 12) this.recentCommands.shift();
       this.roomHistory.push(res.room);
@@ -570,21 +606,22 @@ class ZorkGameController {
 
       const updatedPenalties = this.state.totalPenalties + penalty; // negative cumulative sum
       const netScore = res.score + updatedPenalties;
+      const absPen = Math.abs(penalty);
       this.lastPenaltyNote = penalty < 0
-        ? `Last turn '${command}' lost ${penalty} point for ${penaltyReason}—pick a smarter move!`
+        ? `Referee deduction: ${absPen} points lost (point deduction) on '${command}' for ${penaltyReason} — match your spoken words to your exact move!`
         : "";
 
       // Apply live reward-modulated ΔW weight update (`+score_delta` or `-penalty`, or `+0.4` clean discovery pulse)!
       const noveltyReward = (res.score_delta === 0 && penalty === 0 && (res.room !== prevRoom || newInv.length > prevInv.length))
         ? 0.6
         : 0;
-      const effectiveTurnReward = res.score_delta + penalty + noveltyReward;
+      const effectiveTurnReward = res.score_delta + penalty + (speechMismatchReason ? 0 : noveltyReward);
       if (effectiveTurnReward !== 0) {
-        void applyGameRewardWeightUpdate(effectiveTurnReward, command);
+        void applyGameRewardWeightUpdate(effectiveTurnReward, speechMismatchReason && lilySpeech ? lilySpeech : command);
       }
 
       // 3. Zork Dungeon Master (`Daniel` narrator voice) reads Zork's response out loud while Lily listens!
-      const penaltySuffix = penalty < 0 ? ` Penalty: ${penalty} point for ${penaltyReason}.` : "";
+      const penaltySuffix = penalty < 0 ? ` Penalty: ${absPen} points lost (point deduction) for ${penaltyReason}.` : "";
       const narratorLine = formatZorkForNarratorSpeech(res.text, command) + penaltySuffix;
       if (narratorLine.trim()) {
         bodyStream.publishSpeech(narratorLine, "narrator");
@@ -666,7 +703,12 @@ class ZorkGameController {
 
   /** ⚡ Headless Zork I Z-machine Turbo Zip (`1..5,000` moves in milliseconds + live ΔW update)! */
   async turboZip(steps = 25, voiceSummary = true): Promise<ZorkGameState> {
+    const wasAutoPlaying = this.state.autoPlaying;
     this.setAutoPlay(false);
+    const waitStart = Date.now();
+    while (this.stepping && Date.now() - waitStart < 4500) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
     if (!this.state.active || !this.proc) {
       await this.start(false);
     }
@@ -726,6 +768,9 @@ class ZorkGameController {
         `Zipped ${res.turbo_steps ?? steps} Zork moves into ${res.room} at ${Math.round(Number(res.steps_per_sec ?? 1000))} moves per second!`,
         "narrator",
       );
+    }
+    if (wasAutoPlaying) {
+      this.setAutoPlay(true);
     }
     return this.state;
   }

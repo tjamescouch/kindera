@@ -33,7 +33,7 @@
     width: 100vw; height: 100vh;
   }
   body.embedded #hdr-back-link { display: none; }
-  body:not(.embedded) #btn-expand-full { display: none; }
+  #btn-expand-full { display: none !important; }
   body.embedded .dicom-overlay { font-size: 9.8px; padding: 7px 9px; }
   /* Top PACS Header */
   header {
@@ -72,6 +72,17 @@
   }
   .btn.amber {
     background: rgba(251,191,36,.14); color: #fde68a; border-color: rgba(251,191,36,.45);
+  }
+  .btn.excite-active {
+    background: rgba(52,211,153,.24); color: #a7f3d0; border-color: var(--emerald);
+    box-shadow: 0 0 10px rgba(52,211,153,.28);
+  }
+  .btn.inhibit-active {
+    background: rgba(248,113,113,.24); color: #fecaca; border-color: var(--crimson);
+    box-shadow: 0 0 10px rgba(248,113,113,.28);
+  }
+  #viewport-wrap.brush-active {
+    cursor: none;
   }
 
   /* Left Series Sidebar */
@@ -324,6 +335,13 @@
       </div>
 
       <div class="ctrl-grp">
+        <span class="ctrl-lbl">Edit</span>
+        <button class="btn active" data-tool="pan" style="padding:2px 7px" title="Pan viewport (P)">🖐 Pan</button>
+        <button class="btn" data-tool="excite" style="padding:2px 7px" title="Paint excitatory (+Δ) stimulus onto weights or activations (E)">➕ Excite</button>
+        <button class="btn" data-tool="inhibit" style="padding:2px 7px" title="Paint inhibitory (−Δ) suppression onto weights or activations (I)">➖ Inhibit</button>
+      </div>
+
+      <div class="ctrl-grp">
         <button class="btn" id="btn-fit" style="padding:2px 7px" title="Fit entire matrix in viewport">Fit</button>
         <button class="btn" id="btn-1to1" style="padding:2px 7px" title="Exact 1 screen pixel = 1 weight float">1px=1w</button>
         <button class="btn" id="btn-wheel-mode" style="padding:2px 7px" title="Toggle mouse wheel between axial Z-slice scrolling and zoom">🖱 Wheel: Z-Slice</button>
@@ -361,8 +379,47 @@
     </div>
   </main>
 
-  <!-- Right Column: CT Windowing (WW / WL), Histogram & Voxel Loupe -->
+  <!-- Right Column: Neural Brush, CT Windowing (WW / WL), Histogram & Voxel Loupe -->
   <aside id="sidebar-right">
+    <div class="sec-hdr" style="color:#a7f3d0">
+      <span>✎ Neural Brush · Excite / Inhibit</span>
+      <button class="btn" id="btn-revert-tensor" style="padding:1px 6px;font-size:10px" title="Revert active tensor back to original checkpoint weights">↺ Revert</button>
+    </div>
+    <div class="r-block" style="background:rgba(8,18,27,.72)">
+      <div style="display:grid;grid-template-columns:1fr 1.15fr 1.15fr;gap:5px;margin-bottom:9px">
+        <button class="btn active" data-tool="pan" style="justify-content:center">🖐 Pan</button>
+        <button class="btn" data-tool="excite" style="justify-content:center">➕ Excite</button>
+        <button class="btn" data-tool="inhibit" style="justify-content:center">➖ Inhibit</button>
+      </div>
+
+      <div class="wl-row">
+        <div class="wl-top">
+          <span>Brush Radius (<b>px</b>)</span>
+          <input id="brush-rad-num" class="wl-num" type="number" min="1" max="256" step="1" value="28" style="width:78px" />
+        </div>
+        <input id="brush-rad-slider" type="range" min="1" max="256" step="1" value="28" />
+      </div>
+
+      <div class="wl-row" style="margin-bottom:7px">
+        <div class="wl-top">
+          <span>Intensity (<b id="brush-delta-lbl" style="color:#6ee7b7">+0.45σ</b>)</span>
+          <input id="brush-int-num" class="wl-num" type="number" min="0.02" max="3.00" step="0.05" value="0.45" style="width:78px" />
+        </div>
+        <input id="brush-int-slider" type="range" min="2" max="300" step="1" value="45" />
+      </div>
+
+      <div style="display:flex;gap:6px;align-items:center;justify-content:space-between">
+        <select id="brush-falloff" class="sel" style="flex:1;padding:3px 6px;font-size:10.8px">
+          <option value="smooth">🟢 Smooth Dome Falloff</option>
+          <option value="hard">⚪ Uniform Hard Disc</option>
+        </select>
+        <span id="brush-edit-badge" style="font-size:10px;color:var(--muted);white-space:nowrap">‖ΔW‖₂: 0.0000</span>
+      </div>
+      <div style="font-size:9.8px;color:var(--muted);margin-top:5px">
+        Keys: <b>E</b> Excite · <b>I</b> Inhibit · <b>P</b> Pan · <b>Alt</b> flips ± · <b>Space</b> pans
+      </div>
+    </div>
+
     <div class="sec-hdr">
       <span>CT Windowing · Width &amp; Level</span>
       <button class="btn" id="btn-zero-wl" style="padding:1px 6px;font-size:10px">WL = 0</button>
@@ -539,6 +596,24 @@
   let aspectStretchY = 1.0; // stretches 1D bias vectors vertically so they are easy to inspect
   let hoverRow = -1;
   let hoverCol = -1;
+  let hoverClientX = -1;
+  let hoverClientY = -1;
+
+  // --- Neural Brush (Excitatory / Inhibitory Live Tensor Editor) -----------
+  let brushTool = "pan"; // "pan" | "excite" | "inhibit"
+  let brushRadius = 28;  // screen-normalized voxel radius (1..256)
+  let brushIntensitySigma = 0.45; // multiple of tensor std (0.02..3.00)
+  let brushFalloff = "smooth"; // "smooth" | "hard"
+  let spaceHeld = false;
+  let altHeld = false;
+  let lastPaintRow = -1;
+  let lastPaintCol = -1;
+  let activePaintPlane = "axial";
+  let activePaintCoord = -1;
+  let pendingPaintPoints = [];
+  let pendingPaintMeta = null;
+  let paintFlushTimer = null;
+  let postStrokeStatsTimer = null;
 
   let fetchAbort = null;
   let livePollTimer = null;
@@ -854,6 +929,26 @@
         `SAGITTAL (ZX) · Row Y=${effY} [${sagMeta ? sagMeta.rows : 24}L×${sagMeta ? sagMeta.cols : "—"}]`,
         curLayer, -1, -1
       );
+      if (brushTool !== "pan" && !spaceHeld && hoverClientX >= 0 && hoverClientY >= 0) {
+        const rect = viewportWrap.getBoundingClientRect();
+        const mx = hoverClientX - rect.left;
+        const my = hoverClientY - rect.top;
+        for (const [pKey, b] of [["axial", triBoxes.axial], ["coronal", triBoxes.coronal], ["sagittal", triBoxes.sagittal]]) {
+          if (b && mx >= b.dx && mx <= b.dx + b.dw && my >= b.dy && my <= b.dy + b.dh) {
+            const scX = b.dw / Math.max(1, b.cols);
+            const rx = Math.max(3, (brushRadius / Math.max(1, b.stride)) * scX);
+            const pol = getEffectivePolarity();
+            ctCtx.strokeStyle = pol > 0 ? "rgba(52, 211, 153, 0.92)" : "rgba(248, 113, 113, 0.92)";
+            ctCtx.fillStyle = pol > 0 ? "rgba(52, 211, 153, 0.13)" : "rgba(248, 113, 113, 0.13)";
+            ctCtx.lineWidth = 1.5;
+            ctCtx.beginPath();
+            ctCtx.arc(mx, my, rx, 0, Math.PI * 2);
+            ctCtx.fill();
+            ctCtx.stroke();
+            break;
+          }
+        }
+      }
       ctCtx.restore();
       document.getElementById("ov-zoom").textContent = "TRI-MPR";
       return;
@@ -904,7 +999,7 @@
         ctCtx.moveTo(vx, camPanY); ctCtx.lineTo(vx, camPanY + drawH);
         ctCtx.moveTo(camPanX, vy); ctCtx.lineTo(camPanX + drawW, vy);
         ctCtx.stroke();
-        if (camZoom >= 4) {
+        if (camZoom >= 4 && (brushTool === "pan" || spaceHeld)) {
           ctCtx.strokeStyle = "#fde047";
           ctCtx.strokeRect(
             camPanX + hoverCol * camZoom,
@@ -912,6 +1007,36 @@
             camZoom,
             aspectStretchY * camZoom
           );
+        }
+      }
+
+      // Neural Brush Circular Reticle Overlay (Excitatory Emerald '+' / Inhibitory Crimson '−')
+      if (brushTool !== "pan" && !spaceHeld && hoverClientX >= 0 && hoverClientY >= 0) {
+        const rect = viewportWrap.getBoundingClientRect();
+        const mx = hoverClientX - rect.left;
+        const my = hoverClientY - rect.top;
+        if (mx >= 0 && my >= 0 && mx <= rect.width && my <= rect.height) {
+          const radC = Math.max(0.5, brushRadius / Math.max(1, sliceMeta.stride));
+          const radR = sliceMeta.rows === 1 ? 0.5 : Math.max(0.5, radC / Math.max(1, aspectStretchY));
+          const rx = Math.max(3, radC * camZoom);
+          const ry = sliceMeta.rows === 1 ? Math.max(6, aspectStretchY * camZoom * 0.5) : Math.max(3, radR * aspectStretchY * camZoom);
+          const pol = getEffectivePolarity();
+          ctCtx.save();
+          ctCtx.strokeStyle = pol > 0 ? "rgba(52, 211, 153, 0.95)" : "rgba(248, 113, 113, 0.95)";
+          ctCtx.fillStyle = pol > 0 ? "rgba(52, 211, 153, 0.14)" : "rgba(248, 113, 113, 0.14)";
+          ctCtx.lineWidth = 1.6;
+          ctCtx.beginPath();
+          ctCtx.ellipse(mx, my, rx, ry, 0, 0, Math.PI * 2);
+          ctCtx.fill();
+          ctCtx.stroke();
+          // Center '+' or '−' polarity glyph
+          ctCtx.strokeStyle = pol > 0 ? "#a7f3d0" : "#fecaca";
+          ctCtx.lineWidth = 1.5;
+          ctCtx.beginPath();
+          ctCtx.moveTo(mx - 4, my); ctCtx.lineTo(mx + 4, my);
+          if (pol > 0) { ctCtx.moveTo(mx, my - 4); ctCtx.lineTo(mx, my + 4); }
+          ctCtx.stroke();
+          ctCtx.restore();
         }
       }
     }
@@ -1370,6 +1495,10 @@
 
       // Architectural slice annotation
       const tInfo = tensors.find((t) => t.name === meta.name);
+      updateBrushReadout();
+      if (tInfo && typeof tInfo.delta_norm === "number") {
+        document.getElementById("brush-edit-badge").textContent = `‖ΔW‖₂: ${tInfo.delta_norm.toFixed(4)}`;
+      }
       let note = `Orig tensor ${JSON.stringify(meta.orig_shape)}`;
       if (meta.is_activation) {
         note = meta.plane === "axial"
@@ -1449,8 +1578,242 @@
     }
   }
 
+  // --- Neural Brush Engine (60 FPS Dirty-Rect Painting + Batched Server Sync) ---
+  function getEffectivePolarity() {
+    const base = brushTool === "inhibit" ? -1 : 1;
+    return altHeld ? -base : base;
+  }
+
+  function getReferenceSigma(meta) {
+    const tInfo = tensors.find((t) => t.name === activeName);
+    const s = (meta && meta.std > 1e-5) ? meta.std : (tInfo && tInfo.std > 1e-5 ? tInfo.std : 0.015);
+    return Math.max(1e-4, s);
+  }
+
+  function updateBrushReadout() {
+    const pol = getEffectivePolarity();
+    const refSig = getReferenceSigma(sliceMeta);
+    const exactDelta = pol * brushIntensitySigma * refSig;
+    const lbl = document.getElementById("brush-delta-lbl");
+    if (lbl) {
+      const signCh = pol >= 0 ? "+" : "−";
+      lbl.textContent = `${signCh}${brushIntensitySigma.toFixed(2)}σ (${fmtFloat(exactDelta, 4)})`;
+      lbl.style.color = pol >= 0 ? "#6ee7b7" : "#fca5a5";
+    }
+  }
+
+  function setBrushTool(mode) {
+    brushTool = (mode === "excite" || mode === "inhibit") ? mode : "pan";
+    document.querySelectorAll("[data-tool]").forEach((btn) => {
+      const t = btn.dataset.tool;
+      btn.classList.remove("active", "excite-active", "inhibit-active");
+      if (t === brushTool) {
+        if (t === "excite") btn.classList.add("excite-active");
+        else if (t === "inhibit") btn.classList.add("inhibit-active");
+        else btn.classList.add("active");
+      }
+    });
+    viewportWrap.classList.toggle("brush-active", brushTool !== "pan" && !spaceHeld);
+    updateBrushReadout();
+    renderViewport();
+  }
+
+  function stampLocalBuffer(buf, meta, targetCv, targetCtx, imgData, pix32, cr, cc, stretchY, signedPeak) {
+    if (!buf || !meta || !imgData || !pix32) return;
+    const rows = meta.rows, cols = meta.cols;
+    const radC = Math.max(0, Math.round(brushRadius / Math.max(1, meta.stride)));
+    const radR = rows === 1 ? 0 : Math.max(0, Math.round(radC / Math.max(1, stretchY)));
+    const r0 = Math.max(0, cr - radR);
+    const r1 = Math.min(rows, cr + radR + 1);
+    const c0 = Math.max(0, cc - radC);
+    const c1 = Math.min(cols, cc + radC + 1);
+    if (r1 <= r0 || c1 <= c0) return;
+
+    const invRR = 1.0 / Math.pow(Math.max(0.5, radR + 0.5), 2);
+    const invRC = 1.0 / Math.pow(Math.max(0.5, radC + 0.5), 2);
+    const hard = brushFalloff === "hard";
+    const safeWW = Math.max(1e-12, ww);
+    const low = wl - safeWW * 0.5;
+    const scale = (LUT_SIZE - 1) / safeWW;
+    const maxIdx = LUT_SIZE - 1;
+    const lut = colorLut;
+
+    for (let r = r0; r < r1; r++) {
+      const dr = r - cr;
+      const dr2 = (dr * dr) * invRR;
+      const rowOff = r * cols;
+      for (let c = c0; c < c1; c++) {
+        let w = 1.0;
+        if (radR > 0 || radC > 0) {
+          const dc = c - cc;
+          const d2 = dr2 + (dc * dc) * invRC;
+          if (d2 > 1.0) continue;
+          if (!hard) {
+            const rem = 1.0 - d2;
+            w = rem * rem;
+          }
+        }
+        const i = rowOff + c;
+        const nv = buf[i] + signedPeak * w;
+        buf[i] = nv;
+        if (nv < meta.min) meta.min = nv;
+        if (nv > meta.max) meta.max = nv;
+        let idx = ((nv - low) * scale) | 0;
+        if (idx < 0) idx = 0;
+        else if (idx > maxIdx) idx = maxIdx;
+        pix32[i] = lut[idx];
+      }
+    }
+    targetCtx.putImageData(imgData, 0, 0, c0, r0, c1 - c0, r1 - r0);
+  }
+
+  async function flushPendingPaintToServer() {
+    if (paintFlushTimer) { clearTimeout(paintFlushTimer); paintFlushTimer = null; }
+    if (!pendingPaintPoints.length || !pendingPaintMeta) return;
+    const batchPts = pendingPaintPoints;
+    const m = pendingPaintMeta;
+    pendingPaintPoints = [];
+    try {
+      const resp = await fetch("/weights/paint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: m.name,
+          plane: m.plane,
+          coord: m.coord,
+          head: m.head,
+          polarity: m.polarity,
+          radius_r: m.radius_r,
+          radius_c: m.radius_c,
+          delta: m.delta,
+          falloff: m.falloff,
+          points: batchPts,
+        }),
+      });
+      if (resp.ok) {
+        const res = await resp.json();
+        if (typeof res.update_count === "number") {
+          document.getElementById("hdr-updates").textContent = String(res.update_count);
+        }
+        if (typeof res.delta_norm === "number") {
+          document.getElementById("brush-edit-badge").textContent = `‖ΔW‖₂: ${res.delta_norm.toFixed(4)}`;
+          const tInfo = tensors.find((t) => t.name === m.name);
+          if (tInfo) {
+            tInfo.has_delta = true;
+            tInfo.delta_norm = res.delta_norm;
+          }
+        }
+      }
+    } catch (err) {
+      console.error("Brush sync failed:", err);
+    }
+  }
+
+  function paintSegmentAt(targetPlane, rNow, cNow, isContinuation) {
+    let buf = sliceData, meta = sliceMeta, cv = offCanvas, ctx = offCtx, img = offImageData, p32 = offPixels32;
+    let stretchY = aspectStretchY;
+    let coordVal = targetPlane === "coronal" ? mprColX : targetPlane === "sagittal" ? mprRowY : -1;
+
+    if (activePlane === "tri") {
+      if (targetPlane === "coronal") {
+        buf = corData; meta = corMeta; cv = corCanvas; ctx = corCtx; img = corImgCache; p32 = corPixels32;
+        stretchY = meta ? Math.max(4, (meta.cols * 0.42) / Math.max(1, meta.rows)) : 8.0;
+        coordVal = mprColX >= 0 ? mprColX : Math.floor(axialColsRef / 2);
+      } else if (targetPlane === "sagittal") {
+        buf = sagData; meta = sagMeta; cv = sagCanvas; ctx = sagCtx; img = sagImgCache; p32 = sagPixels32;
+        stretchY = meta ? Math.max(4, (meta.cols * 0.42) / Math.max(1, meta.rows)) : 8.0;
+        coordVal = mprRowY >= 0 ? mprRowY : Math.floor(axialRowsRef / 2);
+      } else {
+        stretchY = meta && meta.rows === 1 ? 48 : 1.0;
+        coordVal = -1;
+      }
+    }
+    if (!buf || !meta || !img || !p32) return;
+
+    const pol = getEffectivePolarity();
+    const refSig = getReferenceSigma(meta);
+    const absDelta = brushIntensitySigma * refSig;
+    const signedPeak = pol * absDelta;
+
+    const radCSlice = Math.max(0, Math.round(brushRadius / Math.max(1, meta.stride)));
+    const radRSlice = meta.rows === 1 ? 0 : Math.max(0, Math.round(radCSlice / Math.max(1, stretchY)));
+    const stepDist = Math.max(1, Math.min(Math.max(1, radCSlice), Math.max(1, radRSlice || radCSlice)) * 0.35);
+
+    const rStart = (isContinuation && lastPaintRow >= 0) ? lastPaintRow : rNow;
+    const cStart = (isContinuation && lastPaintCol >= 0) ? lastPaintCol : cNow;
+    const dist = Math.hypot(rNow - rStart, cNow - cStart);
+    const steps = isContinuation ? Math.max(1, Math.ceil(dist / stepDist)) : 1;
+
+    const nextMetaKey = `${activeName}|${targetPlane}|${coordVal}|${activeHead}|${pol}|${radRSlice}|${radCSlice}|${absDelta.toFixed(7)}|${brushFalloff}`;
+    if (pendingPaintMeta && pendingPaintMeta.key !== nextMetaKey) {
+      void flushPendingPaintToServer();
+    }
+    pendingPaintMeta = {
+      key: nextMetaKey,
+      name: activeName,
+      plane: targetPlane,
+      coord: coordVal,
+      head: activeHead,
+      polarity: pol,
+      radius_r: radRSlice * meta.stride,
+      radius_c: radCSlice * meta.stride,
+      delta: absDelta,
+      falloff: brushFalloff,
+    };
+
+    for (let s = (isContinuation && steps > 1 ? 1 : 0); s <= steps; s++) {
+      const t = steps === 0 ? 1 : s / steps;
+      const ri = Math.max(0, Math.min(meta.rows - 1, Math.round(rStart + (rNow - rStart) * t)));
+      const ci = Math.max(0, Math.min(meta.cols - 1, Math.round(cStart + (cNow - cStart) * t)));
+      stampLocalBuffer(buf, meta, cv, ctx, img, p32, ri, ci, stretchY, signedPeak);
+      pendingPaintPoints.push([ri * meta.stride, ci * meta.stride]);
+      if (pendingPaintPoints.length >= 96) {
+        void flushPendingPaintToServer();
+      }
+    }
+
+    lastPaintRow = rNow;
+    lastPaintCol = cNow;
+    hoverRow = rNow;
+    hoverCol = cNow;
+    renderViewport();
+    drawLoupeAndProfile();
+
+    if (!paintFlushTimer) {
+      paintFlushTimer = setTimeout(() => { void flushPendingPaintToServer(); }, 45);
+    }
+    if (postStrokeStatsTimer) clearTimeout(postStrokeStatsTimer);
+    postStrokeStatsTimer = setTimeout(() => {
+      computeHistogram();
+      drawHistogram();
+      renderTensorList();
+    }, 160);
+  }
+
+  function resolvePointerVoxel(clientX, clientY) {
+    if (!sliceMeta) return null;
+    const rect = viewportWrap.getBoundingClientRect();
+    const mx = clientX - rect.left;
+    const my = clientY - rect.top;
+    if (mx < 0 || my < 0 || mx > rect.width || my > rect.height) return null;
+    if (activePlane === "tri") {
+      for (const [pName, box] of [["axial", triBoxes.axial], ["coronal", triBoxes.coronal], ["sagittal", triBoxes.sagittal]]) {
+        if (box && mx >= box.dx && mx <= box.dx + box.dw && my >= box.dy && my <= box.dy + box.dh) {
+          const c = Math.max(0, Math.min(box.cols - 1, Math.floor(((mx - box.dx) / box.dw) * box.cols)));
+          const r = Math.max(0, Math.min(box.rows - 1, Math.floor(((my - box.dy) / box.dh) * box.rows)));
+          return { plane: pName, r, c };
+        }
+      }
+      return null;
+    }
+    const c = Math.floor((mx - camPanX) / camZoom);
+    const r = Math.floor((my - camPanY) / (camZoom * aspectStretchY));
+    if (r < 0 || r >= sliceMeta.rows || c < 0 || c >= sliceMeta.cols) return null;
+    return { plane: activePlane, r, c };
+  }
+
   // --- Mouse & Radiology Windowing Interactions ----------------------------
-  let dragMode = null; // "pan" | "window"
+  let dragMode = null; // "pan" | "window" | "paint" | "tri-crosshair"
   let dragStartX = 0, dragStartY = 0;
   let dragStartPanX = 0, dragStartPanY = 0;
   let dragStartWL = 0, dragStartWW = 0.1;
@@ -1487,10 +1850,26 @@
   viewportWrap.addEventListener("mousedown", (e) => {
     dragStartX = e.clientX;
     dragStartY = e.clientY;
+    hoverClientX = e.clientX;
+    hoverClientY = e.clientY;
+    altHeld = e.altKey;
     if (e.button === 2 || e.shiftKey) {
       dragMode = "window";
       dragStartWL = wl;
       dragStartWW = ww;
+    } else if (e.button === 1 || (e.button === 0 && spaceHeld)) {
+      dragMode = "pan";
+      dragStartPanX = camPanX;
+      dragStartPanY = camPanY;
+    } else if (e.button === 0 && brushTool !== "pan") {
+      const hit = resolvePointerVoxel(e.clientX, e.clientY);
+      if (hit) {
+        dragMode = "paint";
+        activePaintPlane = hit.plane;
+        lastPaintRow = -1;
+        lastPaintCol = -1;
+        paintSegmentAt(hit.plane, hit.r, hit.c, false);
+      }
     } else if (e.button === 0) {
       if (activePlane === "tri") {
         dragMode = "tri-crosshair";
@@ -1503,7 +1882,26 @@
     }
   });
 
+  viewportWrap.addEventListener("mouseleave", () => {
+    hoverClientX = -1;
+    hoverClientY = -1;
+    if (brushTool !== "pan") renderViewport();
+  });
+
   window.addEventListener("mousemove", (e) => {
+    hoverClientX = e.clientX;
+    hoverClientY = e.clientY;
+    if (altHeld !== e.altKey) {
+      altHeld = e.altKey;
+      updateBrushReadout();
+    }
+    if (dragMode === "paint") {
+      const hit = resolvePointerVoxel(e.clientX, e.clientY);
+      if (hit && hit.plane === activePaintPlane) {
+        paintSegmentAt(hit.plane, hit.r, hit.c, true);
+      }
+      return;
+    }
     if (dragMode === "tri-crosshair") {
       handleTriMprClickOrDrag(e.clientX, e.clientY);
       return;
@@ -1531,6 +1929,10 @@
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
     if (mx < 0 || my < 0 || mx > rect.width || my > rect.height) return;
+    if (activePlane === "tri") {
+      if (brushTool !== "pan") renderViewport();
+      return;
+    }
     const c = Math.floor((mx - camPanX) / camZoom);
     const r = Math.floor((my - camPanY) / (camZoom * aspectStretchY));
     if (r >= 0 && r < sliceMeta.rows && c >= 0 && c < sliceMeta.cols) {
@@ -1539,11 +1941,26 @@
         hoverCol = c;
         renderViewport();
         drawLoupeAndProfile();
+      } else if (brushTool !== "pan") {
+        renderViewport();
       }
+    } else if (brushTool !== "pan") {
+      renderViewport();
     }
   });
 
-  window.addEventListener("mouseup", () => { dragMode = null; });
+  window.addEventListener("mouseup", async () => {
+    const wasPainting = dragMode === "paint";
+    dragMode = null;
+    lastPaintRow = -1;
+    lastPaintCol = -1;
+    if (wasPainting) {
+      await flushPendingPaintToServer();
+      if (activePlane === "tri") {
+        await fetchActiveSlice({ resetCamera: false, autoWindow: false });
+      }
+    }
+  });
 
   // Wheel: Axial Z-Slice scroll OR cursor-centered Zoom
   viewportWrap.addEventListener("wheel", (e) => {
@@ -1738,11 +2155,8 @@
   let lastSeenUpdateCount = -1;
   window.addEventListener("message", (ev) => {
     if (!ev.data || typeof ev.data !== "object") return;
-    if (ev.data.type === "kindera-fullpage-state") {
-      if (btnExpandFull) {
-        btnExpandFull.textContent = ev.data.full ? "◧ Split w/ Lily" : "⛶ Full Page";
-      }
-      setTimeout(() => { resizeViewportCanvas(); fitCamera(); }, 40);
+    if (ev.data.type === "kindera-fullpage-state" || ev.data.type === "kindera-split-resize") {
+      setTimeout(() => { resizeViewportCanvas(); }, 20);
     } else if (ev.data.type === "kindera-mech-update") {
       if (typeof ev.data.updateCount === "number") {
         document.getElementById("hdr-updates").textContent = String(ev.data.updateCount);
@@ -1778,9 +2192,86 @@
     await fetchActiveSlice({ resetCamera: false, autoWindow: true });
   });
 
-  // Keyboard shortcuts (`[` / `]` or Up/Down for axial Z-slices)
+  // Neural Brush UI bindings
+  document.querySelectorAll("[data-tool]").forEach((btn) => {
+    btn.addEventListener("click", () => setBrushTool(btn.dataset.tool));
+  });
+  const brushRadSlider = document.getElementById("brush-rad-slider");
+  const brushRadNum = document.getElementById("brush-rad-num");
+  const brushIntSlider = document.getElementById("brush-int-slider");
+  const brushIntNum = document.getElementById("brush-int-num");
+  brushRadSlider.addEventListener("input", () => {
+    brushRadius = Math.max(1, Math.min(256, Number(brushRadSlider.value) || 28));
+    brushRadNum.value = String(brushRadius);
+    renderViewport();
+  });
+  brushRadNum.addEventListener("change", () => {
+    brushRadius = Math.max(1, Math.min(256, Math.round(Number(brushRadNum.value) || 28)));
+    brushRadNum.value = String(brushRadius);
+    brushRadSlider.value = String(brushRadius);
+    renderViewport();
+  });
+  brushIntSlider.addEventListener("input", () => {
+    brushIntensitySigma = Math.max(0.02, Math.min(3.0, (Number(brushIntSlider.value) || 45) / 100));
+    brushIntNum.value = brushIntensitySigma.toFixed(2);
+    updateBrushReadout();
+  });
+  brushIntNum.addEventListener("change", () => {
+    brushIntensitySigma = Math.max(0.02, Math.min(3.0, Number(brushIntNum.value) || 0.45));
+    brushIntNum.value = brushIntensitySigma.toFixed(2);
+    brushIntSlider.value = String(Math.round(brushIntensitySigma * 100));
+    updateBrushReadout();
+  });
+  document.getElementById("brush-falloff").addEventListener("change", (e) => {
+    brushFalloff = e.target.value === "hard" ? "hard" : "smooth";
+  });
+  document.getElementById("btn-revert-tensor").addEventListener("click", async () => {
+    if (!activeName) return;
+    await fetch("/weights/revert", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: activeName }),
+    });
+    document.getElementById("brush-edit-badge").textContent = "‖ΔW‖₂: 0.0000";
+    await loadCatalog();
+    await fetchActiveSlice({ resetCamera: false, autoWindow: false });
+  });
+
+  // Keyboard shortcuts (`[` / `]` for axial Z-slices, `E`/`I`/`P` for brush, `Space` temporary pan)
   window.addEventListener("keydown", (e) => {
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+    if (e.key === "Alt") {
+      altHeld = true;
+      updateBrushReadout();
+      if (brushTool !== "pan") renderViewport();
+      return;
+    }
+    if (e.code === "Space") {
+      e.preventDefault();
+      if (!spaceHeld) {
+        spaceHeld = true;
+        viewportWrap.classList.remove("brush-active");
+        renderViewport();
+      }
+      return;
+    }
+    if (e.key === "e" || e.key === "E") { setBrushTool("excite"); return; }
+    if (e.key === "i" || e.key === "I") { setBrushTool("inhibit"); return; }
+    if (e.key === "p" || e.key === "P" || e.key === "Escape") { setBrushTool("pan"); return; }
+    if (e.key === "-" || e.key === "_") {
+      brushRadius = Math.max(1, Math.round(brushRadius * 0.8));
+      brushRadSlider.value = String(brushRadius);
+      brushRadNum.value = String(brushRadius);
+      renderViewport();
+      return;
+    }
+    if (e.key === "=" || e.key === "+") {
+      brushRadius = Math.min(256, Math.max(brushRadius + 1, Math.round(brushRadius * 1.25)));
+      brushRadSlider.value = String(brushRadius);
+      brushRadNum.value = String(brushRadius);
+      renderViewport();
+      return;
+    }
     if (e.key === "[" || e.key === "ArrowUp") {
       e.preventDefault();
       const step = (activePlane === "coronal" || activePlane === "sagittal") ? 16 : 1;
@@ -1793,6 +2284,17 @@
       fitCamera();
     } else if (e.key === "1") {
       setExact1to1Camera();
+    }
+  });
+  window.addEventListener("keyup", (e) => {
+    if (e.key === "Alt") {
+      altHeld = false;
+      updateBrushReadout();
+      if (brushTool !== "pan") renderViewport();
+    } else if (e.code === "Space") {
+      spaceHeld = false;
+      viewportWrap.classList.toggle("brush-active", brushTool !== "pan");
+      renderViewport();
     }
   });
 
