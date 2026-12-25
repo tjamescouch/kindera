@@ -2,7 +2,7 @@
  * bodyStream — in-process pub/sub for Kindera's live body, speech, and MIT game screen state.
  */
 
-export type VoiceSpeaker = "lily" | "narrator" | "sam";
+export type VoiceSpeaker = "lily" | "twin" | "narrator" | "sam";
 
 export interface SpeechEventPayload {
   text: string;

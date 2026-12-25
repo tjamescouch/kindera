@@ -233,8 +233,9 @@ export function startBodyServer(port: number): void {
       req.on("end", async () => {
         try {
           const { text, rate, speaker } = JSON.parse(body || "{}");
-          const spk: VoiceSpeaker = speaker === "narrator" ? "narrator" : speaker === "sam" ? "sam" : "lily";
-          const baseWpm = spk === "narrator" ? 196 : spk === "sam" ? 192 : 188;
+          const spk: VoiceSpeaker =
+            speaker === "narrator" ? "narrator" : speaker === "sam" ? "sam" : speaker === "twin" ? "twin" : "lily";
+          const baseWpm = spk === "narrator" ? 196 : spk === "sam" ? 192 : spk === "twin" ? 198 : 188;
           const rateWpm = typeof rate === "number" ? Math.round(baseWpm * rate) : baseWpm;
           const wav = await synthesizeLocalWav(String(text || ""), rateWpm, spk);
           if (!wav) {

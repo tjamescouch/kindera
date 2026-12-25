@@ -59,38 +59,6 @@ function readLiveSocialSnapshot(): SocialCircleSnapshot {
   };
 }
 
-function answerGroundedLifeQueryIfAsked(userMsg: string, snap: SocialCircleSnapshot): string | null {
-  const low = userMsg.toLowerCase();
-  const friendsList = snap.friends.length ? snap.friends.join(", ") : "none of my classmates right now";
-  const notFriendsList = snap.not_friends.length ? snap.not_friends.join(", ") : "nobody";
-
-  // Check specific named relative or peer questions so her autobiographical memory is 100% crisp & live-synced
-  if (/\b(extended family|cousin|cousins|aunt|uncle|evelyn|marcus|maya|leo|tobias|relatives)\b/.test(low)) {
-    if (/\btobias\b|great[- ]?uncle/.test(low)) {
-      return "Great-Uncle Tobias is Nana Rose's brother, and he keeps the offshore lighthouse beacon shining!";
-    }
-    if (/\b(maya|leo|cousin|cousins)\b/.test(low)) {
-      return "My cousins are Maya, who builds treehouses, and her younger brother Leo, who collects seashells—their parents are Aunt Evelyn and Uncle Marcus!";
-    }
-    return "My extended family is Aunt Evelyn and Uncle Marcus at the Harbor Bookshop, my cousins Maya and Leo, Nana Rose, and Great-Uncle Tobias at the lighthouse!";
-  }
-  if (/\b(family|parents|mother|mom|father|dad|brother|grandmother|nana|clara|arthur)\b/.test(low)) {
-    return "My mother Clara is a greenhouse botanist, my father Arthur is the village clockmaker, Sam is my twin brother, and Nana Rose is my grandmother—plus Aunt Evelyn, Uncle Marcus, Cousins Maya and Leo, and Great-Uncle Tobias!";
-  }
-  for (const [peerName, info] of Object.entries(snap.peers)) {
-    if (new RegExp(`\\b${peerName.toLowerCase()}\\b`).test(low)) {
-      const isFr = Number(info.bond) >= 1;
-      return isFr
-        ? `Yes, ${peerName} (${info.role}) and I are good friends right now (bond +${info.bond})—${peerName} ${info.last_event}!`
-        : `No, I am not friends with ${peerName} (${info.role}) right now (bond ${info.bond}), because ${peerName} ${info.last_event}.`;
-    }
-  }
-  if (/\b(who are your friends|friends with|people in your life|social|not friends|enemies|rivals)\b/.test(low)) {
-    return `Right now my friends are ${friendsList}, while I am not friends with ${notFriendsList}—and James and my twin brother Sam play games with me every day!`;
-  }
-  return null;
-}
-
 export interface DirectChatTurn {
   speaker: "user" | "lily" | "system";
   text: string;
@@ -130,8 +98,8 @@ function dominantFromAffect(affect: Record<string, number>): string {
 class DirectChatController {
   private turns: DirectChatTurn[] = [
     {
-      speaker: "lily",
-      text: "Hi! I am Lily. What would you like to talk about or play together?",
+      speaker: "system",
+      text: "Connected directly to Biggest-Lily 943.41M — every reply and spoken word comes 100% from her live neural weights.",
       ts: Date.now(),
     },
   ];
@@ -156,11 +124,11 @@ class DirectChatController {
     };
   }
 
-  public clear(speakGreeting = false): DirectChatState {
+  public clear(_speakGreeting = false): DirectChatState {
     this.turns = [
       {
-        speaker: "lily",
-        text: "Hi! I am Lily. What would you like to talk about or play together?",
+        speaker: "system",
+        text: "Connected directly to Biggest-Lily 943.41M — every reply and spoken word comes 100% from her live neural weights.",
         ts: Date.now(),
       },
     ];
@@ -168,9 +136,6 @@ class DirectChatController {
     this.feedbackScore = 0;
     const st = this.getState();
     bodyStream.publishGame(st);
-    if (speakGreeting) {
-      bodyStream.publishSpeech(this.turns[0].text, "lily");
-    }
     return st;
   }
 
@@ -262,9 +227,19 @@ class DirectChatController {
           ? "Biggest-Lily 943.41M"
           : payload.model;
       }
-      const groundedLifeAnswer = answerGroundedLifeQueryIfAsked(cleanUser, socialSnap);
       const rawModelReply = (payload.choices?.[0]?.message?.content || "").replace(/\s+/g, " ").trim();
-      const reply = groundedLifeAnswer || rawModelReply || "I am listening! Tell me more.";
+      if (!rawModelReply) {
+        this.thinking = false;
+        this.turns.push({
+          speaker: "system",
+          text: "(Model produced 0 tokens on that turn — no synthetic speech emitted.)",
+          ts: Date.now(),
+        });
+        const stEmpty = this.getState();
+        bodyStream.publishGame(stEmpty);
+        return stEmpty;
+      }
+      const reply = rawModelReply;
 
       this.turns.push({ speaker: "lily", text: reply, ts: Date.now() });
       this.trimWindow();

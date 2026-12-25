@@ -581,6 +581,129 @@ let vrm = null, headBone = null, neckBone = null, chestBone = null, spineBone = 
 let bodyBones = {};
 let hipsBaseY = null;
 let gestureEnv = 0;
+
+// --- Lily's 3D Twin VRM (appears on stage beside Lily when Twin Brain graduates in Whisper Chess!) ---
+let vrmTwin = null, twinLoading = false, twinOnStage = false, cachedAvatarModelUrl = "";
+let twinBones = null;
+let twinSpeaking = false, twinMouthDrive = 0, twinMouthSmooth = 0, twinGestureEnv = 0;
+const FACING = 1;
+
+function configureVrmHumanoidRig(v, isTwin = false) {
+  const rig = {
+    head: v.humanoid?.getNormalizedBoneNode("head") || null,
+    neck: v.humanoid?.getNormalizedBoneNode("neck") || null,
+    chest: v.humanoid?.getNormalizedBoneNode("upperChest") || v.humanoid?.getNormalizedBoneNode("chest") || null,
+    spine: v.humanoid?.getNormalizedBoneNode("spine") || null,
+    hips: v.humanoid?.getNormalizedBoneNode("hips") || null,
+    leftShoulder: v.humanoid?.getNormalizedBoneNode("leftShoulder") || null,
+    rightShoulder: v.humanoid?.getNormalizedBoneNode("rightShoulder") || null,
+    leftUpperArm: v.humanoid?.getNormalizedBoneNode("leftUpperArm") || null,
+    rightUpperArm: v.humanoid?.getNormalizedBoneNode("rightUpperArm") || null,
+    leftLowerArm: v.humanoid?.getNormalizedBoneNode("leftLowerArm") || null,
+    rightLowerArm: v.humanoid?.getNormalizedBoneNode("rightLowerArm") || null,
+    leftHand: v.humanoid?.getNormalizedBoneNode("leftHand") || null,
+    rightHand: v.humanoid?.getNormalizedBoneNode("rightHand") || null,
+    leftUpperLeg: v.humanoid?.getNormalizedBoneNode("leftUpperLeg") || null,
+    rightUpperLeg: v.humanoid?.getNormalizedBoneNode("rightUpperLeg") || null,
+    leftLowerLeg: v.humanoid?.getNormalizedBoneNode("leftLowerLeg") || null,
+    rightLowerLeg: v.humanoid?.getNormalizedBoneNode("rightLowerLeg") || null,
+    leftFoot: v.humanoid?.getNormalizedBoneNode("leftFoot") || null,
+    rightFoot: v.humanoid?.getNormalizedBoneNode("rightFoot") || null,
+  };
+  // Use ZYX Euler order on arm bones: X = pure lengthwise humeral/forearm pronation, Y = elbow flexion, Z = vertical side drop!
+  for (const k of ["leftUpperArm", "rightUpperArm", "leftLowerArm", "rightLowerArm", "leftHand", "rightHand"]) {
+    if (rig[k]) rig[k].rotation.order = "ZYX";
+  }
+  if (v.springBoneManager && v.springBoneManager.joints) {
+    for (const joint of v.springBoneManager.joints) {
+      if (joint && joint.settings) {
+        joint.settings.dragForce = Math.max(joint.settings.dragForce ?? 0.5, 0.90);
+        joint.settings.stiffness = Math.min(joint.settings.stiffness ?? 0.3, 0.22);
+        joint.settings.gravityPower = Math.min(joint.settings.gravityPower ?? 0.05, 0.04);
+      }
+    }
+  }
+  // Soft natural finger & thumb drape (gentle relaxed curve, never clenched)
+  const fingerGroups = [["Index", 0.15], ["Middle", 0.21], ["Ring", 0.26], ["Little", 0.31]];
+  for (const [fg, curl] of fingerGroups) {
+    for (const [seg, mult] of [["Proximal", 1.0], ["Intermediate", 0.75], ["Distal", 0.45]]) {
+      const lNode = v.humanoid?.getNormalizedBoneNode(`left${fg}${seg}`);
+      const rNode = v.humanoid?.getNormalizedBoneNode(`right${fg}${seg}`);
+      if (lNode) lNode.rotation.z = -FACING * curl * mult;
+      if (rNode) rNode.rotation.z = FACING * curl * mult;
+    }
+  }
+  for (const [seg, thCurl] of [["Metacarpal", 0.10], ["Proximal", 0.14], ["Distal", 0.10]]) {
+    const lTh = v.humanoid?.getNormalizedBoneNode(`leftThumb${seg}`);
+    const rTh = v.humanoid?.getNormalizedBoneNode(`rightThumb${seg}`);
+    if (lTh) { lTh.rotation.y = -FACING * thCurl; lTh.rotation.z = -FACING * thCurl * 0.35; }
+    if (rTh) { rTh.rotation.y = FACING * thCurl; rTh.rotation.z = FACING * thCurl * 0.35; }
+  }
+  // Balanced Goldilocks ZYX rest pose: ~75.5 deg hang clearing skirt by ~3.5 cm with subtle 8-deg elbow softness
+  if (rig.leftShoulder) rig.leftShoulder.rotation.z = -0.022;
+  if (rig.rightShoulder) rig.rightShoulder.rotation.z = 0.025;
+  if (rig.leftUpperArm) rig.leftUpperArm.rotation.set(0.28, -0.03, -75.5 * Math.PI / 180);
+  if (rig.rightUpperArm) rig.rightUpperArm.rotation.set(0.32, 0.04, 76.2 * Math.PI / 180);
+  if (rig.leftLowerArm) rig.leftLowerArm.rotation.set(0.16, -0.14, 0.0);
+  if (rig.rightLowerArm) rig.rightLowerArm.rotation.set(0.18, 0.17, 0.0);
+  if (rig.leftHand) rig.leftHand.rotation.set(0.04, 0.0, -0.04);
+  if (rig.rightHand) rig.rightHand.rotation.set(0.04, 0.0, 0.04);
+
+  if (isTwin) {
+    // Subtle cool indigo/amethyst blouse hue shift so Lily's Twin is visually distinct beside Lily!
+    v.scene.traverse((obj) => {
+      if (obj.isMesh && obj.material) {
+        const nm = ((obj.name || "") + " " + (obj.material.name || "")).toLowerCase();
+        if (/shirt|blouse|top|cloth|outfit|skirt|dress/.test(nm) || (!/head|face|skin|body|eye|hair|teeth|tongue/.test(nm))) {
+          const cloneMat = Array.isArray(obj.material) ? obj.material.map((m) => m.clone()) : obj.material.clone();
+          const arr = Array.isArray(cloneMat) ? cloneMat : [cloneMat];
+          for (const cm of arr) {
+            if (cm.color && !/skin|face|eye|hair/.test((cm.name || "").toLowerCase())) {
+              cm.color.offsetHSL(0.52, 0.12, 0.02);
+            }
+          }
+          obj.material = cloneMat;
+        }
+      }
+    });
+  }
+  return rig;
+}
+
+function ensureTwinVrmLoaded() {
+  if (vrmTwin || twinLoading || !cachedAvatarModelUrl) return;
+  twinLoading = true;
+  gltfLoader.load(
+    cachedAvatarModelUrl,
+    (gltf) => {
+      const vt = gltf.userData.vrm;
+      VRMUtils.removeUnnecessaryVertices(gltf.scene);
+      VRMUtils.combineSkeletons(gltf.scene);
+      vt.scene.traverse((o) => { o.frustumCulled = false; });
+      vt.scene.position.set(0.27, 0, -0.04);
+      vt.scene.rotation.y = -0.20;
+      vt.scene.visible = twinOnStage;
+      twinBones = configureVrmHumanoidRig(vt, true);
+      if (vt.lookAt) vt.lookAt.target = gazeTargetObj;
+      scene.add(vt.scene);
+      vrmTwin = vt;
+      twinLoading = false;
+    },
+    undefined,
+    () => { twinLoading = false; },
+  );
+}
+
+function setTwinOnStage(active) {
+  const want = !!active;
+  if (want && !vrmTwin) ensureTwinVrmLoaded();
+  if (twinOnStage === want) {
+    if (vrmTwin) vrmTwin.scene.visible = want;
+    return;
+  }
+  twinOnStage = want;
+  if (vrmTwin) vrmTwin.scene.visible = want;
+}
 const gazeTargetObj = new THREE.Object3D();
 const gazeBase = new THREE.Vector3(0, 1.4, 2); // reset to her actual head pos once loaded
 scene.add(gazeTargetObj);
@@ -590,6 +713,7 @@ gltfLoader.register((parser) => new VRMLoaderPlugin(parser));
 
 fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
   if (!avatarModel) return;
+  cachedAvatarModelUrl = avatarModel;
   vrmConfigured = true;
   gltfLoader.load(
     avatarModel,
@@ -602,46 +726,26 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
       vrm = v;
       primitiveFace.setVisible(false);
 
-      // Some VRM0 avatars face -Z in three-vrm's scene frame instead of +Z — if a
-      // newly dropped-in mesh loads facing away, flip this sign. (+1 suits a
-      // spec-conventional VRM1 mesh like models/kaldera.vrm.)
-      const FACING = 1;
-
-      headBone = vrm.humanoid?.getNormalizedBoneNode("head") || null;
-      neckBone = vrm.humanoid?.getNormalizedBoneNode("neck") || null;
-      chestBone = vrm.humanoid?.getNormalizedBoneNode("upperChest")
-        || vrm.humanoid?.getNormalizedBoneNode("chest") || null;
-      spineBone = vrm.humanoid?.getNormalizedBoneNode("spine") || null;
-      hipsBone = vrm.humanoid?.getNormalizedBoneNode("hips") || null;
+      const mainRig = configureVrmHumanoidRig(vrm, false);
+      headBone = mainRig.head;
+      neckBone = mainRig.neck;
+      chestBone = mainRig.chest;
+      spineBone = mainRig.spine;
+      hipsBone = mainRig.hips;
       if (hipsBone) hipsBaseY = hipsBone.position.y;
+      bodyBones = mainRig;
 
-      const boneNames = [
-        "leftShoulder", "rightShoulder",
-        "leftUpperArm", "rightUpperArm",
-        "leftLowerArm", "rightLowerArm",
-        "leftHand", "rightHand",
-        "leftUpperLeg", "rightUpperLeg",
-        "leftLowerLeg", "rightLowerLeg",
-        "leftFoot", "rightFoot",
-      ];
-      bodyBones = {};
-      for (const bn of boneNames) {
-        bodyBones[bn] = vrm.humanoid?.getNormalizedBoneNode(bn) || null;
-      }
       if (headBone) {
         const headPos = new THREE.Vector3();
         headBone.getWorldPosition(headPos);
-        camera.position.set(0, headPos.y - 0.05, headPos.z + FACING * 0.9);
-        orbitControls.target.set(0, headPos.y - 0.05, headPos.z);
+        camera.position.set(0, headPos.y - 0.14, headPos.z + FACING * 1.15);
+        orbitControls.target.set(0, headPos.y - 0.14, headPos.z);
         orbitControls.update();
         defaultCamPos.copy(camera.position);
         defaultCamTarget.copy(orbitControls.target);
         gazeBase.set(0, headPos.y, headPos.z + FACING * 2);
         gazeTargetObj.position.copy(gazeBase);
 
-        // The scene's teal point lights are tuned for the built-in emissive face;
-        // a textured PBR mesh needs real illumination. Added only when a mesh loads
-        // so the primitive face keeps its own look.
         const hemi = new THREE.HemisphereLight(0xe8f4f2, 0x141a1e, 1.0);
         scene.add(hemi);
         const meshKey = new THREE.DirectionalLight(0xfff1e0, 2.2);
@@ -654,54 +758,7 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
         scene.add(meshFill, meshFill.target);
       }
       if (vrm.lookAt) vrm.lookAt.target = gazeTargetObj;
-
-      // Immerse VRM hair/cloth Verlet spring-bones in high-viscosity honey drag so
-      // strands glide with heavy fluid damping and NEVER flutter or shudder.
-      if (vrm.springBoneManager && vrm.springBoneManager.joints) {
-        for (const joint of vrm.springBoneManager.joints) {
-          if (joint && joint.settings) {
-            joint.settings.dragForce = Math.max(joint.settings.dragForce ?? 0.5, 0.90);
-            joint.settings.stiffness = Math.min(joint.settings.stiffness ?? 0.3, 0.22);
-            joint.settings.gravityPower = Math.min(joint.settings.gravityPower ?? 0.05, 0.04);
-          }
-        }
-      }
-
-      // Natural relaxed hand & finger curl so fingers never splay in a rigid T-pose paddle!
-      const fingerGroups = [
-        ["Index", 0.22],
-        ["Middle", 0.30],
-        ["Ring", 0.37],
-        ["Little", 0.44],
-      ];
-      for (const [fg, curl] of fingerGroups) {
-        for (const [seg, mult] of [["Proximal", 1.0], ["Intermediate", 0.85], ["Distal", 0.55]]) {
-          const lNode = vrm.humanoid?.getNormalizedBoneNode(`left${fg}${seg}`);
-          const rNode = vrm.humanoid?.getNormalizedBoneNode(`right${fg}${seg}`);
-          if (lNode) lNode.rotation.z = -FACING * curl * mult;
-          if (rNode) rNode.rotation.z = FACING * curl * mult;
-        }
-      }
-      for (const [seg, thCurl] of [["Metacarpal", 0.16], ["Proximal", 0.22], ["Distal", 0.18]]) {
-        const lTh = vrm.humanoid?.getNormalizedBoneNode(`leftThumb${seg}`);
-        const rTh = vrm.humanoid?.getNormalizedBoneNode(`rightThumb${seg}`);
-        if (lTh) { lTh.rotation.y = -FACING * thCurl; lTh.rotation.z = -FACING * thCurl * 0.5; }
-        if (rTh) { rTh.rotation.y = FACING * thCurl; rTh.rotation.z = FACING * thCurl * 0.5; }
-      }
-
-      // Seed initial relaxed contrapposto & soft bent-elbow pose immediately on load
-      if (bodyBones.leftUpperArm) {
-        bodyBones.leftUpperArm.rotation.set(-0.14, 0.04, -FACING * 73 * Math.PI / 180);
-      }
-      if (bodyBones.rightUpperArm) {
-        bodyBones.rightUpperArm.rotation.set(-0.18, -0.05, FACING * 75 * Math.PI / 180);
-      }
-      if (bodyBones.leftLowerArm) {
-        bodyBones.leftLowerArm.rotation.set(0.04, -FACING * 0.44, FACING * 0.12);
-      }
-      if (bodyBones.rightLowerArm) {
-        bodyBones.rightLowerArm.rotation.set(0.06, FACING * 0.54, -FACING * 0.15);
-      }
+      if (twinOnStage) ensureTwinVrmLoaded();
     },
     undefined,
     (err) => console.error("VRM load failed, staying on the built-in face:", err),
@@ -955,14 +1012,15 @@ async function speakLocalWav(clean, marks, speaker = "lily") {
   activeWavSource = src;
 
   try {
-    if (speaker === "lily") {
+    if (speaker === "lily" || speaker === "twin") {
+      if (speaker === "twin") setTwinOnStage(true);
       const analyser = getLilyAnalyser(ctx);
       src.connect(analyser);
 
       const durMs = buf.duration * 1000;
-      const timers = marks.map((mk) => setTimeout(() => {
+      const timers = speaker === "lily" ? marks.map((mk) => setTimeout(() => {
         for (const p of mk.pulses) pulseExpr(p.dim, p.intensity);
-      }, durMs * (mk.offset / Math.max(1, clean.length))));
+      }, durMs * (mk.offset / Math.max(1, clean.length)))) : [];
 
       kokoroPlaying = true;
       (function amp() {
@@ -970,16 +1028,24 @@ async function speakLocalWav(clean, marks, speaker = "lily") {
         analyser.getFloatTimeDomainData(sharedAnalyserData);
         let sum = 0;
         for (let i = 0; i < sharedAnalyserData.length; i++) sum += sharedAnalyserData[i] * sharedAnalyserData[i];
-        mouthDrive = clamp(Math.sqrt(sum / sharedAnalyserData.length) * 9.5, 0, 1);
+        const envVal = clamp(Math.sqrt(sum / sharedAnalyserData.length) * 9.5, 0, 1);
+        if (speaker === "twin") {
+          twinMouthDrive = envVal;
+          mouthDrive = 0;
+        } else {
+          mouthDrive = envVal;
+          twinMouthDrive = 0;
+        }
         requestAnimationFrame(amp);
       })();
 
       await new Promise((resolve) => { src.onended = resolve; src.start(); });
       for (const t of timers) clearTimeout(t);
     } else {
-      // Zork Dungeon Master / Sam / Referee narrating: Lily listens with lips closed!
       speaking = false;
+      twinSpeaking = false;
       mouthDrive = 0;
+      twinMouthDrive = 0;
       src.connect(ctx.destination);
       await new Promise((resolve) => { src.onended = resolve; src.start(); });
     }
@@ -988,10 +1054,10 @@ async function speakLocalWav(clean, marks, speaker = "lily") {
     try { src.buffer = null; } catch {}
     if (activeWavSource === src) {
       activeWavSource = null;
-      if (speaker === "lily") {
-        kokoroPlaying = false;
-        mouthDrive = 0;
-      }
+      kokoroPlaying = false;
+      mouthDrive = 0;
+      twinMouthDrive = 0;
+      twinSpeaking = false;
     }
   }
 }
@@ -1017,7 +1083,10 @@ async function speakOne(text, speaker = "lily") {
   if (!clean) return;
   updateSpeakerBadge(speaker);
   speaking = (speaker === "lily");
+  twinSpeaking = (speaker === "twin");
+  if (twinSpeaking) setTwinOnStage(true);
   if (!speaking) mouthDrive = 0;
+  if (!twinSpeaking) twinMouthDrive = 0;
   if (voiceUnlocked && localTtsAvailable) {
     try { return await speakLocalWav(clean, marks, speaker); } catch (e) { console.warn("local /tts fallback:", e); }
   }
@@ -1210,7 +1279,6 @@ async function handleYoutubePlayStart(e) {
   setGamePaneOpen(true);
   if (currentMode === "chat") {
     await sendGameAction("switch", undefined, "chat");
-    speak("Hi! I am Lily. Ask me about my family and friends, or pick any game to play!", "lily");
     zHint.focus();
   } else {
     await sendGameAction("auto");
@@ -1403,6 +1471,9 @@ function setActiveTabUI(mode, forceExitCt = false) {
     zReset.textContent = "↻ Reset";
   }
   zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
+  if (mode !== "whisper_chess") {
+    setTwinOnStage(false);
+  }
   const chessWrapEl = document.getElementById("chess-board-wrap");
   if (chessWrapEl && mode !== "whisper_chess") {
     chessWrapEl.style.display = "none";
@@ -1559,6 +1630,9 @@ function updateSpeakerBadge(spk) {
   if (spk === "lily") {
     zSpeakerBadge.textContent = "👧🔊 Lily speaking";
     zSpeakerBadge.style.color = "#7fffe8";
+  } else if (spk === "twin") {
+    zSpeakerBadge.textContent = "👯‍♀️🔊 Lily's Twin speaking";
+    zSpeakerBadge.style.color = "#e9d5ff";
   } else if (spk === "sam") {
     zSpeakerBadge.textContent = "🕵️🔊 Sam speaking";
     zSpeakerBadge.style.color = "#fcd34d";
@@ -1625,6 +1699,9 @@ function renderChatState(st) {
     }
     if (t.speaker === "lily") {
       return `<div class="z-entry"><div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
+    }
+    if (t.speaker === "twin") {
+      return `<div class="z-entry"><div class="z-sam" style="margin:0;border-left-color:#c084fc;color:#e9d5ff">👯‍♀️🔊 <b>${escapeHtml(t.name || "Lily's Twin (943M)")}:</b> "${escapeHtml(t.text)}"</div></div>`;
     }
     return `<div class="z-entry"><div class="z-ref">ℹ️ ${escapeHtml(t.text)}</div></div>`;
   }).join("");
@@ -1694,21 +1771,32 @@ function renderChessBoardCard(b) {
   const elo = Number(b.engine_elo || 700);
   const peak = Number(b.peak_elo || elo);
   const lvl = Number(b.level || 1);
+  const rung = Number(b.hint_rung ?? 0);
+  const rungLbl = String(b.hint_rung_label || `Rung ${rung}/4`);
+  const brainSrc = String(b.brain_source || "Oracle Teacher");
   const cp = Number(b.eval_cp || 0);
   const pct = Math.max(4, Math.min(100, Math.round(((elo - 700) / 1100) * 100)));
+  const rungPct = Math.max(8, Math.round(((rung + 1) / 5) * 100));
   wrap.style.display = "flex";
   wrap.innerHTML =
     gridHtml +
-    `<div style="flex:1;min-width:190px;font-size:11.5px;line-height:1.5;color:#cbd5e1">` +
-      `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">` +
+    `<div style="flex:1;min-width:190px;font-size:11.5px;line-height:1.45;color:#cbd5e1">` +
+      `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px">` +
         `<b style="color:#7fffe8">♟️ Hand &amp; Brain vs ${elo} Elo Engine</b>` +
         `<span style="color:#fcd34d;font-weight:600">Level ${lvl} (Peak ${peak})</span>` +
       `</div>` +
-      `<div style="height:6px;background:rgba(30,41,59,.9);border-radius:999px;overflow:hidden;margin:4px 0 6px">` +
+      `<div style="height:5px;background:rgba(30,41,59,.9);border-radius:999px;overflow:hidden;margin:3px 0 6px">` +
         `<div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#14b8a6,#f59e0b)"></div>` +
       `</div>` +
-      `<div>🤍 <b>White (Sam Brain + Lily Hand):</b> <span style="color:#6ee7b7">${escapeHtml(wUci || "ready")}</span> · Eval <b>${cp >= 0 ? "+" + cp : cp} cp</b></div>` +
-      `<div>🖤 <b>Black Engine (${elo} Elo):</b> <span style="color:#fcd34d">${escapeHtml(bUci || "waiting")}</span></div>` +
+      `<div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#c4b5fd">` +
+        `<span>🎓 <b>${escapeHtml(rungLbl)}</b></span>` +
+        `<span>${rung >= 4 ? "🧠 100% Neural Twin" : `${rung * 25}% Graduated`}</span>` +
+      `</div>` +
+      `<div style="height:5px;background:rgba(30,41,59,.9);border-radius:999px;overflow:hidden;margin:3px 0 6px">` +
+        `<div style="height:100%;width:${rungPct}%;background:linear-gradient(90deg,#38bdf8,#a855f7)"></div>` +
+      `</div>` +
+      `<div>📡 <b>Adviser:</b> <span style="color:#e9d5ff">${escapeHtml(brainSrc)}</span></div>` +
+      `<div>🤍 <b>Lily (943M Hand):</b> <span style="color:#6ee7b7">${escapeHtml(wUci || "ready")}</span> · Eval <b>${cp >= 0 ? "+" + cp : cp} cp</b> · 🖤 <b>Engine:</b> <span style="color:#fcd34d">${escapeHtml(bUci || "waiting")}</span></div>` +
     `</div>`;
 }
 
@@ -1732,6 +1820,12 @@ function renderArenaState(st) {
   }
 
   const b = st.board || {};
+  const showTwinNow = gk === "whisper_chess" && (
+    Number(b.hint_rung ?? 0) >= 2 ||
+    String(b.brain_source || "").includes("Twin") ||
+    (st.transcript || []).some((t) => t.speaker === "twin")
+  );
+  setTwinOnStage(showTwinNow);
   renderChessBoardCard(gk === "whisper_chess" ? b : null);
   zwLbl1.textContent = b.row1_label || "📜 Row 1:";
   zInv.textContent = b.row1_val || b.fact1 || b.lily_resources || "—";
@@ -1757,8 +1851,12 @@ function renderArenaState(st) {
     if (t.speaker === "lily") {
       return `<div class="z-entry"><div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
     }
+    if (t.speaker === "twin") {
+      return `<div class="z-entry"><div class="z-sam" style="margin:0;border-left-color:#c084fc;color:#e9d5ff">👯‍♀️🔊 <b>${escapeHtml(t.name || "Lily's Twin (943M)")}:</b> "${escapeHtml(t.text)}"</div></div>`;
+    }
     if (t.speaker === "sam") {
-      return `<div class="z-entry"><div class="z-sam" style="margin:0">🕵️🔊 <b>Sam:</b> "${escapeHtml(t.text)}"</div></div>`;
+      const spkIcon = String(t.name || "").includes("Twin") ? "👯‍♀️🔊" : "🕵️🔊";
+      return `<div class="z-entry"><div class="z-sam" style="margin:0">${spkIcon} <b>${escapeHtml(t.name || "Sam")}:</b> "${escapeHtml(t.text)}"</div></div>`;
     }
     return `<div class="z-entry"><div class="z-ref">⚖️ <b>Referee:</b> ${escapeHtml(t.text)}${badge}</div></div>`;
   }).join("");
@@ -1994,102 +2092,133 @@ function frame() {
       }
     }
 
-    // Continuous phase-integrated breathing + viscous full-body contrapposto & speaking gestures
+    // Continuous phase-integrated breathing + ZYX relaxed human posture (elbows tucked, wrists pronated & inward)
     const breathe = Math.sin(breathPhase);
-    const sway = Math.sin(t * 0.22);          // ~28.5s slow weight-shift cycle
-    const sway2 = Math.sin(t * 0.14 + 1.1);   // ~44.8s subtle torso turn cycle
-    const gestTarget = speaking ? (0.65 + 0.35 * clamp(aa * 1.4, 0, 1)) : (0.14 * clamp(curExpr.happy + curExpr.surprised, 0, 1));
+    const sway = Math.sin(t * 0.18);          // ~35s gentle upper-torso poise cycle
+    const sway2 = Math.sin(t * 0.12 + 1.1);
+    const gestTarget = speaking ? (0.55 + 0.35 * clamp(aa * 1.4, 0, 1)) : (0.10 * clamp(curExpr.happy + curExpr.surprised, 0, 1));
     gestureEnv = lerp(gestureEnv, gestTarget, 1 - Math.exp(-dt * 1.35));
-    const kBody = 1 - Math.exp(-dt * 1.45);
+    const kBody = 1 - Math.exp(-dt * 1.6);
+
+    // Slide Lily gently left when her 3D Twin steps onto the stage beside her!
+    const targetLilyX = twinOnStage ? -0.25 : 0.0;
+    const targetLilyRotY = twinOnStage ? 0.16 : 0.0;
+    vrm.scene.position.x = lerp(vrm.scene.position.x, targetLilyX, 1 - Math.exp(-dt * 2.2));
+    vrm.scene.rotation.y = lerp(vrm.scene.position.y * 0 + vrm.scene.rotation.y, targetLilyRotY, 1 - Math.exp(-dt * 2.2));
 
     if (hipsBone) {
-      if (hipsBaseY !== null) {
-        hipsBone.position.y = lerp(hipsBone.position.y, hipsBaseY - 0.004 * Math.abs(sway), kBody);
-      }
-      hipsBone.position.x = lerp(hipsBone.position.x, 0.014 + sway * 0.016, kBody);
-      hipsBone.rotation.z = lerp(hipsBone.rotation.z, -0.020 - sway * 0.022, kBody);
-      hipsBone.rotation.y = lerp(hipsBone.rotation.y, 0.032 + sway2 * 0.026, kBody);
+      // Keep feet grounded (zero sideways hip slide!) with a subtle 1-degree natural hip poise
+      hipsBone.position.x = 0;
+      hipsBone.rotation.z = lerp(hipsBone.rotation.z, -0.012 - sway * 0.010, kBody);
+      hipsBone.rotation.y = lerp(hipsBone.rotation.y, 0.024 + sway2 * 0.020, kBody);
     }
     if (spineBone) {
-      // Natural S-curve counter-tilt so her torso balances softly over her hips
-      spineBone.rotation.z = lerp(spineBone.rotation.z, 0.016 + sway * 0.019, kBody);
-      spineBone.rotation.x = lerp(spineBone.rotation.x, 0.016 + breathe * 0.006 - gestureEnv * 0.014, kBody);
-      spineBone.rotation.y = lerp(spineBone.rotation.y, -0.018 - sway2 * 0.015, kBody);
+      spineBone.rotation.z = lerp(spineBone.rotation.z, 0.012 + sway * 0.011, kBody);
+      spineBone.rotation.x = lerp(spineBone.rotation.x, 0.012 - breathe * 0.005, kBody);
+      spineBone.rotation.y = lerp(spineBone.rotation.y, -0.014 - sway2 * 0.012, kBody);
     }
     if (chestBone) {
-      // Negative X opens/lifts the ribcage gently on inhale (+Y leans slightly -Z)
-      chestBone.rotation.x = lerp(chestBone.rotation.x, -breathe * 0.009 - gestureEnv * 0.008, kBody);
-      chestBone.rotation.z = lerp(chestBone.rotation.z, sway * 0.008, kBody);
+      chestBone.rotation.x = lerp(chestBone.rotation.x, -breathe * 0.008 - gestureEnv * 0.006, kBody);
+      chestBone.rotation.z = lerp(chestBone.rotation.z, sway * 0.006, kBody);
     }
 
-    // Shoulders rise subtly on inhale and relax on exhale
+    // Relaxed shoulders + subtle breathing lift
     if (bodyBones.leftShoulder) {
-      bodyBones.leftShoulder.rotation.z = lerp(bodyBones.leftShoulder.rotation.z, -0.045 + breathe * 0.010, kBody);
+      bodyBones.leftShoulder.rotation.z = lerp(bodyBones.leftShoulder.rotation.z, -0.022 + breathe * 0.006, kBody);
     }
     if (bodyBones.rightShoulder) {
-      bodyBones.rightShoulder.rotation.z = lerp(bodyBones.rightShoulder.rotation.z, 0.052 - breathe * 0.010, kBody);
+      bodyBones.rightShoulder.rotation.z = lerp(bodyBones.rightShoulder.rotation.z, 0.025 - breathe * 0.006, kBody);
     }
 
-    // Asymmetric relaxed arms with bent elbows + slow conversational hand cadence when speaking
+    // Balanced Goldilocks ZYX Arms: ~75.5 deg natural hang clearing her skirt cleanly, subtle 8-10 deg soft elbow
     const gWaveR = Math.sin(t * 1.15) * gestureEnv;
     const gWaveL = Math.sin(t * 0.88 + 1.9) * gestureEnv;
     if (bodyBones.leftUpperArm) {
-      bodyBones.leftUpperArm.rotation.x = lerp(bodyBones.leftUpperArm.rotation.x, -0.14 - gestureEnv * 0.08 - gWaveL * 0.035, kBody);
-      bodyBones.leftUpperArm.rotation.y = lerp(bodyBones.leftUpperArm.rotation.y, 0.04 + sway * 0.02, kBody);
-      bodyBones.leftUpperArm.rotation.z = lerp(bodyBones.leftUpperArm.rotation.z, -(73.5 * Math.PI / 180) + breathe * 0.010 + gestureEnv * 0.04, kBody);
+      bodyBones.leftUpperArm.rotation.x = lerp(bodyBones.leftUpperArm.rotation.x, 0.28 - gestureEnv * 0.08, kBody);
+      bodyBones.leftUpperArm.rotation.y = lerp(bodyBones.leftUpperArm.rotation.y, -0.03 - gestureEnv * 0.05 - gWaveL * 0.02, kBody);
+      bodyBones.leftUpperArm.rotation.z = lerp(bodyBones.leftUpperArm.rotation.z, -(75.5 * Math.PI / 180) + breathe * 0.006 + gestureEnv * 0.025, kBody);
     }
     if (bodyBones.rightUpperArm) {
-      bodyBones.rightUpperArm.rotation.x = lerp(bodyBones.rightUpperArm.rotation.x, -0.19 - gestureEnv * 0.13 - gWaveR * 0.05, kBody);
-      bodyBones.rightUpperArm.rotation.y = lerp(bodyBones.rightUpperArm.rotation.y, -0.06 + sway2 * 0.025, kBody);
-      bodyBones.rightUpperArm.rotation.z = lerp(bodyBones.rightUpperArm.rotation.z, (75.0 * Math.PI / 180) - breathe * 0.010 - gestureEnv * 0.055, kBody);
+      bodyBones.rightUpperArm.rotation.x = lerp(bodyBones.rightUpperArm.rotation.x, 0.32 - gestureEnv * 0.10, kBody);
+      bodyBones.rightUpperArm.rotation.y = lerp(bodyBones.rightUpperArm.rotation.y, 0.04 + gestureEnv * 0.07 + gWaveR * 0.03, kBody);
+      bodyBones.rightUpperArm.rotation.z = lerp(bodyBones.rightUpperArm.rotation.z, (76.2 * Math.PI / 180) - breathe * 0.006 - gestureEnv * 0.03, kBody);
     }
     if (bodyBones.leftLowerArm) {
-      bodyBones.leftLowerArm.rotation.x = lerp(bodyBones.leftLowerArm.rotation.x, 0.05 + gestureEnv * 0.06, kBody);
-      bodyBones.leftLowerArm.rotation.y = lerp(bodyBones.leftLowerArm.rotation.y, -0.44 - gestureEnv * 0.16 - gWaveL * 0.07, kBody);
-      bodyBones.leftLowerArm.rotation.z = lerp(bodyBones.leftLowerArm.rotation.z, 0.13 + sway * 0.02, kBody);
+      bodyBones.leftLowerArm.rotation.x = lerp(bodyBones.leftLowerArm.rotation.x, 0.16 - gestureEnv * 0.06, kBody);
+      bodyBones.leftLowerArm.rotation.y = lerp(bodyBones.leftLowerArm.rotation.y, -0.14 - gestureEnv * 0.12 - gWaveL * 0.04, kBody);
+      bodyBones.leftLowerArm.rotation.z = 0;
     }
     if (bodyBones.rightLowerArm) {
-      bodyBones.rightLowerArm.rotation.x = lerp(bodyBones.rightLowerArm.rotation.x, 0.07 + gestureEnv * 0.09, kBody);
-      bodyBones.rightLowerArm.rotation.y = lerp(bodyBones.rightLowerArm.rotation.y, 0.56 + gestureEnv * 0.24 + gWaveR * 0.10, kBody);
-      bodyBones.rightLowerArm.rotation.z = lerp(bodyBones.rightLowerArm.rotation.z, -0.16 + sway * 0.02, kBody);
+      bodyBones.rightLowerArm.rotation.x = lerp(bodyBones.rightLowerArm.rotation.x, 0.18 - gestureEnv * 0.08, kBody);
+      bodyBones.rightLowerArm.rotation.y = lerp(bodyBones.rightLowerArm.rotation.y, 0.17 + gestureEnv * 0.16 + gWaveR * 0.06, kBody);
+      bodyBones.rightLowerArm.rotation.z = 0;
     }
     if (bodyBones.leftHand) {
-      bodyBones.leftHand.rotation.z = lerp(bodyBones.leftHand.rotation.z, -0.08 + gWaveL * 0.06, kBody);
-      bodyBones.leftHand.rotation.x = lerp(bodyBones.leftHand.rotation.x, 0.06 + gestureEnv * 0.08, kBody);
+      bodyBones.leftHand.rotation.x = lerp(bodyBones.leftHand.rotation.x, 0.04 + gestureEnv * 0.04, kBody);
+      bodyBones.leftHand.rotation.z = lerp(bodyBones.leftHand.rotation.z, -0.04 + gWaveL * 0.04, kBody);
     }
     if (bodyBones.rightHand) {
-      bodyBones.rightHand.rotation.z = lerp(bodyBones.rightHand.rotation.z, 0.10 - gWaveR * 0.08, kBody);
-      bodyBones.rightHand.rotation.x = lerp(bodyBones.rightHand.rotation.x, 0.08 + gestureEnv * 0.11, kBody);
+      bodyBones.rightHand.rotation.x = lerp(bodyBones.rightHand.rotation.x, 0.04 + gestureEnv * 0.05, kBody);
+      bodyBones.rightHand.rotation.z = lerp(bodyBones.rightHand.rotation.z, 0.04 - gWaveR * 0.05, kBody);
     }
 
-    // Soft contrapposto knee relaxation (for -Y leg bones: negative X = thigh forward +Z, positive X = knee bends shin back -Z)
-    const rightRelax = clamp(0.5 - sway * 0.35, 0.15, 0.85);
-    const leftRelax = clamp(0.5 + sway * 0.35, 0.15, 0.85);
-    if (bodyBones.rightUpperLeg) {
-      bodyBones.rightUpperLeg.rotation.x = lerp(bodyBones.rightUpperLeg.rotation.x, -0.06 * rightRelax, kBody);
-      bodyBones.rightUpperLeg.rotation.z = lerp(bodyBones.rightUpperLeg.rotation.z, 0.016, kBody);
-    }
-    if (bodyBones.rightLowerLeg) {
-      bodyBones.rightLowerLeg.rotation.x = lerp(bodyBones.rightLowerLeg.rotation.x, 0.12 * rightRelax, kBody);
-    }
-    if (bodyBones.rightFoot) {
-      bodyBones.rightFoot.rotation.x = lerp(bodyBones.rightFoot.rotation.x, -0.06 * rightRelax, kBody);
-    }
-    if (bodyBones.leftUpperLeg) {
-      bodyBones.leftUpperLeg.rotation.x = lerp(bodyBones.leftUpperLeg.rotation.x, -0.045 * leftRelax, kBody);
-      bodyBones.leftUpperLeg.rotation.z = lerp(bodyBones.leftUpperLeg.rotation.z, -0.014, kBody);
-    }
-    if (bodyBones.leftLowerLeg) {
-      bodyBones.leftLowerLeg.rotation.x = lerp(bodyBones.leftLowerLeg.rotation.x, 0.09 * leftRelax, kBody);
-    }
-    if (bodyBones.leftFoot) {
-      bodyBones.leftFoot.rotation.x = lerp(bodyBones.leftFoot.rotation.x, -0.045 * leftRelax, kBody);
-    }
+    const rightRelax = clamp(0.45 - sway * 0.25, 0.15, 0.70);
+    const leftRelax = clamp(0.35 + sway * 0.25, 0.12, 0.65);
+    if (bodyBones.rightUpperLeg) bodyBones.rightUpperLeg.rotation.x = lerp(bodyBones.rightUpperLeg.rotation.x, -0.035 * rightRelax, kBody);
+    if (bodyBones.rightLowerLeg) bodyBones.rightLowerLeg.rotation.x = lerp(bodyBones.rightLowerLeg.rotation.x, 0.070 * rightRelax, kBody);
+    if (bodyBones.rightFoot) bodyBones.rightFoot.rotation.x = lerp(bodyBones.rightFoot.rotation.x, -0.035 * rightRelax, kBody);
+    if (bodyBones.leftUpperLeg) bodyBones.leftUpperLeg.rotation.x = lerp(bodyBones.leftUpperLeg.rotation.x, -0.025 * leftRelax, kBody);
+    if (bodyBones.leftLowerLeg) bodyBones.leftLowerLeg.rotation.x = lerp(bodyBones.leftLowerLeg.rotation.x, 0.050 * leftRelax, kBody);
+    if (bodyBones.leftFoot) bodyBones.leftFoot.rotation.x = lerp(bodyBones.leftFoot.rotation.x, -0.025 * leftRelax, kBody);
 
     vrm.scene.position.y = 0;
 
     key.intensity = 1.4 + Math.max(0, curExpr.happy) * 0.4;
     vrm.update(dt);
+
+    // Animate Lily's 3D Twin alongside her when active on stage!
+    if (vrmTwin && vrmTwin.scene.visible && twinBones) {
+      if (twinSpeaking && !kokoroPlaying) {
+        twinMouthDrive = Math.max(twinMouthDrive * 0.88, 0.22 + 0.14 * Math.abs(Math.sin(t * 9.8)));
+      }
+      const twinRawMouth = twinSpeaking ? clamp(twinMouthDrive * 0.84, 0, 0.84) : 0.03;
+      const kTwinM = twinRawMouth > twinMouthSmooth ? (1 - Math.exp(-dt * 13)) : (1 - Math.exp(-dt * 7.5));
+      twinMouthSmooth = lerp(twinMouthSmooth, twinRawMouth, kTwinM);
+      const twinBlinkCycle = (t + 1.9) % 4.3;
+      const twinBlink = twinBlinkCycle < 0.22 ? (0.5 - 0.5 * Math.cos((2 * Math.PI * twinBlinkCycle) / 0.22)) : 0;
+
+      vrmTwin.expressionManager?.setValue("happy", (twinSpeaking ? 0.35 : 0.20) * EXPR_DAMP);
+      vrmTwin.expressionManager?.setValue("relaxed", 0.38 * EXPR_DAMP);
+      vrmTwin.expressionManager?.setValue("aa", twinMouthSmooth);
+      vrmTwin.expressionManager?.setValue("blink", twinBlink);
+
+      const brT = Math.sin(breathPhase + 1.8);
+      const swT = Math.sin(t * 0.17 + 2.1);
+      twinGestureEnv = lerp(twinGestureEnv, twinSpeaking ? (0.58 + 0.32 * twinMouthSmooth) : 0.08, 1 - Math.exp(-dt * 1.4));
+      const gT = Math.sin(t * 1.12 + 0.7) * twinGestureEnv;
+
+      vrmTwin.scene.position.x = lerp(vrmTwin.scene.position.x, 0.25, 1 - Math.exp(-dt * 2.2));
+      vrmTwin.scene.rotation.y = lerp(vrmTwin.scene.rotation.y, -0.18, 1 - Math.exp(-dt * 2.2));
+      if (twinBones.head) {
+        twinBones.head.rotation.y = lerp(twinBones.head.rotation.y, twinSpeaking ? -0.06 : -0.10, kBody);
+        twinBones.head.rotation.x = lerp(twinBones.head.rotation.x, Math.sin(t * 0.09 + 1.2) * 0.018, kBody);
+        twinBones.head.rotation.z = lerp(twinBones.head.rotation.z, swT * 0.018, kBody);
+      }
+      if (twinBones.chest) twinBones.chest.rotation.x = -brT * 0.008;
+      if (twinBones.leftUpperArm) {
+        twinBones.leftUpperArm.rotation.set(0.28 - twinGestureEnv * 0.10, -0.03 - twinGestureEnv * 0.06 - gT * 0.03, -(75.5 * Math.PI / 180) + brT * 0.006 + twinGestureEnv * 0.03);
+      }
+      if (twinBones.rightUpperArm) {
+        twinBones.rightUpperArm.rotation.set(0.32 - twinGestureEnv * 0.08, 0.04 + twinGestureEnv * 0.04, (76.2 * Math.PI / 180) - brT * 0.006);
+      }
+      if (twinBones.leftLowerArm) {
+        twinBones.leftLowerArm.rotation.set(0.16 - twinGestureEnv * 0.08, -0.15 - twinGestureEnv * 0.16 - gT * 0.05, 0);
+      }
+      if (twinBones.rightLowerArm) {
+        twinBones.rightLowerArm.rotation.set(0.18, 0.17 + twinGestureEnv * 0.08, 0);
+      }
+      vrmTwin.update(dt);
+    }
   } else {
     primitiveFace.apply({
       weights: curExpr, aa, blink,

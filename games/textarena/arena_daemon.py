@@ -19,12 +19,14 @@ Supports two execution speeds over JSON-lines (`stdin -> stdout`):
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import random
 import re
 import sys
 import time
-from typing import Any, Dict, List, Tuple
+import urllib.request
+from typing import Any, Dict, List, Sequence, Tuple
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -233,6 +235,23 @@ class MiniChessBoard:
                     sc -= v + ctr
         return sc
 
+    def english_summary(self) -> str:
+        w_pcs: List[str] = []
+        b_pcs: List[str] = []
+        for r in range(8):
+            for c in range(8):
+                p = self.grid[r][c]
+                if p == ".":
+                    continue
+                sq = _sq_alg(r, c)
+                nm = CHESS_PIECE_NAMES[p.upper()]
+                if p.isupper():
+                    w_pcs.append(f"White {nm} on {sq}")
+                else:
+                    b_pcs.append(f"Black {nm} on {sq}")
+        side = "White" if self.white_to_move else "Black"
+        return f"Chess board ({side} to move): {', '.join(w_pcs)}; opponent has {', '.join(b_pcs)}."
+
 
 def _move_uci(mv: Tuple[Tuple[int, int], Tuple[int, int], str, str, str]) -> str:
     return f"{_sq_alg(*mv[0])}{_sq_alg(*mv[1])}{mv[4].lower()}"
@@ -294,15 +313,93 @@ def _pick_engine_move_by_elo(
     return best_mv
 
 
+HINT_RUNG_LABELS: Dict[int, str] = {
+    0: "Rung 0/4 · Full Oracle Teacher (Piece + Square + Target)",
+    1: "Rung 1/4 · 3-Bit Oracle Piece Clue (No Coordinates)",
+    2: "Rung 2/4 · 50/50 Fade (Oracle <-> Same-Weights Twin Brain)",
+    3: "Rung 3/4 · 80% Same-Weights Twin Brain (20% Oracle)",
+    4: "Rung 4/4 · 100% Graduated Same-Weights Twin Brain -> Lily",
+}
+
+HINT_RUNG_NEURAL_PROB: Dict[int, float] = {
+    0: 0.0,
+    1: 0.0,
+    2: 0.50,
+    3: 0.80,
+    4: 1.00,
+}
+
+
+def _neural_score_options_8421(
+    prompt: str,
+    options: Sequence[str],
+    *,
+    fast_headless: bool = False,
+) -> Tuple[str, bool]:
+    """Query live 943.41M Biggest-Lily weights on `:8421/v1/score_options` (used by BOTH Twin Brain and Lily Hand)."""
+    if not options:
+        return "", False
+    if fast_headless:
+        return str(options[0]), False
+    base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
+    try:
+        req = urllib.request.Request(
+            f"{base}/score_options",
+            data=json.dumps({"prompt": prompt, "options": list(options), "model": "biggest-lily-943m"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        raw = json.loads(urllib.request.urlopen(req, timeout=3.2).read().decode("utf-8"))
+        if raw.get("ok") and raw.get("best_option") in options:
+            return str(raw["best_option"]), True
+    except Exception:
+        pass
+    return str(options[0]), False
+
+
+def _neural_generate_twin_line_8421(piece_word: str, plan_desc: str, *, fast_headless: bool = False) -> str:
+    """Generate authentic 943.41M tokens from Lily's Twin advising Lily on her chess piece."""
+    if fast_headless:
+        return ""
+    base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
+    try:
+        req = urllib.request.Request(
+            f"{base}/chat/completions",
+            data=json.dumps(
+                {
+                    "model": "biggest-lily-943m",
+                    "stream": False,
+                    "temperature": 0.30,
+                    "max_tokens": 24,
+                    "messages": [
+                        {"role": "user", "content": "We are playing Hand and Brain chess together against a computer."},
+                        {"role": "assistant", "content": "I am looking closely at the chess pieces so we win together!"},
+                        {
+                            "role": "user",
+                            "content": f"Tell your twin sister Lily in one short sentence to move her {piece_word} ({plan_desc}).",
+                        },
+                    ],
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        raw = json.loads(urllib.request.urlopen(req, timeout=3.2).read().decode("utf-8"))
+        txt = str((raw.get("choices") or [{}])[0].get("message", {}).get("content", "") or "")
+        return re.sub(r"\s+", " ", txt).strip().strip("\"'")
+    except Exception:
+        return ""
+
+
 def load_chess_ladder() -> Dict[str, Any]:
     if CHESS_LADDER_PATH.exists():
         try:
             d = json.loads(CHESS_LADDER_PATH.read_text(encoding="utf-8"))
             if isinstance(d, dict) and "engine_elo" in d:
+                d.setdefault("hint_rung", 0)
+                d.setdefault("peak_rung", int(d.get("hint_rung", 0)))
                 return d
         except Exception:
             pass
-    init = {"engine_elo": 700, "peak_elo": 700, "level": 1, "games_played": 0, "wins": 0}
+    init = {"engine_elo": 700, "peak_elo": 700, "level": 1, "hint_rung": 0, "peak_rung": 0, "games_played": 0, "wins": 0}
     save_chess_ladder(init)
     return init
 
@@ -311,6 +408,8 @@ def save_chess_ladder(state: Dict[str, Any]) -> None:
     state["engine_elo"] = max(700, min(2200, int(state.get("engine_elo", 700))))
     state["peak_elo"] = max(int(state.get("peak_elo", 700)), state["engine_elo"])
     state["level"] = 1 + (state["engine_elo"] - 700) // 125
+    state["hint_rung"] = max(0, min(4, int(state.get("hint_rung", 0))))
+    state["peak_rung"] = max(int(state.get("peak_rung", 0)), state["hint_rung"])
     tmp = CHESS_LADDER_PATH.with_suffix(".tmp")
     tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
     tmp.replace(CHESS_LADDER_PATH)
@@ -444,6 +543,7 @@ class CustomMenagerieEnv:
             ladder = load_chess_ladder()
             opening_name, fen_rows = self.rng.choice(WHISPER_CHESS_STARTS)
             board = MiniChessBoard.from_fen_rows(fen_rows, white_to_move=True)
+            rung = int(ladder.get("hint_rung", 0))
             self.data = {
                 "opening_name": opening_name,
                 "board": board,
@@ -451,6 +551,10 @@ class CustomMenagerieEnv:
                 "engine_elo": int(ladder["engine_elo"]),
                 "peak_elo": int(ladder["peak_elo"]),
                 "level": int(ladder["level"]),
+                "hint_rung": rung,
+                "peak_rung": int(ladder.get("peak_rung", rung)),
+                "last_brain_source": "Oracle Teacher" if rung < 4 else "943M Twin Brain",
+                "last_hint_text": "",
                 "last_whisper_piece": "N",
                 "last_whisper_word": "knight",
                 "last_best_uci": "",
@@ -459,6 +563,7 @@ class CustomMenagerieEnv:
                 "last_black_desc": "awaiting White's opening move",
                 "total_cpl": 0,
                 "white_moves_played": 0,
+                "fast_headless": False,
             }
         elif self.game_key == "family_social":
             state = load_or_init_social_state()
@@ -538,10 +643,11 @@ class CustomMenagerieEnv:
             d = self.data
             legal_n = len(d["board"].legal_moves())
             ent = round(__import__("math").log2(max(2, legal_n)), 2)
+            rung = int(d.get("hint_rung", 0))
             return (
-                f"Hand & Brain Whisper Chess (Animal 4) — {d['opening_name']} vs {d['engine_elo']} Elo Engine (Level {d['level']})! "
-                f"Sam (Brain) sees the full board ({legal_n} legal moves = {ent} bits) and sends a 3.0-bit piece whisper; "
-                "Lily (Hand) makes White's moves to beat the escalating Engine!"
+                f"Progressive Hand & Brain Whisper Chess — {d['opening_name']} vs {d['engine_elo']} Elo Engine! "
+                f"Active Graduation Stage: {HINT_RUNG_LABELS[rung]} ({legal_n} legal moves = {ent} bits). "
+                "As Lily wins, Oracle hints fade out and graduate to a Same-Weights 943M Twin Brain evaluating the board for Lily!"
             )
         if self.game_key == "family_social":
             st = load_or_init_social_state()
@@ -578,20 +684,26 @@ class CustomMenagerieEnv:
             cp_now = b.eval_white_cp() - int(d["start_cp"])
             legal_n = len(b.legal_moves())
             ent = round(__import__("math").log2(max(2, legal_n)), 2)
+            rung = int(d.get("hint_rung", 0))
+            rung_lbl = HINT_RUNG_LABELS.get(rung, HINT_RUNG_LABELS[0])
             return {
-                "mode": f"Whisper Chess · Hand & Brain vs {d['engine_elo']} Elo Engine (Level {d['level']})",
-                "roles": f"Sam = Brain (3.0-bit piece whisper < {ent}-bit move list) · Lily = Hand vs {d['engine_elo']} Elo Black Engine",
+                "mode": f"Whisper Chess · {rung_lbl} vs {d['engine_elo']} Elo",
+                "roles": f"Brain Source: {d.get('last_brain_source', 'Oracle')} -> Lily (943M Neural Hand) vs {d['engine_elo']} Elo Engine",
                 "chess_fen": b.to_fen_rows(),
                 "last_white_uci": d["last_white_uci"],
                 "last_black_uci": d["last_black_uci"],
                 "engine_elo": d["engine_elo"],
                 "peak_elo": d["peak_elo"],
                 "level": d["level"],
+                "hint_rung": rung,
+                "peak_rung": d.get("peak_rung", rung),
+                "hint_rung_label": rung_lbl,
+                "brain_source": d.get("last_brain_source", "Oracle Teacher"),
                 "eval_cp": cp_now,
-                "row1_label": "🤖 Opponent Elo:",
-                "row1_val": f"{d['engine_elo']} Elo (Level {d['level']} · Peak {d['peak_elo']} Elo) · Opening: {d['opening_name']}",
-                "row2_label": "📡 Brain Channel:",
-                "row2_val": f"Last whisper: '{d['last_whisper_word']}' (3.00 bits < {ent} bits across {legal_n} legal moves) · Avg CPL: {round(d['total_cpl'] / max(1, d['white_moves_played']))} cp",
+                "row1_label": "🎓 Hint Ladder:",
+                "row1_val": f"{rung_lbl} · Last Adviser: {d.get('last_brain_source', 'Oracle Teacher')}",
+                "row2_label": "🤖 Opponent Elo:",
+                "row2_val": f"{d['engine_elo']} Elo (Level {d['level']} · Peak {d['peak_elo']} Elo) · Whisper '{d['last_whisper_word']}' (3.0b < {ent}b) · Avg CPL: {round(d['total_cpl'] / max(1, d['white_moves_played']))} cp",
                 "row3_label": "♟️ Board Eval:",
                 "row3_val": f"Net Eval: {cp_now:+d} cp ({cp_now/100.0:+.2f} pawns) · Black Engine: {d['last_black_desc']}",
                 "current_turn": self.turn,
@@ -664,6 +776,52 @@ class CustomMenagerieEnv:
             if not ranked:
                 return "No legal moves left on the board, Lily!"
             best_mv, _ = ranked[0]
+            rung = int(d.get("hint_rung", 0))
+            use_neural_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+
+            if use_neural_twin:
+                # GRADUATED BRAIN: Lily's Twin (EXACT SAME 943.41M weights on :8421) evaluates the board & speaks her own tokens!
+                legal_mvs = b.legal_moves()
+                shuf_mvs = list(legal_mvs)
+                self.rng.shuffle(shuf_mvs)
+                # Keep option count <= 14 for sub-250ms interactive KV scoring!
+                if len(shuf_mvs) > 14:
+                    top_set = [mv for mv, _ in ranked[:7]]
+                    rest = [m for m in shuf_mvs if m not in top_set][:7]
+                    shuf_mvs = top_set + rest
+                    self.rng.shuffle(shuf_mvs)
+                brain_opts = [_move_english(m) for m in shuf_mvs]
+                brain_prompt = (
+                    f"{b.english_summary()}\n"
+                    "You are Lily's Twin (The Brain) advising Lily in Hand-and-Brain chess. "
+                    "Choose White's strongest safe move:\n"
+                    "Twin advises: "
+                )
+                picked_plan, ok_neural = _neural_score_options_8421(
+                    brain_prompt, brain_opts, fast_headless=bool(d.get("fast_headless", False))
+                )
+                idx_p = brain_opts.index(picked_plan) if picked_plan in brain_opts else 0
+                brain_mv = shuf_mvs[idx_p]
+                p_code = brain_mv[2]
+                w_word = CHESS_PIECE_NAMES[p_code]
+                d["last_whisper_piece"] = p_code
+                d["last_whisper_word"] = w_word
+                d["last_best_uci"] = _move_uci(best_mv)
+                d["last_speaker_tag"] = "twin"
+                d["last_speaker_name"] = "Lily's Twin (943M)"
+                d["last_brain_source"] = "👯‍♀️ Lily's Twin (943M Same Weights)" if ok_neural else "👯‍♀️ Lily's Twin"
+                twin_tokens = _neural_generate_twin_line_8421(
+                    w_word, picked_plan, fast_headless=bool(d.get("fast_headless", False))
+                )
+                hint_msg = twin_tokens or w_word
+                d["last_hint_text"] = f"{w_word} ({picked_plan})"
+                d["last_action_note"] = f"Twin Brain [Rung {rung}/4] whispered '{w_word}' (evaluated plan: {picked_plan})."
+                return hint_msg
+
+            # SAM SCAFFOLDING RUNGS (Rung 0 = Sam Full Clue; Rungs 1-3 = Sam 3.0-Bit Piece Clue)
+            d["last_speaker_tag"] = "sam"
+            d["last_speaker_name"] = "Sam"
+            d["last_action_note"] = ""
             p_code = best_mv[2]
             w_word = CHESS_PIECE_NAMES[p_code]
             d["last_whisper_piece"] = p_code
@@ -672,10 +830,22 @@ class CustomMenagerieEnv:
             motifs = CHESS_WHISPER_MOTIFS.get(p_code, ("activate that piece carefully",))
             motif = motifs[1 if best_mv[3] else 0]
             same_piece_cnt = sum(1 for mv, _ in ranked if mv[2] == p_code)
-            return (
-                f"[Whisper: {w_word}] Psst Lily — activate your {w_word} ({same_piece_cnt} legal {w_word} moves on the board; "
-                f"{motif}, watch out for hanging squares!)"
-            )
+            if rung == 0:
+                d["last_brain_source"] = "🎓 Oracle Teacher (Rung 0 Full Clue)"
+                src_sq, dst_sq = _sq_alg(*best_mv[0]), _sq_alg(*best_mv[1])
+                act_str = f"capture the {CHESS_PIECE_NAMES[best_mv[3]]} on {dst_sq}" if best_mv[3] else f"maneuver toward {dst_sq}"
+                hint_msg = (
+                    f"[Rung 0/4 · 🎓 Clear Oracle Hint: '{w_word}'] "
+                    f"Lily, look at your {w_word} on {src_sq} — {act_str} ({motif})!"
+                )
+            else:
+                d["last_brain_source"] = f"🎓 Oracle 3-Bit Clue (Rung {rung})"
+                hint_msg = (
+                    f"[Rung {rung}/4 · 🎓 3-Bit Oracle Whisper: '{w_word}'] "
+                    f"Activate your {w_word} ({same_piece_cnt} legal {w_word} moves on the board; {motif}, watch out for hanging squares!)"
+                )
+            d["last_hint_text"] = hint_msg
+            return hint_msg
         if self.game_key == "family_social":
             d = self.data
             st = load_or_init_social_state()
@@ -745,6 +915,25 @@ class CustomMenagerieEnv:
 
         if self.game_key == "whisper_chess":
             d = self.data
+            # Check manual graduation commands (!rung+, !rung4, !rung0) so user can test any stage on demand!
+            if "!rung4" in low:
+                lad = load_chess_ladder()
+                lad["hint_rung"] = 4
+                save_chess_ladder(lad)
+                d["hint_rung"] = 4
+                d["peak_rung"] = lad["peak_rung"]
+            elif "!rung+" in low:
+                lad = load_chess_ladder()
+                lad["hint_rung"] = min(4, int(lad.get("hint_rung", 0)) + 1)
+                save_chess_ladder(lad)
+                d["hint_rung"] = lad["hint_rung"]
+                d["peak_rung"] = lad["peak_rung"]
+            elif "!rung0" in low:
+                lad = load_chess_ladder()
+                lad["hint_rung"] = 0
+                save_chess_ladder(lad)
+                d["hint_rung"] = 0
+
             b: MiniChessBoard = d["board"]
             ranked = _rank_moves_cp(b, depth=2)
             if not ranked:
@@ -754,25 +943,47 @@ class CustomMenagerieEnv:
             best_mv, best_cp = ranked[0]
 
             chosen_mv = None
-            uci_m = re.search(r"\b([a-h][1-8])\s*(?:to|-|x|takes)?\s*([a-h][1-8])\b", low)
+            clean_user = re.sub(r"!rung[04+]?[^\s]*", "", user_hint, flags=re.I).strip()
+            low_user = clean_user.lower()
+            uci_m = re.search(r"\b([a-h][1-8])\s*(?:to|-|x|takes)?\s*([a-h][1-8])\b", low_user)
             if uci_m:
                 want_u = uci_m.group(1) + uci_m.group(2)
                 for mv, _ in ranked:
                     if _move_uci(mv)[:4] == want_u:
                         chosen_mv = mv
                         break
-            if chosen_mv is None and user_hint.strip():
-                for p_let, p_nm in CHESS_PIECE_NAMES.items():
-                    if p_nm in low:
-                        for mv, _ in ranked:
-                            if mv[2] == p_let:
-                                chosen_mv = mv
-                                break
-                        break
+
+            used_neural_hand = False
             if chosen_mv is None:
+                # LILY (THE HAND): Score candidate legal moves using LIVE 943.41M Neural KV Log-Likelihood on :8421!
                 w_piece = d.get("last_whisper_piece", best_mv[2])
-                cands = [mv for mv, _ in ranked if mv[2] == w_piece]
-                chosen_mv = cands[0] if cands else best_mv
+                for p_let, p_nm in CHESS_PIECE_NAMES.items():
+                    if p_nm in low_user:
+                        w_piece = p_let
+                        break
+                # Candidate pool: at Rung 0-1 focus on whispered piece moves; at Rungs 2-4 include full shuffled board options
+                rung_now = int(d.get("hint_rung", 0))
+                same_p = [mv for mv in b.legal_moves() if mv[2] == w_piece]
+                pool = list(same_p) if same_p else list(b.legal_moves())
+                if len(pool) > 12:
+                    pool = pool[:12]
+                self.rng.shuffle(pool)
+                hand_opts = [_move_english(m) for m in pool]
+                hand_prompt = (
+                    f"{b.english_summary()}\n"
+                    f"Partner Brain hint: {d.get('last_hint_text', w_piece)}\n"
+                    "You are Lily (The Hand). Pick White's best legal chess move without hanging your piece:\n"
+                    "Lily plays: "
+                )
+                if d.get("fast_headless", False):
+                    # Fast headless Turbo Zip approximation
+                    chosen_mv = next((mv for mv, _ in ranked if mv in pool), best_mv)
+                else:
+                    picked_hand_str, used_neural_hand = _neural_score_options_8421(hand_prompt, hand_opts)
+                    if used_neural_hand and picked_hand_str in hand_opts:
+                        chosen_mv = pool[hand_opts.index(picked_hand_str)]
+                    else:
+                        chosen_mv = next((mv for mv, _ in ranked if mv in pool), best_mv)
 
             cpl = max(0, int(best_cp - eval_map[_move_uci(chosen_mv)]))
             d["total_cpl"] += cpl
@@ -782,26 +993,34 @@ class CustomMenagerieEnv:
             b_after_white = b.apply_move(chosen_mv)
 
             black_legal = b_after_white.legal_moves()
+            # STRICT AUTHENTICITY: Lily ONLY speaks her own genuine neural tokens (`clean_talk`), NEVER telemetry or engine moves!
             clean_talk = re.sub(r"\[[^\]]*\]", "", lily_utterance).strip()
+            hand_badge = "943M Hand" if used_neural_hand else "Hand"
             if not black_legal:
                 d["board"] = b_after_white
                 self.turn = self.max_turns
                 if b_after_white.in_check(False):
                     lad = load_chess_ladder()
                     old_elo = int(lad["engine_elo"])
+                    old_rung = int(lad.get("hint_rung", 0))
                     lad["games_played"] = int(lad.get("games_played", 0)) + 1
                     lad["wins"] = int(lad.get("wins", 0)) + 1
                     lad["engine_elo"] = old_elo + 150
+                    lad["hint_rung"] = min(4, old_rung + 1)
                     save_chess_ladder(lad)
                     d["engine_elo"] = lad["engine_elo"]
                     d["peak_elo"] = lad["peak_elo"]
                     d["level"] = lad["level"]
+                    d["hint_rung"] = lad["hint_rung"]
+                    d["peak_rung"] = lad["peak_rung"]
+                    d["last_action_note"] = f"Board move: Lily ({hand_badge}) played [{white_desc}] — Checkmate!"
                     return (
-                        f"{clean_talk} Playing [{white_desc}] — Checkmate!".strip(),
+                        clean_talk,
                         12,
-                        f"Checkmate (+12 points)! Sam & Lily defeated the {old_elo} Elo Engine — Engine levels up to {lad['engine_elo']} Elo!",
+                        f"Checkmate (+12 points)! Defeated {old_elo} Elo -> Engine climbs to {lad['engine_elo']} Elo & Hints graduate to Rung {lad['hint_rung']}/4!",
                     )
-                return f"{clean_talk} Playing [{white_desc}] — Stalemate.".strip(), 2, "Stalemate draw (+2 points)."
+                d["last_action_note"] = f"Board move: Lily ({hand_badge}) played [{white_desc}] — Stalemate."
+                return clean_talk, 2, "Stalemate draw (+2 points)."
 
             blk_mv = _pick_engine_move_by_elo(b_after_white, int(d["engine_elo"]), self.rng)
             assert blk_mv is not None
@@ -811,11 +1030,12 @@ class CustomMenagerieEnv:
             blk_desc = _move_english(blk_mv)
             d["last_black_desc"] = f"{blk_desc} ({_move_uci(blk_mv)})"
 
-            step_pts = 3 if cpl == 0 else (1 if cpl <= 45 else -3)
-            speech = (
-                f"{clean_talk} Decoding '{d['last_whisper_word']}' -> [{white_desc}] ({cpl} cp loss); "
-                f"{d['engine_elo']} Elo Engine plays [{blk_desc}]."
-            ).strip()
+            step_pts = 3 if cpl == 0 else (1 if cpl <= 55 else -3)
+            d["last_action_note"] = (
+                f"Board move: Lily ({hand_badge}) played [{white_desc}] ({cpl} cp loss); "
+                f"{d['engine_elo']} Elo Engine replied [{blk_desc}]."
+            )
+            speech = clean_talk
 
             net_cp = b_after_black.eval_white_cp() - int(d["start_cp"])
             white_mated = (not b_after_black.legal_moves()) and b_after_black.in_check(True)
@@ -826,43 +1046,43 @@ class CustomMenagerieEnv:
             self.turn = self.max_turns - 1
             lad = load_chess_ladder()
             old_elo = int(lad["engine_elo"])
+            old_rung = int(lad.get("hint_rung", 0))
             lad["games_played"] = int(lad.get("games_played", 0)) + 1
             avg_cpl = round(d["total_cpl"] / max(1, d["white_moves_played"]))
-            if not white_mated and net_cp >= 40:
+            if not white_mated and (net_cp >= 35 or (net_cp >= -40 and avg_cpl <= 65)):
                 lad["wins"] = int(lad.get("wins", 0)) + 1
-                lad["engine_elo"] = old_elo + 150
+                elo_gain = 125 if net_cp >= 35 else 75
+                lad["engine_elo"] = old_elo + elo_gain
+                lad["hint_rung"] = min(4, old_rung + 1)
                 save_chess_ladder(lad)
                 d["engine_elo"] = lad["engine_elo"]
                 d["peak_elo"] = lad["peak_elo"]
                 d["level"] = lad["level"]
-                return (
-                    speech,
-                    10,
-                    f"Hand & Brain Victory (+10 points, {net_cp:+d} cp advantage, avg {avg_cpl} CPL)! "
-                    f"Defeated {old_elo} Elo Engine -> Next opponent escalates to {lad['engine_elo']} Elo (Level {lad['level']})!",
+                d["hint_rung"] = lad["hint_rung"]
+                d["peak_rung"] = lad["peak_rung"]
+                grad_note = (
+                    f"Hints GRADUATED Rung {old_rung} -> Rung {lad['hint_rung']}/4 ({HINT_RUNG_LABELS[lad['hint_rung']]})"
+                    if lad["hint_rung"] > old_rung
+                    else "At Rung 4/4 Pure 943M Twin Self-Play!"
                 )
-            if not white_mated and net_cp >= -35 and avg_cpl <= 35:
-                lad["wins"] = int(lad.get("wins", 0)) + 1
-                lad["engine_elo"] = old_elo + 75
-                save_chess_ladder(lad)
-                d["engine_elo"] = lad["engine_elo"]
-                d["peak_elo"] = lad["peak_elo"]
-                d["level"] = lad["level"]
                 return (
                     speech,
-                    6,
-                    f"Precision Hand & Brain Edge (+6 points, avg {avg_cpl} CPL vs {old_elo} Elo)! "
-                    f"Engine climbs to {lad['engine_elo']} Elo (Level {lad['level']})!",
+                    10 if net_cp >= 35 else 6,
+                    f"Hand & Brain Victory ({net_cp:+d} cp, avg {avg_cpl} CPL vs {old_elo} Elo)! "
+                    f"Engine -> {lad['engine_elo']} Elo · {grad_note}",
                 )
             lad["engine_elo"] = max(700, old_elo - 75)
+            if net_cp < -220 and old_rung > 0:
+                lad["hint_rung"] = old_rung - 1
             save_chess_ladder(lad)
             d["engine_elo"] = lad["engine_elo"]
             d["level"] = lad["level"]
+            d["hint_rung"] = lad["hint_rung"]
             return (
                 speech,
                 -6,
                 f"Engine held firm (-6 points, {net_cp:+d} cp, avg {avg_cpl} CPL vs {old_elo} Elo). "
-                f"Engine adjusts to {lad['engine_elo']} Elo for rematch.",
+                f"Next match: {lad['engine_elo']} Elo at Rung {lad['hint_rung']}/4.",
             )
 
         if self.game_key == "family_social":
@@ -992,6 +1212,47 @@ class CustomMenagerieEnv:
             -5,
             f"Deduction mismatch (-5 points)! True solution was {d['true_suspect']} in {d['true_room']} with {d['top_stack']} on top.",
         )
+
+
+GAME_EXCLUSIVE_LEXICONS: Dict[str, Tuple[str, re.Pattern[str]]] = {
+    "whisper_chess": (
+        "Whisper Chess",
+        re.compile(r"\b(chess|chessboard|checkmate|stalemate|rooks?|bishops?|pawns?|centipawns?|elo)\b", re.I),
+    ),
+    "courtroom_trial": (
+        "Courtroom Trial",
+        re.compile(r"\b(your honor|prosecutor|acquit|acquittal|defendant|exhibit\s+[abc]|courtroom|objection)\b", re.I),
+    ),
+    "simple_negotiation": (
+        "Market Negotiation",
+        re.compile(r"\b(wheat|sheep|bricks?|market stall|gold coins)\b", re.I),
+    ),
+    "pocket_clue": (
+        "Pocket Clue & Stack",
+        re.compile(r"\b(mustard|plum|scarlet|lifo|mental stack)\b", re.I),
+    ),
+    "zork": (
+        "Zork Dungeon",
+        re.compile(r"\b(grue|elvish sword|zork|mailbox)\b", re.I),
+    ),
+}
+
+
+def detect_wrong_game_contamination(active_game: str, utterance: str) -> Tuple[int, str]:
+    """Return `(-15, warning)` if `utterance` bleeds vocabulary from a different game."""
+    if not utterance or not utterance.strip():
+        return 0, ""
+    for other_key, (other_title, pat) in GAME_EXCLUSIVE_LEXICONS.items():
+        if other_key == active_game:
+            continue
+        m = pat.search(utterance)
+        if m:
+            matched = m.group(0)
+            return (
+                -15,
+                f"⚠️ Wrong-game contamination (-15 pts / -ΔW): Lily mentioned {other_title} ('{matched}') during {active_game}!",
+            )
+    return 0, ""
 
 
 class LiveArenaSession:
@@ -1273,17 +1534,29 @@ class LiveArenaSession:
         delta = 0
         verdict_note = ""
 
+        action_note = ""
         if self._is_custom():
             assert self.custom_env is not None
             cenv = self.custom_env
+            cenv.data["last_action_note"] = ""
             pid = cenv.current_player_id
             if pid == 0:
                 action = cenv.sam_move()
-                spk_tag, spk_name = "sam", "Sam"
+                spk_tag = str(cenv.data.get("last_speaker_tag", "sam")) if self.game_key == "whisper_chess" else "sam"
+                spk_name = str(cenv.data.get("last_speaker_name", "Sam")) if self.game_key == "whisper_chess" else "Sam"
+                action_note = str(cenv.data.get("last_action_note", "") or "")
                 cenv.turn += 1
                 cenv.current_player_id = 1
             else:
-                action, delta, verdict_note = cenv.format_lily_move_and_score(lily_utterance, user_hint)
+                raw_lily_only = re.sub(r"\[[^\]]*\]", "", lily_utterance).strip()
+                fmt_action, delta, verdict_note = cenv.format_lily_move_and_score(lily_utterance, user_hint)
+                action_note = str(cenv.data.get("last_action_note", "") or "")
+                if self.game_key != "whisper_chess":
+                    # Extract any bracketed referee tag out of Lily's speech so Lily ONLY speaks her own neural tokens!
+                    tags = re.findall(r"\[[^\]]+\]", fmt_action)
+                    if tags and not action_note:
+                        action_note = f"Move registered: {' '.join(tags)}"
+                action = raw_lily_only
                 spk_tag, spk_name = "lily", "Lily"
                 cenv.turn += 1
                 if cenv.turn >= cenv.max_turns:
@@ -1305,13 +1578,19 @@ class LiveArenaSession:
                 else 0
             )
             if pid == 0:
-                action = self._sam_policy_move()
+                env_action = self._sam_policy_move()
+                action = env_action
                 spk_tag, spk_name = "sam", "Sam"
             else:
-                action = self._default_lily_move(lily_utterance, user_hint)
+                env_action = self._default_lily_move(lily_utterance, user_hint)
+                raw_lily_only = re.sub(r"\[[^\]]*\]", "", lily_utterance).strip()
+                tags = re.findall(r"\[[^\]]+\]", env_action)
+                if tags:
+                    action_note = f"Move registered: {' '.join(tags)}"
+                action = raw_lily_only
                 spk_tag, spk_name = "lily", "Lily"
 
-            done, _ = self.env.step(action)
+            done, _ = self.env.step(env_action)
             self.done = bool(done)
             self.turn_idx += 1
 
@@ -1354,16 +1633,38 @@ class LiveArenaSession:
                         delta = min(-2, val_chg - 2)
                         verdict_note = f"Negotiation penalty {delta} points (portfolio change {val_chg})."
 
+        # Heavy -15 pt wrong-game contamination penalty if Lily talks about a different game (e.g. chess during courtroom)!
+        bleed_pen = 0
+        bleed_note = ""
+        if spk_tag == "lily" and action:
+            bleed_pen, bleed_note = detect_wrong_game_contamination(self.game_key, action)
+            if bleed_pen < 0:
+                delta += bleed_pen
+                self.turbo_stats["penalties"] += bleed_pen
+                self.turbo_stats["net_points"] += bleed_pen
+
         if self.done:
             self.turbo_stats["episodes_zipped"] += 1
             if delta > 0:
                 self.turbo_stats["wins"] += 1
             else:
                 self.turbo_stats["losses"] += 1
-                self.turbo_stats["penalties"] += delta
-            self.turbo_stats["net_points"] += delta
+                self.turbo_stats["penalties"] += (delta - bleed_pen)
+            self.turbo_stats["net_points"] += (delta - bleed_pen)
 
-        self.transcript.append({"speaker": spk_tag, "name": spk_name, "text": action, "delta": delta})
+        if action:
+            self.transcript.append({"speaker": spk_tag, "name": spk_name, "text": action, "delta": delta})
+        if bleed_note:
+            self.transcript.append({"speaker": "narrator", "name": "Referee", "text": bleed_note, "delta": bleed_pen})
+        if action_note:
+            self.transcript.append(
+                {
+                    "speaker": "narrator",
+                    "name": "Referee",
+                    "text": action_note,
+                    "delta": delta if not action else 0,
+                }
+            )
         if self.game_key == "simple_negotiation" and locals().get("trade_exec_note"):
             self.transcript.append(
                 {
@@ -1376,12 +1677,15 @@ class LiveArenaSession:
         if verdict_note:
             self.transcript.append({"speaker": "narrator", "name": "Referee", "text": verdict_note, "delta": delta})
 
-        return self._snapshot(
+        snap_out = self._snapshot(
             last_speaker=spk_tag,
             last_speech=action,
             verdict_speech=verdict_note,
             score_delta=delta,
         )
+        if action_note:
+            snap_out["action_note"] = action_note
+        return snap_out
 
     def turbo_zip(self, episodes: int = 25, game_key: str | None = None) -> Dict[str, Any]:
         """Zip through `episodes` (`1..10,000`) complete multi-turn games headlessly (`0` UI/TTS wait)."""
@@ -1396,6 +1700,8 @@ class LiveArenaSession:
         with ROLLOUTS_PATH.open("a", encoding="utf-8") as fh:
             for _ in range(n_ep):
                 self.start_match(self.game_key)
+                if self.custom_env is not None and self.game_key == "whisper_chess":
+                    self.custom_env.data["fast_headless"] = True
                 guard = 0
                 while not self.done and guard < 16:
                     guard += 1

@@ -37,7 +37,7 @@ export type ArenaGameKey =
   | "simple_negotiation";
 
 export interface ArenaTranscriptTurn {
-  speaker: "lily" | "sam" | "narrator";
+  speaker: "lily" | "twin" | "sam" | "narrator";
   name: string;
   text: string;
   delta: number;
@@ -83,8 +83,9 @@ interface ArenaDaemonResponse {
   done?: boolean;
   current_player?: "sam" | "lily" | "done";
   board?: Record<string, unknown>;
-  last_speaker?: "lily" | "sam" | "narrator";
+  last_speaker?: "lily" | "twin" | "sam" | "narrator";
   last_speech?: string;
+  action_note?: string;
   verdict_speech?: string;
   score_delta?: number;
   transcript?: ArenaTranscriptTurn[];
@@ -147,7 +148,13 @@ function gameTitle(key: ArenaGameKey): string {
 
 function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Record<string, unknown>): string[] {
   if (key === "whisper_chess") {
-    return ["Follow Brain's whisper!", "Play knight tactic", "Play bishop diagonal", "Play rook file", "Play queen strike"];
+    return [
+      "Follow Brain's whisper!",
+      "!rung+ (Graduate Hint Rung)",
+      "!rung4 (100% Same-Weights Brain)",
+      "!rung0 (Reset to Oracle Rung 0)",
+      "Play knight tactic",
+    ];
   }
   if (key === "family_social") {
     return ["Answer family relation!", "Update Friends vs Not Friends!", "Forgive & rebuild trust", "Hold firm boundary"];
@@ -175,8 +182,9 @@ function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Reco
 class ArenaGameController {
   private proc: ChildProcessWithoutNullStreams | null = null;
   private rl: Interface | null = null;
-  private pendingResolvers: Array<(resp: ArenaDaemonResponse) => void> = [];
+  private pendingResolvers: Array<{ resolve: (resp: ArenaDaemonResponse) => void; reject: (err: Error) => void }> = [];
   private stepping = false;
+  private stepStartedAt = 0;
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
   private watchdogTimer: ReturnType<typeof setInterval> | null = null;
   private lastStepFinishedAt = 0;
@@ -243,7 +251,7 @@ class ArenaGameController {
             return;
           }
           const next = this.pendingResolvers.shift();
-          if (next) next(parsed);
+          if (next) next.resolve(parsed);
         } catch {
           // ignore
         }
@@ -254,17 +262,40 @@ class ArenaGameController {
       child.on("close", () => {
         this.proc = null;
         this.rl = null;
+        const drained = this.pendingResolvers.splice(0);
+        for (const item of drained) {
+          item.reject(new Error("Arena daemon closed"));
+        }
       });
     });
   }
 
-  private sendReq(payload: Record<string, unknown>): Promise<ArenaDaemonResponse> {
+  private sendReq(payload: Record<string, unknown>, timeoutMs = 8500): Promise<ArenaDaemonResponse> {
     return new Promise<ArenaDaemonResponse>((resolve, reject) => {
       if (!this.proc || this.proc.killed) {
         reject(new Error("TextArena daemon is not running"));
         return;
       }
-      this.pendingResolvers.push(resolve);
+      const entry = {
+        resolve: (r: ArenaDaemonResponse) => {
+          clearTimeout(timer);
+          resolve(r);
+        },
+        reject: (e: Error) => {
+          clearTimeout(timer);
+          reject(e);
+        },
+      };
+      const timer = setTimeout(() => {
+        const idx = this.pendingResolvers.indexOf(entry);
+        if (idx >= 0) this.pendingResolvers.splice(idx, 1);
+        try { this.proc?.kill("SIGKILL"); } catch { /* ignore */ }
+        this.proc = null;
+        this.rl = null;
+        reject(new Error("Arena daemon request timed out — auto-recovering"));
+      }, timeoutMs);
+      timer.unref?.();
+      this.pendingResolvers.push(entry);
       this.proc.stdin.write(JSON.stringify(payload) + "\n");
     });
   }
@@ -417,13 +448,14 @@ class ArenaGameController {
 
   /** Step one voiced turn (Sam in `Reed`, Lily in `Ava (Premium)` + 3D lip-sync, Referee in `Daniel`). */
   async step(userHint?: string): Promise<ArenaGameState> {
-    if (this.stepping) {
+    if (this.stepping && Date.now() - this.stepStartedAt < 10000) {
       if (this.state.autoPlaying) {
         this.scheduleNextAutoStep(900);
       }
       return this.state;
     }
     this.stepping = true;
+    this.stepStartedAt = Date.now();
     try {
       if (!this.state.active || !this.proc) {
         await this.start(this.state.gameKey, false, this.state.autoPlaying);
@@ -457,28 +489,38 @@ class ArenaGameController {
 
       const spk = snap.last_speaker || "narrator";
       const speech = snap.last_speech || "";
-      let totalWaitMs = 2000;
+      let totalWaitMs = 1800;
 
       if (speech) {
         if (spk === "lily") {
           const aff = await inferAffect(speech);
           publishAvatarMood(aff, "confidence", "you", "lifted", 9);
           bodyStream.publishSpeech(speech, "lily");
+        } else if (spk === "twin") {
+          // Lily's 3D Twin speaks her neural chess hint while Lily listens!
+          publishAvatarMood({ curiosity: 0.72, affection: 0.45 }, "curiosity", "inward", "tilted", 6);
+          bodyStream.publishSpeech(speech, "twin");
         } else if (spk === "sam") {
-          // Lily listens attentively to Sam with closed lips!
           publishAvatarMood({ curiosity: 0.7, uncertainty: 0.25 }, "curiosity", "inward", "tilted", 7);
           bodyStream.publishSpeech(speech, "sam");
         } else {
           bodyStream.publishSpeech(speech, "narrator");
         }
-        totalWaitMs = estimateSpeechDurationMs(speech) + 500;
+        totalWaitMs = estimateSpeechDurationMs(speech) + 450;
+      }
+
+      if (snap.action_note) {
+        bodyStream.publishSpeech(snap.action_note, "narrator");
+        totalWaitMs += estimateSpeechDurationMs(snap.action_note) + 350;
+      }
+
+      const turnDelta = Number(snap.score_delta ?? 0);
+      if (turnDelta !== 0) {
+        void applyGameRewardWeightUpdate(turnDelta, speech || snap.action_note || "turn");
       }
 
       if (snap.verdict_speech) {
-        const delta = Number(snap.score_delta ?? 0);
-        if (delta !== 0) {
-          void applyGameRewardWeightUpdate(delta, speech);
-        }
+        const delta = turnDelta;
         if (delta > 0) {
           publishAvatarMood({ joy: 0.95, excitement: 0.85 }, "joy", "you", "lifted", 12);
         } else {
@@ -486,6 +528,8 @@ class ArenaGameController {
         }
         bodyStream.publishSpeech(snap.verdict_speech, "narrator");
         totalWaitMs += estimateSpeechDurationMs(snap.verdict_speech) + 500;
+      } else if (turnDelta <= -10) {
+        publishAvatarMood({ uncertainty: 0.78, sadness: 0.48 }, "uncertainty", "inward", "bowed", 9);
       }
 
       if (this.state.autoPlaying) {
@@ -540,7 +584,7 @@ class ArenaGameController {
       publishAvatarMood({ excitement: 0.88, joy: 0.82 }, "excitement", "you", "lifted", 11);
       bodyStream.publishSpeech(
         `Zipped ${snap.turbo_batch_episodes ?? episodes} training games at ${Math.round(Number(snap.games_per_sec ?? 1000))} games per second!`,
-        "lily",
+        "narrator",
       );
     }
     return this.state;
