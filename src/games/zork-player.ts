@@ -25,8 +25,11 @@ export interface ZorkTurnEntry {
   turn: number;
   room: string;
   score: number;
+  netScore: number;
   moves: number;
   scoreDelta: number;
+  penaltyDelta: number;
+  penaltyReason?: string;
   zorkText: string;
   lilySpeech?: string;
   command?: string;
@@ -39,6 +42,8 @@ export interface ZorkGameState {
   license: string;
   room: string;
   score: number;
+  netScore: number;
+  totalPenalties: number;
   maxScore: number;
   moves: number;
   autoPlaying: boolean;
@@ -86,6 +91,50 @@ function formatZorkForNarratorSpeech(zorkText: string, command?: string): string
   return command ? `Command: ${command}. ${chosen}` : chosen;
 }
 
+/** Evaluate small negative penalties (`-1` to `-3` pts) for bad, blocked, repetitive, or reckless Zork moves. */
+export function evaluateBadPlayPenalty(opts: {
+  command: string;
+  zorkText: string;
+  prevRoom: string;
+  newRoom: string;
+  prevInventory: string[];
+  newInventory: string[];
+  recentCommands: string[];
+  recentRooms: string[];
+}): { penalty: number; reason?: string } {
+  const txt = (opts.zorkText || "").toLowerCase();
+  const cmd = (opts.command || "").trim().toLowerCase();
+
+  if (/you have died|eaten by a grue|killed you/i.test(txt)) {
+    return { penalty: -5, reason: "walked into a lethal hazard" };
+  }
+  if (/i don't know the word|that sentence isn't one i recognize|there was no verb/i.test(txt)) {
+    return { penalty: -2, reason: "invalid parser phrasing" };
+  }
+  if (
+    /you can't go that way|can't see any such thing|it is securely fastened|the window is closed|already open|already have that|nothing happens|you don't have|not open|boarded and you can't/i.test(
+      txt,
+    )
+  ) {
+    return { penalty: -1, reason: "blocked or impossible action" };
+  }
+  // Repeating the exact same command inside the last 3 turns
+  if (opts.recentCommands.slice(-3).includes(cmd)) {
+    return { penalty: -2, reason: `repeated '${cmd}'` };
+  }
+  // Ping-ponging A -> B -> A with zero inventory change
+  const rLen = opts.recentRooms.length;
+  if (
+    opts.newRoom !== opts.prevRoom &&
+    rLen >= 2 &&
+    opts.recentRooms[rLen - 2] === opts.newRoom &&
+    opts.newInventory.join("|") === opts.prevInventory.join("|")
+  ) {
+    return { penalty: -1, reason: `aimless backtracking to ${opts.newRoom}` };
+  }
+  return { penalty: 0 };
+}
+
 function resolveDaemonScript(): string {
   const candidates = [
     join(__dirname_resolved, "..", "..", "games", "zork1", "zork_daemon.py"),
@@ -128,6 +177,8 @@ class ZorkGameController {
   private stepping = false;
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
   private recentCommands: string[] = [];
+  private roomHistory: string[] = [];
+  private lastPenaltyNote = "";
 
   private state: ZorkGameState = {
     active: false,
@@ -135,6 +186,8 @@ class ZorkGameController {
     license: "MIT License (Infocom / Microsoft + xyppy)",
     room: "West of House",
     score: 0,
+    netScore: 0,
+    totalPenalties: 0,
     maxScore: 350,
     moves: 0,
     autoPlaying: false,
@@ -210,6 +263,8 @@ class ZorkGameController {
       const boot = await this.ensureDaemon();
       if (boot) {
         this.recentCommands = [];
+        this.roomHistory = [boot.room];
+        this.lastPenaltyNote = "";
         const narratorOpening = formatZorkForNarratorSpeech(boot.text);
         const introSpeech = "Ooh, Zork! There is a small mailbox right outside the white house!";
         this.state = {
@@ -217,6 +272,8 @@ class ZorkGameController {
           active: true,
           room: boot.room,
           score: boot.score,
+          netScore: boot.score,
+          totalPenalties: 0,
           maxScore: boot.max_score || 350,
           moves: boot.moves,
           inventory: boot.inventory || [],
@@ -230,8 +287,10 @@ class ZorkGameController {
               turn: 0,
               room: boot.room,
               score: boot.score,
+              netScore: boot.score,
               moves: boot.moves,
               scoreDelta: 0,
+              penaltyDelta: 0,
               zorkText: boot.text,
               lilySpeech: voiceIntro ? introSpeech : undefined,
             },
@@ -255,6 +314,8 @@ class ZorkGameController {
     await this.ensureDaemon();
     const boot = await this.sendDaemonReq({ op: "reset" });
     this.recentCommands = [];
+    this.roomHistory = [boot.room];
+    this.lastPenaltyNote = "";
     const narratorOpening = formatZorkForNarratorSpeech(boot.text);
     const introSpeech = "Fresh adventure! Let's see what is inside that mailbox.";
     this.state = {
@@ -262,6 +323,8 @@ class ZorkGameController {
       active: true,
       room: boot.room,
       score: boot.score,
+      netScore: boot.score,
+      totalPenalties: 0,
       maxScore: boot.max_score || 350,
       moves: boot.moves,
       inventory: boot.inventory || [],
@@ -275,8 +338,10 @@ class ZorkGameController {
           turn: 0,
           room: boot.room,
           score: boot.score,
+          netScore: boot.score,
           moves: boot.moves,
           scoreDelta: 0,
+          penaltyDelta: 0,
           zorkText: boot.text,
           lilySpeech: introSpeech,
         },
@@ -354,11 +419,12 @@ class ZorkGameController {
       .slice(0, 320);
 
     const optionsPreview = effectiveCandidates.slice(0, 4).join(", ");
+    const penaltyCaution = this.lastPenaltyNote ? ` (${this.lastPenaltyNote})` : "";
     const promptForLily = forcedCmd
-      ? `We are playing Zork together in ${room}! The game says: '${cleanScene}'. You suggested we '${forcedCmd}'! Tell me one cheerful sentence before we try '${forcedCmd}'!`
+      ? `We are playing Zork together in ${room}! The game says: '${cleanScene}'.${penaltyCaution} You suggested we '${forcedCmd}'! Tell me one cheerful sentence before we try '${forcedCmd}'!`
       : trimmedHint
-        ? `We are playing Zork together in ${room}! The game says: '${cleanScene}'. My hint is: '${trimmedHint}'. Our best moves are ${optionsPreview}. Tell me what we should try next!`
-        : `We are exploring ${room} in our Zork adventure! '${cleanScene}' Should we ${chosenCommand}, or try ${optionsPreview}? Tell me what you notice and want to do!`;
+        ? `We are playing Zork together in ${room}! The game says: '${cleanScene}'.${penaltyCaution} My hint is: '${trimmedHint}'. Our best moves are ${optionsPreview}. Tell me what we should try next!`
+        : `We are exploring ${room} in our Zork adventure! '${cleanScene}'${penaltyCaution} Should we ${chosenCommand}, or try ${optionsPreview}? Tell me what you notice and want to do!`;
 
     let rawReply = "";
     try {
@@ -466,13 +532,38 @@ class ZorkGameController {
       await sleep(Math.min(2200, Math.round(lilyDurMs * 0.45)));
 
       // 2. Execute the command inside the MIT Zork I Z-machine!
+      const prevInv = this.state.inventory;
+      const prevRoom = this.state.room;
+      const priorCmds = [...this.recentCommands];
       const res = await this.sendDaemonReq({ op: "cmd", command });
+      const newInv = res.inventory || [];
+
+      const { penalty, reason: penaltyReason } = evaluateBadPlayPenalty({
+        command,
+        zorkText: res.text,
+        prevRoom,
+        newRoom: res.room,
+        prevInventory: prevInv,
+        newInventory: newInv,
+        recentCommands: priorCmds,
+        recentRooms: this.roomHistory,
+      });
+
       this.recentCommands.push(command);
       if (this.recentCommands.length > 12) this.recentCommands.shift();
+      this.roomHistory.push(res.room);
+      if (this.roomHistory.length > 16) this.roomHistory.shift();
+
+      const updatedPenalties = this.state.totalPenalties + penalty; // negative cumulative sum
+      const netScore = res.score + updatedPenalties;
+      this.lastPenaltyNote = penalty < 0
+        ? `Last turn '${command}' lost ${penalty} point for ${penaltyReason}—pick a smarter move!`
+        : "";
 
       // 3. Zork Dungeon Master (`Daniel` narrator voice) reads Zork's response out loud while Lily listens!
-      const narratorLine = formatZorkForNarratorSpeech(res.text, command);
-      if (narratorLine) {
+      const penaltySuffix = penalty < 0 ? ` Penalty: ${penalty} point for ${penaltyReason}.` : "";
+      const narratorLine = formatZorkForNarratorSpeech(res.text, command) + penaltySuffix;
+      if (narratorLine.trim()) {
         bodyStream.publishSpeech(narratorLine, "narrator");
       }
       const narrDurMs = estimateSpeechDurationMs(narratorLine);
@@ -485,6 +576,8 @@ class ZorkGameController {
         publishAvatarMood({ joy: 0.95, excitement: 0.85 }, "joy", "you", "lifted", 13);
         bodyStream.publishSpeech(cheer, "lily");
         cheerDurMs = estimateSpeechDurationMs(cheer);
+      } else if (penalty < 0) {
+        publishAvatarMood({ uncertainty: 0.65, sadness: 0.35, surprise: 0.25 }, "uncertainty", "inward", "bowed", 8);
       } else if (/troll|grue|cyclops|thief|sword glows/i.test(res.text)) {
         publishAvatarMood({ surprise: 0.8, fear: 0.45, excitement: 0.4 }, "surprise", "inward", "tilted", 12);
       }
@@ -500,10 +593,12 @@ class ZorkGameController {
         active: true,
         room: res.room,
         score: res.score,
+        netScore,
+        totalPenalties: updatedPenalties,
         maxScore: res.max_score || 350,
         moves: res.moves,
         thinking: false,
-        inventory: res.inventory || [],
+        inventory: newInv,
         roomObjects: res.room_objects || [],
         visitedRooms: visited.slice(-8),
         candidates: res.candidates || [],
@@ -513,8 +608,11 @@ class ZorkGameController {
             turn: nextTurn,
             room: res.room,
             score: res.score,
+            netScore,
             moves: res.moves,
             scoreDelta: res.score_delta,
+            penaltyDelta: penalty,
+            penaltyReason,
             zorkText: res.text,
             lilySpeech: fullLilySpeech,
             command,

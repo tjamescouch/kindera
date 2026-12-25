@@ -1,7 +1,7 @@
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { cleanSpeechText, estimateSpeechDurationMs } from "../src/local-voice.js";
-import { zorkPlayer } from "../src/games/zork-player.js";
+import { evaluateBadPlayPenalty, zorkPlayer } from "../src/games/zork-player.js";
 import { assembleSystemPrompt, discoverExtensions, loadRuntimeBoot } from "../src/boot/system-prompt.js";
 
 describe("Kindera system prompt & MIT Zork I voiced integration", () => {
@@ -44,5 +44,18 @@ describe("Kindera system prompt & MIT Zork I voiced integration", () => {
     assert.ok(kitchen.inventory.some((o) => o.includes("leaflet")));
     const last = kitchen.entries[kitchen.entries.length - 1];
     assert.equal(last?.scoreDelta, 10);
+
+    // Verify small negative penalty on blocked / bad play ("open door" on boarded front door -> -1 pt)
+    const bad = evaluateBadPlayPenalty({
+      command: "open door",
+      zorkText: "The door cannot be opened. You can't go that way.",
+      prevRoom: "West of House",
+      newRoom: "West of House",
+      prevInventory: [],
+      newInventory: [],
+      recentCommands: [],
+      recentRooms: ["West of House"],
+    });
+    assert.equal(bad.penalty, -1);
   });
 });

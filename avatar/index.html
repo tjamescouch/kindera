@@ -70,6 +70,9 @@
     display: inline-block; margin-left: 8px; background: rgba(251,191,36,.2); color: #fde047;
     border: 1px solid rgba(251,191,36,.5); padding: 0 7px; border-radius: 999px; font-size: 11px;
   }
+  .z-delta.neg {
+    background: rgba(224,106,106,.22); color: #fca5a5; border-color: rgba(224,106,106,.55);
+  }
   .z-text { white-space: pre-wrap; color: #cfe7e3; font-size: 13px; }
   #zork-cands {
     padding: 8px 16px; border-top: 1px solid rgba(21,60,55,.6); background: rgba(7,15,18,.9);
@@ -992,7 +995,8 @@ function renderZorkState(st) {
     setGamePaneOpen(true);
   }
   zRoom.textContent = "📍 " + (st.room || "West of House");
-  zScore.textContent = `★ ${st.score ?? 0} / ${st.maxScore ?? 350}`;
+  const penTxt = (st.totalPenalties && st.totalPenalties < 0) ? ` (Net ${st.netScore >= 0 ? "+" + st.netScore : st.netScore} · ${st.totalPenalties} pen)` : "";
+  zScore.textContent = `★ ${st.score ?? 0} / ${st.maxScore ?? 350}${penTxt}`;
   zMoves.textContent = `Moves: ${st.moves ?? 0}`;
   zInv.textContent = (st.inventory && st.inventory.length) ? st.inventory.join(" · ") : "(empty-handed)";
   zRobjs.textContent = (st.roomObjects && st.roomObjects.length) ? st.roomObjects.join(" · ") : "(none visible)";
@@ -1008,9 +1012,8 @@ function renderZorkState(st) {
     const lilyHtml = en.lilySpeech
       ? `<div class="z-lily">🔊 <b>Lily:</b> "${escapeHtml(en.lilySpeech)}"</div>`
       : "";
-    const deltaHtml = en.scoreDelta > 0
-      ? `<span class="z-delta">+${en.scoreDelta} PTS!</span>`
-      : (en.scoreDelta < 0 ? `<span class="z-delta">${en.scoreDelta} PTS</span>` : "");
+    const deltaHtml = (en.scoreDelta > 0 ? `<span class="z-delta">+${en.scoreDelta} PTS!</span>` : "")
+      + (en.penaltyDelta < 0 ? `<span class="z-delta neg">${en.penaltyDelta} PT (${escapeHtml(en.penaltyReason || "bad play")})</span>` : "");
     const cmdHtml = en.command
       ? `<div class="z-cmd">&gt; ${escapeHtml(en.command)}${en.userHint ? ` <span style="opacity:.6;font-weight:400">(co-op: ${escapeHtml(en.userHint)})</span>` : ""}${deltaHtml}</div>`
       : "";
