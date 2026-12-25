@@ -1,41 +1,56 @@
 /**
- * inferAffect — read the emotional affect a message is expressing, as intensities.
+ * inferAffect — instant, zero-token lexical & prosodic affect reader for BigBabyTalk.
  *
- * A fallback for the body/avatar: her explicit @@dim@@ markers drive her face when
- * she emits them, but when she just *says* how she feels ("mostly calm, a thread of
- * gentle affection, a flicker of curiosity"), we read it from her words so her face
- * still moves. Runs on a cheap model, fire-and-forget, off the response text.
+ * Because BigBabyTalk is a pure Selection Calculus conversational model (not a JSON-distilled
+ * cloud classifier), we read affect directly from her spoken words and punctuation in <0.1ms
+ * with zero extra inference calls, driving her 3D face, head tilt, gaze, and brow immediately.
  */
 
-import type { ChatDriver, ChatMessage } from "../drivers/types.js";
-import { Logger } from "../logger.js";
+import type { ChatDriver } from "../drivers/types.js";
 
-const DIMS = "joy, sadness, anger, fear, surprise, confidence, uncertainty, excitement, calm, urgency, reverence, curiosity, affection";
+const LEXICAL_CUES: Array<[string, RegExp, number]> = [
+  ["joy", /\b(happy|glad|yay|fun|play|playing|laugh|laughed|smile|smiled|wonderful|great|awesome|hooray)\b/i, 0.72],
+  ["affection", /\b(friend|friends|love|kind|sweet|welcome|together|hug|thank|thanks|lily|james)\b/i, 0.58],
+  ["excitement", /\b(let's|lets|adventure|fort|game|tag|magic|treasure|race|exciting|wow)\b/i, 0.65],
+  ["curiosity", /\b(why|how|what|where|who|which|wonder|curious|think|secret|clue)\b/i, 0.55],
+  ["surprise", /\b(oh|whoa|surprise|surprised|suddenly|amazing|really)\b/i, 0.62],
+  ["confidence", /\b(yes|sure|course|definitely|know|right|ready|can)\b/i, 0.52],
+  ["uncertainty", /\b(maybe|perhaps|hmm|not sure|guess|might|wonder if)\b/i, 0.55],
+  ["sadness", /\b(sad|sorry|miss|missed|cry|cried|lonely|lost|hurt|alas)\b/i, 0.65],
+  ["fear", /\b(afraid|scared|dark|careful|danger|hide|nervous|worry)\b/i, 0.60],
+  ["anger", /\b(no!|stop|unfair|angry|mad|rude|mean)\b/i, 0.58],
+  ["calm", /\b(quiet|gentle|soft|rest|peaceful|cozy|warm|okay|calm)\b/i, 0.55],
+];
 
-export async function inferAffect(text: string, driver: ChatDriver, model: string): Promise<Record<string, number>> {
+export async function inferAffect(
+  text: string,
+  _driver?: ChatDriver,
+  _model?: string,
+): Promise<Record<string, number>> {
   const t = (text || "").trim();
-  if (t.length < 3) return {};
+  if (t.length < 2) return {};
 
-  const system: ChatMessage = {
-    role: "system",
-    from: "system",
-    content:
-      `You read one short message a companion just spoke and estimate the emotional affect she is expressing right now. Output ONLY a JSON object mapping dimension names to intensities 0.0–1.0. Dimensions: ${DIMS}. Include only dimensions genuinely present — most messages have one to three. Read intensity words as cues: "a flicker of" ~0.2, "a thread of gentle" ~0.35, "some" ~0.5, "mostly/quite" ~0.7, "deeply/overwhelmingly" ~0.9. No prose, no code fence — JSON object only.`,
-  };
-  const user: ChatMessage = { role: "user", from: "user", content: t.slice(0, 1500) };
-
-  try {
-    const out = await driver.chat([system, user], { model, temperature: 0 });
-    const match = (out.text || "").match(/\{[\s\S]*\}/);
-    if (!match) return {};
-    const obj = JSON.parse(match[0]) as Record<string, unknown>;
-    const dims: Record<string, number> = {};
-    for (const [k, v] of Object.entries(obj)) {
-      if (typeof v === "number" && v > 0.05) dims[k.toLowerCase()] = Math.min(1, v);
+  const dims: Record<string, number> = {};
+  for (const [dim, pattern, weight] of LEXICAL_CUES) {
+    if (pattern.test(t)) {
+      dims[dim] = Math.max(dims[dim] ?? 0, weight);
     }
-    return dims;
-  } catch (e: unknown) {
-    Logger.debug(`[affect] inference failed: ${e instanceof Error ? e.message : e}`);
-    return {};
   }
+
+  const exclamations = (t.match(/!/g) || []).length;
+  const questions = (t.match(/\?/g) || []).length;
+  if (exclamations > 0) {
+    dims.joy = Math.min(1, (dims.joy ?? 0.35) + 0.22 * Math.min(2, exclamations));
+    dims.excitement = Math.min(1, (dims.excitement ?? 0.25) + 0.20 * Math.min(2, exclamations));
+  }
+  if (questions > 0) {
+    dims.curiosity = Math.min(1, (dims.curiosity ?? 0.40) + 0.25);
+  }
+
+  if (Object.keys(dims).length === 0) {
+    dims.calm = 0.48;
+    dims.affection = 0.32;
+  }
+
+  return dims;
 }

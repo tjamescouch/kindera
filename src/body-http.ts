@@ -174,13 +174,24 @@ export function startBodyServer(port: number): void {
     res.end("not found");
   });
 
+  let activePort = port;
+  let retries = 0;
+  const MAX_PORT_TRIES = 8;
+
   server.on("error", (e: NodeJS.ErrnoException) => {
-    if (e.code === "EADDRINUSE") Logger.warn(`[body] port ${port} in use — avatar server not started`);
-    else Logger.warn(`[body] server error: ${e.message}`);
+    if (e.code === "EADDRINUSE" && retries < MAX_PORT_TRIES) {
+      retries += 1;
+      activePort += 1;
+      server.listen(activePort);
+    } else if (e.code === "EADDRINUSE") {
+      Logger.warn(`[body] ports ${port}..${activePort} in use — avatar server not started`);
+    } else {
+      Logger.warn(`[body] server error: ${e.message}`);
+    }
   });
 
-  server.listen(port, () => {
-    Logger.info(`[body] her face is live at http://localhost:${port}`);
+  server.listen(activePort, () => {
+    Logger.info(`[body] her face is live at http://localhost:${activePort}`);
   });
   server.unref(); // don't keep the process alive on its own (one-shot still exits)
 }

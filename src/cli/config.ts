@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { Logger } from "../logger.js";
 import { resolveApiKey, defaultBaseUrl } from "../drivers/driver-factory.js";
-import { loadRuntimeBoot, assembleSystemPrompt, discoverExtensions } from "../boot/system-prompt.js";
+import { loadRuntimeBoot, assembleSystemPrompt, discoverExtensions, MAX_SYSTEM_PROMPT_RATIO } from "../boot/system-prompt.js";
 import { inferProvider, defaultModel, resolveModelAlias } from "../model-config.js";
 import { groError, asError, errorLogFields } from "../errors.js";
 import { getGroVersion } from "../tools/version.js";
@@ -221,7 +221,13 @@ export function loadConfig(): GroConfig {
     role.push(flags.systemPrompt);
   }
 
-  const systemPrompt = assembleSystemPrompt({ runtime, extensions, role });
+  const resolvedModel = resolveModelAlias(flags.model || process.env.AGENT_MODEL || defaultModel(provider));
+  // Default context budget matched to BigBabyTalk's ~4,000-character (1024 BPE token) window
+  // (512 tokens / ~2,000 chars for lily-23m; 1024 tokens / ~4,000 chars default for Big/Bigger-Lily).
+  const defaultCtxTokens = resolvedModel === "lily-23m" ? "512" : "1024";
+  const contextTokens = parseInt(flags.contextTokens || defaultCtxTokens);
+  const maxSystemChars = Math.max(256, Math.floor(contextTokens * 4.0 * MAX_SYSTEM_PROMPT_RATIO));
+  const systemPrompt = assembleSystemPrompt({ runtime, extensions, role }, maxSystemChars);
 
   // Mode resolution: -p forces non-interactive, -i forces interactive
   // Default: interactive if TTY and no prompt given
@@ -229,11 +235,6 @@ export function loadConfig(): GroConfig {
   const interactiveMode = printMode ? false
     : flags.interactive === "true" ? true
     : (positional.length === 0 && process.stdin.isTTY === true);
-
-  const resolvedModel = resolveModelAlias(flags.model || process.env.AGENT_MODEL || defaultModel(provider));
-  // Default context budget matched to BigBabyTalk's ~4,000-character (1024 BPE token) window
-  // (512 tokens / ~2,000 chars for lily-23m; 1024 tokens / ~4,000 chars default for Big/Bigger-Lily).
-  const defaultCtxTokens = resolvedModel === "lily-23m" ? "512" : "1024";
 
   return {
     provider,
@@ -248,7 +249,7 @@ export function loadConfig(): GroConfig {
     systemPrompt,
     wakeNotes: flags.wakeNotes || WAKE_NOTES_DEFAULT_PATH,
     wakeNotesEnabled: flags.noWakeNotes !== "true",
-    contextTokens: parseInt(flags.contextTokens || defaultCtxTokens),
+    contextTokens,
     maxTokens: parseInt(flags.maxTokens || "256"),
     interactive: interactiveMode,
     print: printMode,
