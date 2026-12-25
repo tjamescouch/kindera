@@ -196,7 +196,7 @@ async function pumpHostSpeech(): Promise<void> {
 export async function synthesizeLocalWav(
   rawText: string,
   rateWpm = 188,
-  speaker: "lily" | "narrator" | "sam" = "lily",
+  speaker: "lily" | "twin" | "narrator" | "sam" = "lily",
 ): Promise<Buffer | null> {
   if (process.platform !== "darwin" || !existsSync(SAY_BIN)) return null;
   const clean = cleanSpeechText(rawText);
@@ -205,7 +205,9 @@ export async function synthesizeLocalWav(
     ? detectNarratorVoice()
     : speaker === "sam"
       ? detectSamVoice()
-      : detectMacVoice();
+      : speaker === "twin"
+        ? "Samantha"
+        : detectMacVoice();
   const tmpWav = join(tmpdir(), `kindera_tts_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.wav`);
   const clampedRate = String(Math.max(130, Math.min(260, Math.round(rateWpm))));
   const args = voice
