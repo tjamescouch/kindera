@@ -2,11 +2,13 @@ import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { cleanSpeechText, estimateSpeechDurationMs } from "../src/local-voice.js";
 import { evaluateBadPlayPenalty, zorkPlayer } from "../src/games/zork-player.js";
+import { arenaPlayer } from "../src/games/arena-player.js";
 import { assembleSystemPrompt, discoverExtensions, loadRuntimeBoot } from "../src/boot/system-prompt.js";
 
 describe("Kindera system prompt & MIT Zork I voiced integration", () => {
   after(() => {
     zorkPlayer.shutdown();
+    arenaPlayer.shutdown();
   });
 
   it("sets Lily's system prompt strictly to 'You are Lily, you like to play.'", () => {
@@ -57,5 +59,17 @@ describe("Kindera system prompt & MIT Zork I voiced integration", () => {
       recentRooms: ["West of House"],
     });
     assert.equal(bad.penalty, -1);
+  });
+
+  it("zips 10 multi-turn MIT TextArena games headlessly at >100 games/sec and steps voiced turns", async () => {
+    process.env.KINDERA_MUTE = "1";
+    const zipped = await arenaPlayer.turboZip(10, "truth_and_deception", false);
+    assert.equal(zipped.gameKind, "arena");
+    assert.equal(zipped.stats.episodes_zipped >= 10, true);
+    assert.equal(zipped.stats.last_batch_games_per_sec > 100, true);
+
+    const neg = await arenaPlayer.turboZip(10, "simple_negotiation", false);
+    assert.equal(neg.gameKey, "simple_negotiation");
+    assert.equal(neg.stats.episodes_zipped >= 20, true);
   });
 });

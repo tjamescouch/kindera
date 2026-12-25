@@ -12,11 +12,31 @@
     pointer-events: none; text-shadow: 0 0 8px #0a1f1e;
   }
   #hud b { color: #6fdccb; font-weight: 600; }
-  #unlock {
-    position: fixed; right: 14px; top: 12px; color: #6fdccb;
-    font: 12px/1.4 ui-monospace, Menlo, monospace; opacity: .88; letter-spacing: .04em;
-    text-shadow: 0 0 8px #0a1f1e; cursor: pointer; z-index: 30;
-    background: rgba(10,24,28,.82); border: 1px solid #15453f; padding: 5px 10px; border-radius: 999px;
+  /* Prominent YouTube-style Center Play Button Overlay */
+  #yt-play-overlay {
+    position: fixed; inset: 0; z-index: 95;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+    background: radial-gradient(circle at center, rgba(6, 12, 18, 0.36) 0%, rgba(3, 7, 11, 0.72) 100%);
+    backdrop-filter: blur(2.5px); cursor: pointer;
+    transition: opacity .28s ease, visibility .28s ease;
+  }
+  #yt-play-overlay.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+  #yt-play-btn {
+    width: 116px; height: 82px; border-radius: 22px; border: 2px solid rgba(255,255,255,.22);
+    background: linear-gradient(180deg, #ff1e3c 0%, #cc001b 100%);
+    box-shadow: 0 16px 48px rgba(255, 20, 55, 0.58), 0 0 0 8px rgba(255, 30, 60, 0.14);
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    transition: transform .18s cubic-bezier(.2,.9,.3,1.2), box-shadow .18s ease, filter .18s ease;
+  }
+  #yt-play-overlay:hover #yt-play-btn {
+    transform: scale(1.09); filter: brightness(1.08);
+    box-shadow: 0 20px 58px rgba(255, 30, 65, 0.75), 0 0 0 12px rgba(255, 30, 60, 0.22);
+  }
+  #yt-play-btn svg { width: 42px; height: 42px; margin-left: 5px; fill: #ffffff; filter: drop-shadow(0 2px 4px rgba(0,0,0,.35)); }
+  #yt-play-caption {
+    color: #ecfdf5; background: rgba(7, 18, 22, 0.88); border: 1px solid rgba(111, 220, 203, 0.4);
+    padding: 7px 18px; border-radius: 999px; font: 600 13px/1.4 ui-monospace, Menlo, monospace;
+    letter-spacing: .04em; box-shadow: 0 8px 24px rgba(0,0,0,.45);
   }
   #zork-toggle {
     position: fixed; left: 14px; top: 12px; color: #fbbf24;
@@ -26,17 +46,80 @@
     box-shadow: 0 0 14px rgba(251,191,36,.14); transition: transform .15s, border-color .2s;
   }
   #zork-toggle:hover { transform: translateY(-1px); border-color: #fbbf24; }
-  body.game-open #unlock { right: calc(52vw + 14px); }
-  body.game-open #eye { right: calc(52vw + 14px); }
-  body.game-open #heartbeat { right: calc(52vw + 14px); }
+  body.game-open #eye { right: calc(54vw + 14px); }
+  body.game-open #heartbeat { right: calc(54vw + 14px); }
   #zork-pane {
-    position: fixed; top: 0; right: 0; width: 52vw; height: 100vh;
+    position: fixed; top: 0; right: 0; width: 54vw; height: 100vh;
     background: linear-gradient(180deg, #071014 0%, #05090d 100%);
     border-left: 1px solid #153c37; display: none; flex-direction: column;
-    font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; color: #d5ece8; z-index: 25;
+    font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #d5ece8; z-index: 25;
     box-shadow: -12px 0 36px rgba(0,0,0,.55);
   }
   body.game-open #zork-pane { display: flex; }
+  #game-tabs {
+    display: flex; gap: 6px; padding: 8px 14px; background: rgba(5, 13, 16, 0.96);
+    border-bottom: 1px solid #133631; align-items: center; flex-wrap: wrap;
+  }
+  .g-tab {
+    background: rgba(14, 36, 34, 0.65); color: #8fd9cd; border: 1px solid #184740;
+    border-radius: 7px; padding: 5px 11px; font: 600 11.5px ui-monospace, Menlo, monospace;
+    cursor: pointer; transition: all .15s;
+  }
+  .g-tab:hover { background: rgba(20, 62, 57, 0.85); color: #d9fff8; }
+  .g-tab.active {
+    background: rgba(251, 191, 36, 0.18); color: #fde68a; border-color: rgba(251, 191, 36, 0.65);
+    box-shadow: 0 0 12px rgba(251, 191, 36, 0.15);
+  }
+  .g-tab.mech-tog { margin-left: auto; color: #c4b5fd; border-color: rgba(167,139,250,.45); background: rgba(46,26,88,.35); }
+  .g-tab.mech-tog.active { background: rgba(139,92,246,.28); color: #ede9fe; border-color: #a78bfa; }
+  /* Mechanistic Interpretability Matrix Panel */
+  #mech-panel {
+    padding: 8px 14px 10px; background: rgba(8, 14, 22, 0.95);
+    border-bottom: 1px solid rgba(99, 102, 241, 0.32); display: flex; flex-direction: column; gap: 6px;
+  }
+  #mech-panel.collapsed { display: none; }
+  #mech-topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    font-size: 11px; color: #c7d2fe;
+  }
+  .m-pill {
+    background: rgba(30, 27, 75, 0.65); border: 1px solid rgba(129, 140, 248, 0.38);
+    padding: 1px 8px; border-radius: 999px; color: #e0e7ff; font-size: 10.8px;
+  }
+  .m-pill.pos { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.5); background: rgba(6, 78, 59, 0.45); }
+  .m-pill.neg { color: #fda4af; border-color: rgba(244, 63, 94, 0.5); background: rgba(136, 19, 55, 0.45); }
+  #mech-grid {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+  }
+  .mech-card {
+    background: rgba(4, 8, 14, 0.88); border: 1px solid rgba(79, 70, 229, 0.28);
+    border-radius: 7px; padding: 5px 6px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .mech-card-hdr {
+    font-size: 10.2px; color: #a5b4fc; display: flex; justify-content: space-between; white-space: nowrap; overflow: hidden;
+  }
+  .mech-canvas {
+    width: 100%; height: 66px; image-rendering: pixelated; border-radius: 4px;
+    background: #03060c; border: 1px solid rgba(255,255,255,.07);
+  }
+  #turbo-banner {
+    display: none; margin: 0; padding: 6px 14px; background: linear-gradient(90deg, rgba(16,185,129,.18), rgba(245,158,11,.16));
+    border-bottom: 1px solid rgba(52,211,153,.4); color: #a7f3d0; font-size: 11.5px; font-weight: 600;
+  }
+  #turbo-banner.visible { display: block; }
+  .z-sam {
+    color: #fde68a; background: rgba(217, 119, 6, 0.16); border-left: 3px solid #f59e0b;
+    padding: 7px 10px; border-radius: 6px; margin-bottom: 6px; font-size: 12.5px;
+  }
+  .z-ref {
+    color: #c7d2fe; background: rgba(79, 70, 229, 0.15); border-left: 3px solid #818cf8;
+    padding: 6px 10px; border-radius: 6px; font-size: 12px;
+  }
+  .z-btn.turbo {
+    background: linear-gradient(180deg, rgba(16,185,129,.28), rgba(5,150,105,.25));
+    color: #6ee7b7; border-color: #10b981; display: none;
+  }
+  .z-btn.turbo.show { display: inline-block; }
   #zork-header {
     padding: 12px 16px; background: rgba(11,27,31,.92); border-bottom: 1px solid #153c37;
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
@@ -133,29 +216,72 @@
 </head>
 <body>
 <div id="hud">kindera · <span id="hud-state">…</span></div>
-<button id="zork-toggle" title="Open split-screen MIT Zork I & watch Bigger-Lily play with live voice">🗡 Play Zork I (MIT)</button>
-<div id="unlock">🔊 click anywhere to enable her voice</div>
+<div id="yt-play-overlay" role="button" tabindex="0" aria-label="Start live voiced gameplay and neural stream">
+  <button id="yt-play-btn" type="button" aria-label="Play">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l11.02-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z"/></svg>
+  </button>
+  <div id="yt-play-caption">▶ Watch Bigger-Lily Play Live · Voice + Neural Matrices</div>
+</div>
+<button id="zork-toggle" title="Toggle split-screen MIT Games & Live Mechanistic Interpretability">🗡 Hide Game Pane</button>
 <aside id="zork-pane">
+  <div id="game-tabs">
+    <button class="g-tab active" data-mode="truth_and_deception">🕵️ Truth &amp; Deception (MIT)</button>
+    <button class="g-tab" data-mode="simple_negotiation">🤝 Negotiation (MIT)</button>
+    <button class="g-tab" data-mode="zork">🗡 Zork I (MIT)</button>
+    <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live 202M weight & activation matrices">🧠 Live W · A · ΔW</button>
+  </div>
   <div id="zork-header">
-    <div id="zork-title">🗡 ZORK I: THE GREAT UNDERGROUND EMPIRE <span style="opacity:.6;font-weight:400">(MIT)</span></div>
+    <div id="zork-title">🕵️ TEXTARENA: TRUTH &amp; DECEPTION <span style="opacity:.6;font-weight:400">(MIT)</span></div>
     <div id="zork-stats">
-      <span class="z-pill" id="z-room">📍 West of House</span>
-      <span class="z-pill z-score" id="z-score">★ 0 / 350</span>
-      <span class="z-pill" id="z-moves">Moves: 0</span>
-      <span class="z-pill" id="z-speaker-badge">🎲 Z-Machine Ready</span>
+      <span class="z-pill" id="z-room">🎭 Social Deduction</span>
+      <span class="z-pill z-score" id="z-score">★ Net +0 pts</span>
+      <span class="z-pill" id="z-moves">Zipped: 0</span>
+      <span class="z-pill" id="z-speaker-badge">🎭 Ready</span>
     </div>
   </div>
+  <div id="turbo-banner"></div>
   <div id="zork-worldbar">
-    <div class="zw-row"><span class="zw-lbl">🎒 Inventory:</span><span id="z-inv">(empty)</span></div>
-    <div class="zw-row"><span class="zw-lbl">👁 Room RAM:</span><span id="z-robjs">small mailbox</span></div>
-    <div class="zw-row"><span class="zw-lbl">🗺 Map Trail:</span><span id="z-trail">West of House</span></div>
+    <div class="zw-row"><span class="zw-lbl" id="zw-lbl-1">🎒 Inventory:</span><span id="z-inv">(empty)</span></div>
+    <div class="zw-row"><span class="zw-lbl" id="zw-lbl-2">👁 Room RAM:</span><span id="z-robjs">small mailbox</span></div>
+    <div class="zw-row"><span class="zw-lbl" id="zw-lbl-3">🗺 Map Trail:</span><span id="z-trail">West of House</span></div>
+  </div>
+  <div id="mech-panel">
+    <div id="mech-topbar">
+      <span>🧠 <b>Bigger-Lily 201.94M</b> (<span id="m-arch">20L × 896d × 16H</span>)</span>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <span class="m-pill" id="m-updates">Updates: 0</span>
+        <span class="m-pill" id="m-reward">Last r: 0.0</span>
+        <span class="m-pill" id="m-norm">‖ΔW‖_F: 0.00000</span>
+        <button class="z-cand-btn" id="m-reset-btn" title="Reset live weights back to Round-24 checkpoint anchor" style="padding:1px 8px;font-size:10.5px">↺ Reset ΔW</button>
+      </div>
+    </div>
+    <div id="mech-grid">
+      <div class="mech-card">
+        <div class="mech-card-hdr"><span><b>Activations A</b> [20×32]</span><span id="m-seq-lbl">h_l</span></div>
+        <canvas class="mech-canvas" id="cv-act" width="32" height="20"></canvas>
+      </div>
+      <div class="mech-card">
+        <div class="mech-card-hdr"><span><b>Attn Heads</b> [20×16]</span><span id="m-relu-lbl">ReLU %</span></div>
+        <canvas class="mech-canvas" id="cv-attn" width="16" height="20"></canvas>
+      </div>
+      <div class="mech-card">
+        <div class="mech-card-hdr"><span><b>Weights W</b> [24×32]</span><span>ffn19.W2</span></div>
+        <canvas class="mech-canvas" id="cv-w" width="32" height="24"></canvas>
+      </div>
+      <div class="mech-card">
+        <div class="mech-card-hdr"><span><b>Update ΔW</b> [24×32]</span><span id="m-dw-lbl">×10⁻⁴</span></div>
+        <canvas class="mech-canvas" id="cv-dw" width="32" height="24"></canvas>
+      </div>
+    </div>
+    <div id="m-tokens" style="font-size:10.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Top next BPE tokens: awaiting turn…</div>
   </div>
   <div id="zork-log"></div>
   <div id="zork-cands"></div>
   <div id="zork-controls">
     <button class="z-btn primary" id="z-auto">▶ Auto-Play</button>
     <button class="z-btn" id="z-step">⏭ Lily Move</button>
-    <button class="z-btn" id="z-dm-voice" title="Toggle spoken Zork Dungeon Master voice (Daniel)">🔊 Zork DM: ON</button>
+    <button class="z-btn turbo" id="z-turbo" title="Zip through 25 complete multi-turn games headlessly at 2,500+ games/sec & update weights">⚡ Zip 25 Games</button>
+    <button class="z-btn" id="z-dm-voice" title="Toggle spoken Narrator & Sam voices">🔊 Voices: ON</button>
     <button class="z-btn" id="z-reset">↻ Reset</button>
     <input id="zork-hint" type="text" placeholder="Whisper a hint or command to Lily (e.g. open window)…" />
     <button class="z-btn" id="z-send">Send</button>
@@ -179,7 +305,7 @@ import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 // --- scene ---------------------------------------------------------------
 const scene = new THREE.Scene();
 function avatarViewportWidth() {
-  return document.body.classList.contains("game-open") ? Math.max(300, Math.round(innerWidth * 0.48)) : innerWidth;
+  return document.body.classList.contains("game-open") ? Math.max(300, Math.round(innerWidth * 0.46)) : innerWidth;
 }
 function syncRendererViewport() {
   const w = avatarViewportWidth();
@@ -507,7 +633,8 @@ es.addEventListener("speak", (e) => {
     speak(payload.text, payload.speaker || "lily");
   } catch {}
 });
-es.addEventListener("game", (e) => { try { renderZorkState(JSON.parse(e.data)); } catch {} });
+es.addEventListener("game", (e) => { try { renderGameState(JSON.parse(e.data)); } catch {} });
+es.addEventListener("mech", (e) => { try { renderMechInterp(JSON.parse(e.data)); } catch {} });
 // EventSource auto-reconnects on drop; nothing else to do.
 
 // --- voice (Web Speech) + lip-sync ---------------------------------------
@@ -588,7 +715,7 @@ function pulseExpr(dim, intensity) {
 const speechQueue = [];
 let speechBusy = false, kokoroPlaying = false;
 function speak(text, speaker = "lily") {
-  if (speaker === "narrator" && !narrateZorkDm) return;
+  if ((speaker === "narrator" || speaker === "sam") && !narrateZorkDm) return;
   while (speechQueue.length > 24) speechQueue.shift(); // runaway guard
   speechQueue.push({ text: String(text), speaker });
   pumpSpeech();
@@ -728,15 +855,8 @@ async function initKokoro() {
   }
   setVoiceChip(null);
 }
-function setVoiceChip(text) {
-  let el = document.getElementById("unlock");
-  if (!text) { el?.remove(); return; }
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "unlock";
-    document.body.appendChild(el);
-  }
-  el.textContent = text;
+function setVoiceChip(_text) {
+  // Replaced by #yt-play-overlay
 }
 
 async function speakKokoro(clean, marks) {
@@ -853,6 +973,7 @@ function speakWebSpeech(clean, marks) {
 // with --autoplay-policy=no-user-gesture-required, or a lenient browser), the chip
 // never appears. Otherwise it shows until the first click/keypress, as before.
 let voiceUnlocked = false;
+const ytOverlay = document.getElementById("yt-play-overlay");
 function claimBrowserVoice() {
   fetch("/voice/claimed", {
     method: "POST",
@@ -861,6 +982,7 @@ function claimBrowserVoice() {
   }).catch(() => {});
 }
 function unlockVoice() {
+  if (ytOverlay) ytOverlay.classList.add("hidden");
   if (voiceUnlocked) return;
   voiceUnlocked = true;
   localStorage.setItem("kaldera-voice", "on");
@@ -873,10 +995,23 @@ function unlockVoice() {
   } catch {}
   ensureAudioCtx();   // gesture context — WebAudio unlocked alongside
   claimBrowserVoice();
-  setVoiceChip(null);
   if (!localTtsAvailable) initKokoro();
 }
-addEventListener("pointerdown", unlockVoice); addEventListener("keydown", unlockVoice);
+
+async function handleYoutubePlayStart(e) {
+  if (e) e.stopPropagation();
+  unlockVoice();
+  setGamePaneOpen(true);
+  await sendGameAction("start");
+  await sendGameAction("auto");
+}
+ytOverlay.addEventListener("click", handleYoutubePlayStart);
+ytOverlay.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    handleYoutubePlayStart(e);
+  }
+});
 // Note: never fire a zero-volume SpeechSynthesisUtterance probe before a click —
 // Chromium silently drops the utterance without firing onend, wedging speechQueue.
 
@@ -946,38 +1081,184 @@ hbPeriod.addEventListener("change", () => { if (hbOn.checked) hbPush(); });
 fetch("/config").then(r => r.json()).then(c => {
   hbSync(c.heartbeat);
   localTtsAvailable = !!c.localTtsAvailable;
-  if (c.game && c.game.active) renderZorkState(c.game);
+  if (c.activeGameMode) setActiveTabUI(c.activeGameMode);
+  setGamePaneOpen(true);
+  if (c.game && c.game.active) renderGameState(c.game);
+  if (c.mech && c.mech.ok) renderMechInterp(c.mech);
+  else fetch("/mech/state").then(r => r.json()).then(m => { if (m && m.ok) renderMechInterp(m); }).catch(() => {});
 }).catch(() => {});
 
-// --- Split-screen MIT Zork I + Voiced Bigger-Lily UI ------------------------
+// --- Split-screen MIT Zork I + Dual-Speed TextArena + Live Mechanistic Interpretability ---
 const zToggle = document.getElementById("zork-toggle");
+const zTitle = document.getElementById("zork-title");
 const zRoom = document.getElementById("z-room");
 const zScore = document.getElementById("z-score");
 const zMoves = document.getElementById("z-moves");
 const zSpeakerBadge = document.getElementById("z-speaker-badge");
+const zwLbl1 = document.getElementById("zw-lbl-1");
+const zwLbl2 = document.getElementById("zw-lbl-2");
+const zwLbl3 = document.getElementById("zw-lbl-3");
 const zInv = document.getElementById("z-inv");
 const zRobjs = document.getElementById("z-robjs");
 const zTrail = document.getElementById("z-trail");
+const turboBanner = document.getElementById("turbo-banner");
 const zLog = document.getElementById("zork-log");
 const zCands = document.getElementById("zork-cands");
 const zAuto = document.getElementById("z-auto");
 const zStep = document.getElementById("z-step");
+const zTurbo = document.getElementById("z-turbo");
 const zDmVoice = document.getElementById("z-dm-voice");
 const zReset = document.getElementById("z-reset");
 const zHint = document.getElementById("zork-hint");
 const zSend = document.getElementById("z-send");
+const mechPanel = document.getElementById("mech-panel");
+const mechToggleBtn = document.getElementById("mech-toggle-btn");
+const mResetBtn = document.getElementById("m-reset-btn");
+
+let currentMode = "truth_and_deception";
 let zorkAutoPlaying = false;
+
+function setActiveTabUI(mode) {
+  currentMode = mode;
+  for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
+    btn.classList.toggle("active", btn.getAttribute("data-mode") === mode);
+  }
+  const isArena = mode !== "zork";
+  zTurbo.classList.toggle("show", isArena);
+  if (!isArena) turboBanner.classList.remove("visible");
+  zHint.placeholder = mode === "zork"
+    ? "Whisper a Zork hint or command to Lily (e.g. open window)…"
+    : mode === "truth_and_deception"
+      ? "Coach Lily vs Sam's bluff (e.g. Pick [Fact 1] or ask for proof)…"
+      : "Coach Lily's trade (e.g. !accept or counter for Ore)…";
+}
+
+for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
+  btn.addEventListener("click", async () => {
+    const nextMode = btn.getAttribute("data-mode");
+    if (!nextMode) return;
+    unlockVoice();
+    setActiveTabUI(nextMode);
+    await sendGameAction("start", undefined, nextMode);
+  });
+}
+
+mechToggleBtn.addEventListener("click", () => {
+  const collapsed = mechPanel.classList.toggle("collapsed");
+  mechToggleBtn.classList.toggle("active", !collapsed);
+});
+
+mResetBtn.addEventListener("click", async () => {
+  try {
+    const r = await fetch("/mech/reset", { method: "POST" });
+    if (r.ok) renderMechInterp(await r.json());
+  } catch {}
+});
+
+function drawDivergingMatrix(canvas, mat, palette = "signed") {
+  if (!canvas || !Array.isArray(mat) || !mat.length || !Array.isArray(mat[0])) return;
+  const rows = mat.length;
+  const cols = mat[0].length;
+  if (canvas.width !== cols) canvas.width = cols;
+  if (canvas.height !== rows) canvas.height = rows;
+  const ctx2d = canvas.getContext("2d");
+  const img = ctx2d.createImageData(cols, rows);
+
+  let maxAbs = 1e-6;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const a = Math.abs(Number(mat[r][c]) || 0);
+      if (a > maxAbs) maxAbs = a;
+    }
+  }
+
+  let idx = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const v = Number(mat[r][c]) || 0;
+      let R = 8, G = 14, B = 24;
+      if (palette === "attn") {
+        // [0..1] indigo -> cyan -> bright gold
+        const u = clamp(v / maxAbs, 0, 1);
+        R = Math.round(14 + 240 * Math.pow(u, 1.5));
+        G = Math.round(22 + 210 * u);
+        B = Math.round(52 + 170 * (1 - Math.abs(u - 0.5) * 1.3));
+      } else if (palette === "delta") {
+        // -ΔW crimson/rose <- deep navy -> +ΔW emerald/gold
+        const u = clamp(v / maxAbs, -1, 1);
+        if (u >= 0) {
+          R = Math.round(10 + 110 * u);
+          G = Math.round(18 + 230 * Math.pow(u, 0.75));
+          B = Math.round(28 + 155 * u);
+        } else {
+          const m = -u;
+          R = Math.round(16 + 235 * Math.pow(m, 0.75));
+          G = Math.round(14 + 45 * m);
+          B = Math.round(28 + 95 * m);
+        }
+      } else {
+        // Signed activations / weights: deep sapphire (-) <- obsidian -> electric cyan/amber (+)
+        const u = clamp(v / maxAbs, -1, 1);
+        if (u >= 0) {
+          R = Math.round(10 + 120 * Math.pow(u, 1.2));
+          G = Math.round(18 + 220 * Math.pow(u, 0.8));
+          B = Math.round(30 + 210 * Math.pow(u, 0.75));
+        } else {
+          const m = -u;
+          R = Math.round(18 + 195 * Math.pow(m, 0.85));
+          G = Math.round(14 + 75 * m);
+          B = Math.round(38 + 210 * Math.pow(m, 0.8));
+        }
+      }
+      img.data[idx++] = R;
+      img.data[idx++] = G;
+      img.data[idx++] = B;
+      img.data[idx++] = 255;
+    }
+  }
+  ctx2d.putImageData(img, 0, 0);
+}
+
+function renderMechInterp(m) {
+  if (!m || !m.ok) return;
+  document.getElementById("m-arch").textContent = `${m.layers}L × ${m.d_model}d × ${m.n_heads}H`;
+  document.getElementById("m-updates").textContent = `Updates: ${m.update_count ?? 0}`;
+  const rEl = document.getElementById("m-reward");
+  const rv = Number(m.last_reward ?? 0);
+  rEl.textContent = `Last r: ${rv >= 0 ? "+" + rv.toFixed(1) : rv.toFixed(1)}`;
+  rEl.className = "m-pill" + (rv > 0 ? " pos" : rv < 0 ? " neg" : "");
+  document.getElementById("m-norm").textContent = `‖ΔW‖_F: ${Number(m.delta_w_frobenius ?? 0).toFixed(5)}`;
+  document.getElementById("m-seq-lbl").textContent = `${m.seq_tokens ?? 0} tok`;
+  const reluArr = m.relu_active_pct || [];
+  const avgRelu = reluArr.length ? (reluArr.reduce((a, b) => a + b, 0) / reluArr.length).toFixed(1) : "0.0";
+  document.getElementById("m-relu-lbl").textContent = `ReLU ${avgRelu}%`;
+
+  drawDivergingMatrix(document.getElementById("cv-act"), m.activation_matrix, "signed");
+  drawDivergingMatrix(document.getElementById("cv-attn"), m.attention_head_matrix, "attn");
+  drawDivergingMatrix(document.getElementById("cv-w"), m.weight_matrix, "signed");
+  // Show cumulative ΔW (or step ΔW if first step) so plastic structure visibly accumulates!
+  const dwMat = (m.update_count > 0 && m.delta_w_matrix) ? m.delta_w_matrix : m.step_delta_w_matrix;
+  drawDivergingMatrix(document.getElementById("cv-dw"), dwMat, "delta");
+
+  if (Array.isArray(m.top_tokens) && m.top_tokens.length) {
+    const tStr = m.top_tokens.map((t) => `'${t.token}' ${(t.prob * 100).toFixed(1)}%`).join(" · ");
+    document.getElementById("m-tokens").textContent = `Action: ${m.last_action || "—"}  |  Top Readout Logits: ${tStr}`;
+  }
+}
 
 function updateSpeakerBadge(spk) {
   if (!zSpeakerBadge) return;
   if (spk === "lily") {
     zSpeakerBadge.textContent = "👧🔊 Lily speaking";
     zSpeakerBadge.style.color = "#7fffe8";
+  } else if (spk === "sam") {
+    zSpeakerBadge.textContent = "🕵️🔊 Sam speaking";
+    zSpeakerBadge.style.color = "#fcd34d";
   } else if (spk === "narrator") {
-    zSpeakerBadge.textContent = "🎲🔊 Zork DM narrating";
+    zSpeakerBadge.textContent = currentMode === "zork" ? "🎲🔊 Zork DM" : "⚖️🔊 Referee";
     zSpeakerBadge.style.color = "#fde68a";
   } else {
-    zSpeakerBadge.textContent = "🎲 Z-Machine Live";
+    zSpeakerBadge.textContent = currentMode === "zork" ? "🎲 Z-Machine Live" : "🎭 TextArena Live";
     zSpeakerBadge.style.color = "#7ee2d1";
   }
 }
@@ -988,27 +1269,101 @@ function escapeHtml(s) {
 
 function setGamePaneOpen(open) {
   document.body.classList.toggle("game-open", !!open);
-  zToggle.textContent = open ? "✕ Hide Zork Pane" : "🗡 Play Zork I (MIT)";
+  zToggle.textContent = open ? "✕ Hide Game Pane" : "🗡 Open Game + Matrices";
   syncRendererViewport();
 }
 
-async function sendGameAction(action, hint) {
+async function sendGameAction(action, hint, modeOverride, episodes) {
   unlockVoice();
   try {
     const r = await fetch("/game/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, hint }),
+      body: JSON.stringify({ action, hint, mode: modeOverride || currentMode, episodes }),
     });
-    if (r.ok) renderZorkState(await r.json());
-  } catch (e) { console.error("zork:", e); }
+    if (r.ok) renderGameState(await r.json());
+  } catch (e) { console.error("game:", e); }
 }
 
-function renderZorkState(st) {
+function renderArenaState(st) {
+  setActiveTabUI(st.gameKey || "truth_and_deception");
+  zTitle.innerHTML = `${st.gameKey === "simple_negotiation" ? "🤝" : "🕵️"} ${escapeHtml(st.title)} <span style="opacity:.6;font-weight:400">(MIT)</span>`;
+  zRoom.textContent = "🎭 " + (st.room || "TextArena");
+  const stats = st.stats || {};
+  const winPct = stats.episodes_zipped > 0 ? ((100 * stats.wins) / stats.episodes_zipped).toFixed(0) + "% win" : "0 games";
+  const netPts = stats.net_points ?? 0;
+  zScore.textContent = `★ Net ${netPts >= 0 ? "+" + netPts : netPts} pts (${winPct})`;
+  zMoves.textContent = `Zipped: ${stats.episodes_zipped ?? 0} · BPE: ${stats.saved_bpe_trajectories ?? 0}`;
+
+  if (st.lastTurboSummary) {
+    turboBanner.textContent = st.lastTurboSummary;
+    turboBanner.classList.add("visible");
+  }
+
+  const b = st.board || {};
+  if (st.gameKey === "truth_and_deception") {
+    zwLbl1.textContent = "📜 Fact 1:";
+    zInv.textContent = b.fact1 || "—";
+    zwLbl2.textContent = "📜 Fact 2:";
+    zRobjs.textContent = b.fact2 || "—";
+    zwLbl3.textContent = "⚖️ Stakes:";
+    zTrail.textContent = b.roles || "Sam bluffs · Lily +10 win / -5 fooled";
+  } else {
+    zwLbl1.textContent = "👧 Lily Bag:";
+    zInv.textContent = b.lily_resources || "—";
+    zwLbl2.textContent = "🕵️ Sam Bag:";
+    zRobjs.textContent = b.sam_resources || "—";
+    zwLbl3.textContent = "⚖️ Stakes:";
+    zTrail.textContent = `Portfolio Δ: ${b.lily_portfolio_delta >= 0 ? "+" + b.lily_portfolio_delta : (b.lily_portfolio_delta ?? 0)} · ${b.roles || ""}`;
+  }
+
+  zorkAutoPlaying = !!st.autoPlaying;
+  zAuto.textContent = zorkAutoPlaying ? "⏸ Pause Voiced" : "▶ Voiced Showcase";
+  zAuto.classList.toggle("active", zorkAutoPlaying);
+  zStep.textContent = st.thinking ? "◌ Thinking…" : (st.done ? "↻ Next Match" : `⏭ Step (${st.currentPlayer || "turn"})`);
+  zStep.disabled = !!st.thinking;
+
+  const turns = st.transcript || [];
+  zLog.innerHTML = turns.map((t) => {
+    const d = Number(t.delta || 0);
+    const badge = d > 0
+      ? `<span class="z-delta">+${d} PTS!</span>`
+      : d < 0
+        ? `<span class="z-delta neg">${d} PTS PENALTY</span>`
+        : "";
+    if (t.speaker === "lily") {
+      return `<div class="z-entry"><div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
+    }
+    if (t.speaker === "sam") {
+      return `<div class="z-entry"><div class="z-sam" style="margin:0">🕵️🔊 <b>Sam:</b> "${escapeHtml(t.text)}"</div></div>`;
+    }
+    return `<div class="z-entry"><div class="z-ref">⚖️ <b>Referee:</b> ${escapeHtml(t.text)}${badge}</div></div>`;
+  }).join("");
+  zLog.scrollTop = zLog.scrollHeight;
+
+  const cands = st.candidates || [];
+  zCands.innerHTML = `<span style="font-size:11px;opacity:.6">Quick coach:</span>` + cands.map((c) =>
+    `<button class="z-cand-btn" data-cmd="${escapeHtml(c)}">${escapeHtml(c)}</button>`
+  ).join("");
+  for (const btn of zCands.querySelectorAll(".z-cand-btn")) {
+    btn.addEventListener("click", () => sendGameAction("step", btn.getAttribute("data-cmd")));
+  }
+}
+
+function renderGameState(st) {
   if (!st) return;
   if (st.active && !document.body.classList.contains("game-open")) {
     setGamePaneOpen(true);
   }
+  if (st.gameKind === "arena") {
+    renderArenaState(st);
+    return;
+  }
+  setActiveTabUI("zork");
+  zTitle.innerHTML = `🗡 ZORK I: THE GREAT UNDERGROUND EMPIRE <span style="opacity:.6;font-weight:400">(MIT)</span>`;
+  zwLbl1.textContent = "🎒 Inventory:";
+  zwLbl2.textContent = "👁 Room RAM:";
+  zwLbl3.textContent = "🗺 Map Trail:";
   zRoom.textContent = "📍 " + (st.room || "West of House");
   const penTxt = (st.totalPenalties && st.totalPenalties < 0) ? ` (Net ${st.netScore >= 0 ? "+" + st.netScore : st.netScore} · ${st.totalPenalties} pen)` : "";
   zScore.textContent = `★ ${st.score ?? 0} / ${st.maxScore ?? 350}${penTxt}`;
@@ -1048,14 +1403,14 @@ function renderZorkState(st) {
 zToggle.addEventListener("click", () => {
   const willOpen = !document.body.classList.contains("game-open");
   setGamePaneOpen(willOpen);
-  if (willOpen) sendGameAction("start");
 });
 zAuto.addEventListener("click", () => sendGameAction(zorkAutoPlaying ? "pause" : "auto"));
 zStep.addEventListener("click", () => sendGameAction("step"));
+zTurbo.addEventListener("click", () => sendGameAction("turbo", undefined, currentMode, 25));
 zDmVoice.addEventListener("click", () => {
   unlockVoice();
   narrateZorkDm = !narrateZorkDm;
-  zDmVoice.textContent = narrateZorkDm ? "🔊 Zork DM: ON" : "🔇 Zork DM: OFF";
+  zDmVoice.textContent = narrateZorkDm ? "🔊 Voices: ON" : "🔇 Voices: OFF";
 });
 zReset.addEventListener("click", () => sendGameAction("reset"));
 zSend.addEventListener("click", () => {

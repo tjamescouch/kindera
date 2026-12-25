@@ -2,20 +2,25 @@
  * bodyStream — in-process pub/sub for Kindera's live body, speech, and MIT game screen state.
  */
 
+export type VoiceSpeaker = "lily" | "narrator" | "sam";
+
 export interface SpeechEventPayload {
   text: string;
-  speaker: "lily" | "narrator";
+  speaker: VoiceSpeaker;
 }
 
 type Listener = (state: unknown) => void;
 type SpeechListener = (payload: SpeechEventPayload) => void;
 type GameListener = (gameState: unknown) => void;
+type MechListener = (mechState: unknown) => void;
 
 const listeners = new Set<Listener>();
 const speechListeners = new Set<SpeechListener>();
 const gameListeners = new Set<GameListener>();
+const mechListeners = new Set<MechListener>();
 let last: unknown = null;
 let lastGame: unknown = null;
+let lastMech: unknown = null;
 
 export const bodyStream = {
   /** Publish a new body state to all subscribers. */
@@ -45,7 +50,7 @@ export const bodyStream = {
    * Publish a line of speech (`speaker: "lily"` drives 3D VRM lip-sync in `Ava (Premium)`;
    * `speaker: "narrator"` voices the Zork Dungeon Master in `Daniel` while Lily listens!).
    */
-  publishSpeech(text: string, speaker: "lily" | "narrator" = "lily"): void {
+  publishSpeech(text: string, speaker: VoiceSpeaker = "lily"): void {
     const payload: SpeechEventPayload = { text, speaker };
     for (const l of speechListeners) {
       try { l(payload); } catch { /* a bad listener shouldn't break the body */ }
@@ -75,5 +80,23 @@ export const bodyStream = {
 
   latestGame(): unknown {
     return lastGame;
+  },
+
+  /** Publish live mechanistic interpretability snapshot (`W`, `A`, `Attn`, `ΔW`). */
+  publishMech(mechState: unknown): void {
+    lastMech = mechState;
+    for (const l of mechListeners) {
+      try { l(mechState); } catch { /* ignore */ }
+    }
+  },
+
+  subscribeMech(l: MechListener): () => void {
+    mechListeners.add(l);
+    if (lastMech !== null) { try { l(lastMech); } catch { /* ignore */ } }
+    return () => { mechListeners.delete(l); };
+  },
+
+  latestMech(): unknown {
+    return lastMech;
   },
 };

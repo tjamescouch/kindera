@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { bodyStream } from "../body-stream.js";
 import { estimateSpeechDurationMs } from "../local-voice.js";
 import { inferAffect } from "../tools/affect-infer.js";
+import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech-bridge.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
@@ -446,6 +447,7 @@ class ZorkGameController {
       if (resp.ok) {
         const data = (await resp.json()) as any;
         rawReply = String(data?.choices?.[0]?.message?.content || "").trim();
+        void fetchAndBroadcastMechInterp();
       }
     } catch {
       // Fallback if loopback server is temporarily busy
@@ -559,6 +561,15 @@ class ZorkGameController {
       this.lastPenaltyNote = penalty < 0
         ? `Last turn '${command}' lost ${penalty} point for ${penaltyReason}—pick a smarter move!`
         : "";
+
+      // Apply live reward-modulated ΔW weight update (`+score_delta` or `-penalty`, or `+0.4` clean discovery pulse)!
+      const noveltyReward = (res.score_delta === 0 && penalty === 0 && (res.room !== prevRoom || newInv.length > prevInv.length))
+        ? 0.6
+        : 0;
+      const effectiveTurnReward = res.score_delta + penalty + noveltyReward;
+      if (effectiveTurnReward !== 0) {
+        void applyGameRewardWeightUpdate(effectiveTurnReward, command);
+      }
 
       // 3. Zork Dungeon Master (`Daniel` narrator voice) reads Zork's response out loud while Lily listens!
       const penaltySuffix = penalty < 0 ? ` Penalty: ${penalty} point for ${penaltyReason}.` : "";

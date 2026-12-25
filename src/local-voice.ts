@@ -21,6 +21,7 @@ import { join } from "node:path";
 const SAY_BIN = "/usr/bin/say";
 let cachedVoiceName: string | null = null;
 let cachedNarratorVoice: string | null = null;
+let cachedSamVoice: string | null = null;
 let browserClaimedCount = 0;
 let activeSayProc: ChildProcess | null = null;
 let hostQueue: string[] = [];
@@ -85,6 +86,32 @@ export function detectNarratorVoice(): string {
   }
   cachedNarratorVoice = "Daniel";
   return cachedNarratorVoice;
+}
+
+export function detectSamVoice(): string {
+  if (cachedSamVoice !== null) return cachedSamVoice;
+  const envSam = (process.env.KINDERA_SAM_VOICE || "").trim();
+  if (envSam) {
+    cachedSamVoice = envSam;
+    return cachedSamVoice;
+  }
+  if (process.platform !== "darwin" || !existsSync(SAY_BIN)) {
+    cachedSamVoice = "";
+    return "";
+  }
+  try {
+    const out = execFileSync(SAY_BIN, ["-v", "?"], { encoding: "utf-8", timeout: 2500 });
+    for (const preferred of ["Reed (English (US))", "Eddy (English (US))", "Aaron", "Alex", "Fred"]) {
+      if (out.includes(preferred)) {
+        cachedSamVoice = preferred;
+        return cachedSamVoice;
+      }
+    }
+  } catch {
+    // fallback below
+  }
+  cachedSamVoice = "Fred";
+  return cachedSamVoice;
 }
 
 export function setBrowserVoiceClaimed(claimed: boolean): void {
@@ -168,12 +195,16 @@ async function pumpHostSpeech(): Promise<void> {
 export async function synthesizeLocalWav(
   rawText: string,
   rateWpm = 188,
-  speaker: "lily" | "narrator" = "lily",
+  speaker: "lily" | "narrator" | "sam" = "lily",
 ): Promise<Buffer | null> {
   if (process.platform !== "darwin" || !existsSync(SAY_BIN)) return null;
   const clean = cleanSpeechText(rawText);
   if (!clean) return null;
-  const voice = speaker === "narrator" ? detectNarratorVoice() : detectMacVoice();
+  const voice = speaker === "narrator"
+    ? detectNarratorVoice()
+    : speaker === "sam"
+      ? detectSamVoice()
+      : detectMacVoice();
   const tmpWav = join(tmpdir(), `kindera_tts_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.wav`);
   const clampedRate = String(Math.max(130, Math.min(260, Math.round(rateWpm))));
   const args = voice
