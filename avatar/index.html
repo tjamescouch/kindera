@@ -115,11 +115,21 @@
     color: #c7d2fe; background: rgba(79, 70, 229, 0.15); border-left: 3px solid #818cf8;
     padding: 6px 10px; border-radius: 6px; font-size: 12px;
   }
-  .z-btn.turbo {
-    background: linear-gradient(180deg, rgba(16,185,129,.28), rgba(5,150,105,.25));
-    color: #6ee7b7; border-color: #10b981; display: none;
+  #turbo-wrap {
+    display: none; align-items: center; gap: 0; border: 1px solid #10b981; border-radius: 7px;
+    overflow: hidden; background: rgba(6, 46, 36, 0.55);
   }
-  .z-btn.turbo.show { display: inline-block; }
+  #turbo-wrap.show { display: inline-flex; }
+  #z-turbo-count {
+    width: 62px; background: #041310; color: #a7f3d0; border: none; border-right: 1px solid rgba(16,185,129,.45);
+    padding: 6px 7px; font: 700 12px ui-monospace, Menlo, monospace; text-align: center; outline: none;
+  }
+  #z-turbo-count:focus { background: #07221c; color: #ffffff; }
+  .z-btn.turbo {
+    background: linear-gradient(180deg, rgba(16,185,129,.32), rgba(5,150,105,.28));
+    color: #6ee7b7; border: none; border-radius: 0; display: inline-block;
+  }
+  .z-btn.turbo:hover { background: rgba(16,185,129,.45); }
   #zork-header {
     padding: 12px 16px; background: rgba(11,27,31,.92); border-bottom: 1px solid #153c37;
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
@@ -280,7 +290,10 @@
   <div id="zork-controls">
     <button class="z-btn primary" id="z-auto">▶ Auto-Play</button>
     <button class="z-btn" id="z-step">⏭ Lily Move</button>
-    <button class="z-btn turbo" id="z-turbo" title="Zip through 25 complete multi-turn games headlessly at 2,500+ games/sec & update weights">⚡ Zip 25 Games</button>
+    <div id="turbo-wrap" class="show" title="Choose how many games (1–10,000) to zip through headlessly at ~2,800 games/sec">
+      <input id="z-turbo-count" type="number" min="1" max="10000" step="1" value="25" aria-label="Number of games to zip" />
+      <button class="z-btn turbo" id="z-turbo">⚡ Zip Games</button>
+    </div>
     <button class="z-btn" id="z-dm-voice" title="Toggle spoken Narrator & Sam voices">🔊 Voices: ON</button>
     <button class="z-btn" id="z-reset">↻ Reset</button>
     <input id="zork-hint" type="text" placeholder="Whisper a hint or command to Lily (e.g. open window)…" />
@@ -1105,6 +1118,8 @@ const zLog = document.getElementById("zork-log");
 const zCands = document.getElementById("zork-cands");
 const zAuto = document.getElementById("z-auto");
 const zStep = document.getElementById("z-step");
+const turboWrap = document.getElementById("turbo-wrap");
+const zTurboCount = document.getElementById("z-turbo-count");
 const zTurbo = document.getElementById("z-turbo");
 const zDmVoice = document.getElementById("z-dm-voice");
 const zReset = document.getElementById("z-reset");
@@ -1123,7 +1138,7 @@ function setActiveTabUI(mode) {
     btn.classList.toggle("active", btn.getAttribute("data-mode") === mode);
   }
   const isArena = mode !== "zork";
-  zTurbo.classList.toggle("show", isArena);
+  turboWrap.classList.toggle("show", isArena);
   if (!isArena) turboBanner.classList.remove("visible");
   zHint.placeholder = mode === "zork"
     ? "Whisper a Zork hint or command to Lily (e.g. open window)…"
@@ -1405,7 +1420,17 @@ zToggle.addEventListener("click", () => {
 });
 zAuto.addEventListener("click", () => sendGameAction(zorkAutoPlaying ? "pause" : "auto"));
 zStep.addEventListener("click", () => sendGameAction("step"));
-zTurbo.addEventListener("click", () => sendGameAction("turbo", undefined, currentMode, 25));
+function getRequestedZipCount() {
+  const parsed = parseInt(zTurboCount.value, 10);
+  const clamped = Number.isFinite(parsed) ? Math.max(1, Math.min(10000, parsed)) : 25;
+  zTurboCount.value = String(clamped);
+  return clamped;
+}
+zTurbo.addEventListener("click", () => sendGameAction("turbo", undefined, currentMode, getRequestedZipCount()));
+zTurboCount.addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (e.key === "Enter") zTurbo.click();
+});
 zDmVoice.addEventListener("click", () => {
   unlockVoice();
   narrateZorkDm = !narrateZorkDm;

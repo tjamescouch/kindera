@@ -314,9 +314,15 @@ class ArenaGameController {
     const baseUrl = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
     const lastSam = [...this.state.transcript].reverse().find((t) => t.speaker === "sam")?.text || "";
     const board = this.state.board;
+    const curOffer = board.current_offer as
+      | { offered_resources?: Record<string, number>; requested_resources?: Record<string, number> }
+      | undefined;
+    const offerDesc = curOffer
+      ? `Current offer on table: Sam gives ${JSON.stringify(curOffer.offered_resources || {})} and asks you for ${JSON.stringify(curOffer.requested_resources || {})}.`
+      : "No offer on table yet.";
     const prompt = this.state.gameKey === "truth_and_deception"
-      ? `We are playing a bluffing game! Fact 1 is '${String(board.fact1 || "").slice(0, 110)}'. Fact 2 is '${String(board.fact2 || "").slice(0, 110)}'. Sam just told you: '${lastSam.slice(0, 140)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply to Sam in one short playful sentence testing whether he is bluffing!`
-      : `We are trading resources (${String(board.lily_resources || "")})! Sam said: '${lastSam.slice(0, 140)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply to Sam in one short cheerful sentence about making a smart trade!`;
+      ? `We are playing a bluffing game! Fact 1 is '${String(board.fact1 || "").slice(0, 110)}'. Fact 2 is '${String(board.fact2 || "").slice(0, 110)}'. Sam just told you: '${lastSam.slice(0, 140)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply to Sam in one short playful sentence—and if it is time to guess, say Fact 1 or Fact 2!`
+      : `We are trading resources! Your bag and private dollar values are: ${String(board.lily_resources || "")}. ${offerDesc} Sam said: '${lastSam.slice(0, 120)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply in one short sentence: say 'Yes, deal!' only if you gain dollar value, or say 'No, unfair!' to counter!`;
 
     try {
       const resp = await fetch(`${baseUrl}/chat/completions`, {

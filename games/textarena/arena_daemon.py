@@ -175,13 +175,28 @@ class LiveArenaSession:
         p1_res = gs["player_resources"][1]
         p1_val = gs["player_values"][1]
         cur_offer = gs.get("current_offer")
+        low_comb = combined.lower()
         if user_hint.strip().lower() == "!accept" and cur_offer:
             return f"{lily_utterance or 'Okay, deal!'} [Accept]"
+
+        # When Bigger-Lily's live neural reply is provided, honor her own verbal accept/reject decision!
+        lily_spoke = bool(lily_utterance.strip())
+        lily_said_accept = lily_spoke and bool(
+            re.search(r"\b(accept|deal|yes|sure|agreed|gladly|take that trade|sounds fair)\b", low_comb)
+            and not re.search(r"\b(no|not|never|deny|reject|unfair|bad|lose|cannot|can't|won't)\b", low_comb)
+        )
+        lily_said_reject = lily_spoke and bool(
+            re.search(r"\b(no|not|never|deny|reject|unfair|too much|bad deal|counter|instead)\b", low_comb)
+        )
+
         if cur_offer and cur_offer["from_player"] == 0:
             gain = sum(p1_val[r] * q for r, q in cur_offer["offered_resources"].items())
             cost = sum(p1_val[r] * q for r, q in cur_offer["requested_resources"].items())
             can_afford = all(p1_res.get(r, 0) >= q for r, q in cur_offer["requested_resources"].items())
-            if can_afford and gain > cost:
+            should_accept = can_afford and (
+                lily_said_accept if (lily_said_accept or lily_said_reject) else (gain > cost)
+            )
+            if should_accept:
                 prefix = re.sub(r"\[(Accept|Deny|Offer[^\]]*)\]", "", combined, flags=re.I).strip() or "Ooh, that trade increases my treasure value!"
                 return f"{prefix} [Accept]"
 
@@ -260,7 +275,7 @@ class LiveArenaSession:
         """Zip through `episodes` complete multi-turn MIT TextArena games headlessly (`0` UI/TTS wait)."""
         if game_key:
             self.game_key = game_key
-        n_ep = max(1, min(200, int(episodes)))
+        n_ep = max(1, min(10000, int(episodes)))
         t0 = time.perf_counter()
         saved_new = 0
         best_replay: List[Dict[str, Any]] = []
