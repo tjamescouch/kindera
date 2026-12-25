@@ -1,17 +1,21 @@
 /**
- * bodyStream — in-process pub/sub for Kaldera's live body state.
- *
- * BodySource publishes her pose here on every change; the embedded body server
- * (body-http.ts) subscribes and pushes it to connected avatars over SSE. No disk,
- * no polling — her state flows straight out in real time.
+ * bodyStream — in-process pub/sub for Kindera's live body, speech, and MIT game screen state.
  */
 
+export interface SpeechEventPayload {
+  text: string;
+  speaker: "lily" | "narrator";
+}
+
 type Listener = (state: unknown) => void;
-type SpeechListener = (text: string) => void;
+type SpeechListener = (payload: SpeechEventPayload) => void;
+type GameListener = (gameState: unknown) => void;
 
 const listeners = new Set<Listener>();
 const speechListeners = new Set<SpeechListener>();
+const gameListeners = new Set<GameListener>();
 let last: unknown = null;
+let lastGame: unknown = null;
 
 export const bodyStream = {
   /** Publish a new body state to all subscribers. */
@@ -33,13 +37,18 @@ export const bodyStream = {
     return last;
   },
 
+  subscriberCount(): number {
+    return listeners.size;
+  },
+
   /**
-   * Publish a line of speech for the avatar to voice. Transient — NOT retained,
-   * so a browser reconnecting mid-conversation never re-speaks old lines.
+   * Publish a line of speech (`speaker: "lily"` drives 3D VRM lip-sync in `Ava (Premium)`;
+   * `speaker: "narrator"` voices the Zork Dungeon Master in `Daniel` while Lily listens!).
    */
-  publishSpeech(text: string): void {
+  publishSpeech(text: string, speaker: "lily" | "narrator" = "lily"): void {
+    const payload: SpeechEventPayload = { text, speaker };
     for (const l of speechListeners) {
-      try { l(text); } catch { /* a bad listener shouldn't break the body */ }
+      try { l(payload); } catch { /* a bad listener shouldn't break the body */ }
     }
   },
 
@@ -47,5 +56,24 @@ export const bodyStream = {
   subscribeSpeech(l: SpeechListener): () => void {
     speechListeners.add(l);
     return () => { speechListeners.delete(l); };
+  },
+
+  /** Publish live MIT game state (e.g. Zork I room, score, transcript, Lily's spoken move). */
+  publishGame(gameState: unknown): void {
+    lastGame = gameState;
+    for (const l of gameListeners) {
+      try { l(gameState); } catch { /* ignore */ }
+    }
+  },
+
+  /** Subscribe to live game updates; immediately receive latest game snapshot if active. */
+  subscribeGame(l: GameListener): () => void {
+    gameListeners.add(l);
+    if (lastGame !== null) { try { l(lastGame); } catch { /* ignore */ } }
+    return () => { gameListeners.delete(l); };
+  },
+
+  latestGame(): unknown {
+    return lastGame;
   },
 };

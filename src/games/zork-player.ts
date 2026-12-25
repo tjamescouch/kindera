@@ -1,0 +1,544 @@
+/**
+ * Live Voiced MIT-Licensed Zork I (`zork1.z3` + `xyppy`) Player for Bigger-Lily (`src/games/zork-player.ts`).
+ *
+ * Connects Bigger-Lily (`201.94M`, `http://127.0.0.1:8421`) to the real Infocom Zork I Z-machine
+ * (`games/zork1/zork_daemon.py`, 100% MIT licensed) and synchronizes:
+ *   1. Split-screen Zork CRT transcript + room/score/moves HUD on `http://localhost:5173`,
+ *   2. Bigger-Lily's live spoken reaction (`bodyStream.publishSpeech`) voiced out loud via local
+ *      zero-API TTS (`Ava (Premium)` / WebAudio waveform lip-sync),
+ *   3. 3D VRM facial affect & gaze transitions (inward gaze while reading Zork, looking at you
+ *      while speaking her plan, joy/excitement spikes on `+points`, startle/curiosity in dark caves).
+ */
+
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { createInterface, type Interface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { bodyStream } from "../body-stream.js";
+import { estimateSpeechDurationMs } from "../local-voice.js";
+import { inferAffect } from "../tools/affect-infer.js";
+
+const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
+
+export interface ZorkTurnEntry {
+  turn: number;
+  room: string;
+  score: number;
+  moves: number;
+  scoreDelta: number;
+  zorkText: string;
+  lilySpeech?: string;
+  command?: string;
+  userHint?: string;
+}
+
+export interface ZorkGameState {
+  active: boolean;
+  title: string;
+  license: string;
+  room: string;
+  score: number;
+  maxScore: number;
+  moves: number;
+  autoPlaying: boolean;
+  thinking: boolean;
+  inventory: string[];
+  roomObjects: string[];
+  visitedRooms: string[];
+  candidates: string[];
+  entries: ZorkTurnEntry[];
+  error?: string;
+}
+
+interface DaemonResponse {
+  ok: boolean;
+  halted?: boolean;
+  command?: string;
+  prev_room?: string;
+  room: string;
+  score: number;
+  max_score: number;
+  score_delta: number;
+  moves: number;
+  text: string;
+  inventory?: string[];
+  room_objects?: string[];
+  candidates: string[];
+  error?: string;
+}
+
+/** Format Zork's raw Z-machine output into concise spoken Dungeon Master narration. */
+function formatZorkForNarratorSpeech(zorkText: string, command?: string): string {
+  const stripped = String(zorkText || "")
+    .replace(/ZORK I:[\s\S]*?Serial number \d+\s*/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!stripped) return command ? `Zork executes ${command}.` : "";
+  // Keep Dungeon Master narration crisp (up to ~240 chars / 2 sentences) so turns flow briskly
+  const sentences = stripped.match(/[^.!?]+[.!?]+/g) || [stripped];
+  let out = "";
+  for (const s of sentences) {
+    if ((out + " " + s).trim().length > 230 && out.length > 30) break;
+    out = (out + " " + s).trim();
+  }
+  const chosen = out || stripped.slice(0, 220);
+  return command ? `Command: ${command}. ${chosen}` : chosen;
+}
+
+function resolveDaemonScript(): string {
+  const candidates = [
+    join(__dirname_resolved, "..", "..", "games", "zork1", "zork_daemon.py"),
+    join(__dirname_resolved, "..", "games", "zork1", "zork_daemon.py"),
+    join(process.cwd(), "games", "zork1", "zork_daemon.py"),
+  ];
+  for (const p of candidates) {
+    if (existsSync(p)) return p;
+  }
+  throw new Error("games/zork1/zork_daemon.py not found");
+}
+
+function sleep(ms: number): Promise<void> {
+  if (process.env.KINDERA_MUTE === "1") return Promise.resolve();
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function publishAvatarMood(
+  affect: Record<string, number>,
+  dominant: string,
+  gaze: "you" | "inward" | "adrift",
+  tilt: "level" | "tilted" | "lifted" | "bowed" = "level",
+  degrees = 8,
+): void {
+  bodyStream.publish({
+    t: Date.now(),
+    idle: false,
+    dominant,
+    gaze,
+    affect,
+    head: { tilt, degrees },
+    breath: { periodMs: dominant === "excitement" || dominant === "joy" ? 2900 : 3800 },
+  });
+}
+
+class ZorkGameController {
+  private proc: ChildProcessWithoutNullStreams | null = null;
+  private rl: Interface | null = null;
+  private pendingResolvers: Array<(resp: DaemonResponse) => void> = [];
+  private stepping = false;
+  private autoTimer: ReturnType<typeof setTimeout> | null = null;
+  private recentCommands: string[] = [];
+
+  private state: ZorkGameState = {
+    active: false,
+    title: "ZORK I: The Great Underground Empire",
+    license: "MIT License (Infocom / Microsoft + xyppy)",
+    room: "West of House",
+    score: 0,
+    maxScore: 350,
+    moves: 0,
+    autoPlaying: false,
+    thinking: false,
+    inventory: [],
+    roomObjects: [],
+    visitedRooms: ["West of House"],
+    candidates: [],
+    entries: [],
+  };
+
+  getState(): ZorkGameState {
+    return this.state;
+  }
+
+  private emitState(): void {
+    bodyStream.publishGame({ ...this.state, entries: this.state.entries.slice(-24) });
+  }
+
+  private async ensureDaemon(): Promise<DaemonResponse | null> {
+    if (this.proc && !this.proc.killed) return null;
+    const scriptPath = resolveDaemonScript();
+    const pythonBin = process.env.PYTHON || "python3";
+
+    return new Promise<DaemonResponse>((resolve, reject) => {
+      const child = spawn(pythonBin, ["-u", scriptPath], { stdio: ["pipe", "pipe", "pipe"] });
+      child.unref();
+      this.proc = child;
+      const lineReader = createInterface({ input: child.stdout });
+      this.rl = lineReader;
+
+      let booted = false;
+      lineReader.on("line", (line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        try {
+          const parsed = JSON.parse(trimmed) as DaemonResponse;
+          if (!booted) {
+            booted = true;
+            resolve(parsed);
+            return;
+          }
+          const next = this.pendingResolvers.shift();
+          if (next) next(parsed);
+        } catch {
+          // ignore non-JSON stderr/debug
+        }
+      });
+
+      child.on("error", (err) => {
+        if (!booted) reject(err);
+      });
+      child.on("close", () => {
+        this.proc = null;
+        this.rl = null;
+      });
+    });
+  }
+
+  private sendDaemonReq(payload: Record<string, unknown>): Promise<DaemonResponse> {
+    return new Promise<DaemonResponse>((resolve, reject) => {
+      if (!this.proc || this.proc.killed) {
+        reject(new Error("Zork daemon is not running"));
+        return;
+      }
+      this.pendingResolvers.push(resolve);
+      this.proc.stdin.write(JSON.stringify(payload) + "\n");
+    });
+  }
+
+  async start(voiceIntro = true): Promise<ZorkGameState> {
+    if (!this.state.active || !this.proc) {
+      const boot = await this.ensureDaemon();
+      if (boot) {
+        this.recentCommands = [];
+        const narratorOpening = formatZorkForNarratorSpeech(boot.text);
+        const introSpeech = "Ooh, Zork! There is a small mailbox right outside the white house!";
+        this.state = {
+          ...this.state,
+          active: true,
+          room: boot.room,
+          score: boot.score,
+          maxScore: boot.max_score || 350,
+          moves: boot.moves,
+          inventory: boot.inventory || [],
+          roomObjects: boot.room_objects || [],
+          visitedRooms: [boot.room],
+          candidates: boot.candidates || [],
+          thinking: false,
+          error: undefined,
+          entries: [
+            {
+              turn: 0,
+              room: boot.room,
+              score: boot.score,
+              moves: boot.moves,
+              scoreDelta: 0,
+              zorkText: boot.text,
+              lilySpeech: voiceIntro ? introSpeech : undefined,
+            },
+          ],
+        };
+        this.emitState();
+        if (voiceIntro) {
+          publishAvatarMood({ curiosity: 0.75, calm: 0.45 }, "curiosity", "inward", "tilted", 8);
+          if (narratorOpening) bodyStream.publishSpeech(narratorOpening, "narrator");
+          bodyStream.publishSpeech(introSpeech, "lily");
+        }
+      }
+    } else {
+      this.emitState();
+    }
+    return this.state;
+  }
+
+  async reset(): Promise<ZorkGameState> {
+    this.setAutoPlay(false);
+    await this.ensureDaemon();
+    const boot = await this.sendDaemonReq({ op: "reset" });
+    this.recentCommands = [];
+    const narratorOpening = formatZorkForNarratorSpeech(boot.text);
+    const introSpeech = "Fresh adventure! Let's see what is inside that mailbox.";
+    this.state = {
+      ...this.state,
+      active: true,
+      room: boot.room,
+      score: boot.score,
+      maxScore: boot.max_score || 350,
+      moves: boot.moves,
+      inventory: boot.inventory || [],
+      roomObjects: boot.room_objects || [],
+      visitedRooms: [boot.room],
+      candidates: boot.candidates || [],
+      thinking: false,
+      error: undefined,
+      entries: [
+        {
+          turn: 0,
+          room: boot.room,
+          score: boot.score,
+          moves: boot.moves,
+          scoreDelta: 0,
+          zorkText: boot.text,
+          lilySpeech: introSpeech,
+        },
+      ],
+    };
+    this.emitState();
+    publishAvatarMood({ joy: 0.65, curiosity: 0.6 }, "curiosity", "inward", "lifted", 9);
+    if (narratorOpening) bodyStream.publishSpeech(narratorOpening, "narrator");
+    bodyStream.publishSpeech(introSpeech, "lily");
+    return this.state;
+  }
+
+  setAutoPlay(enabled: boolean): ZorkGameState {
+    this.state.autoPlaying = enabled;
+    if (!enabled && this.autoTimer) {
+      clearTimeout(this.autoTimer);
+      this.autoTimer = null;
+    }
+    this.emitState();
+    if (enabled && !this.stepping) {
+      this.scheduleNextAutoStep(400);
+    }
+    return this.state;
+  }
+
+  shutdown(): void {
+    this.setAutoPlay(false);
+    if (this.rl) {
+      try { this.rl.close(); } catch { /* ignore */ }
+      this.rl = null;
+    }
+    if (this.proc && !this.proc.killed) {
+      try { this.proc.stdin.write(JSON.stringify({ op: "quit" }) + "\n"); } catch { /* ignore */ }
+      try { this.proc.kill("SIGTERM"); } catch { /* ignore */ }
+      this.proc = null;
+    }
+  }
+
+  private scheduleNextAutoStep(delayMs: number): void {
+    if (!this.state.autoPlaying) return;
+    if (this.autoTimer) clearTimeout(this.autoTimer);
+    this.autoTimer = setTimeout(() => {
+      if (!this.state.autoPlaying) return;
+      void this.step();
+    }, delayMs);
+  }
+
+  /** Query local Bigger-Lily (`127.0.0.1:8421`) to choose a Zork move and speak her thought out loud! */
+  private async decideMoveWithBiggerLily(
+    room: string,
+    latestZorkText: string,
+    candidates: string[],
+    userHint?: string,
+  ): Promise<{ command: string; lilySpeech: string }> {
+    const baseUrl = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+    const trimmedHint = (userHint || "").trim();
+
+    // Check if the user directly typed a concise Zork command (e.g. "open mailbox" or "!take sword")
+    const forcedCmd = trimmedHint.startsWith("!")
+      ? trimmedHint.slice(1).trim().toLowerCase()
+      : (/^[a-z]+(\s+[a-z]+){0,3}$/i.test(trimmedHint) &&
+         (candidates.includes(trimmedHint.toLowerCase()) || /^(go|open|take|read|enter|climb|move|turn|attack|look|inventory|north|south|east|west|up|down)\b/i.test(trimmedHint)))
+        ? trimmedHint.toLowerCase()
+        : "";
+
+    const pool = candidates.filter((c) => !this.recentCommands.slice(-3).includes(c));
+    const effectiveCandidates = pool.length > 0 ? pool : (candidates.length > 0 ? candidates : ["look"]);
+    let chosenCommand = forcedCmd || effectiveCandidates[0];
+
+    // Compact scene snippet so Bigger-Lily stays squarely inside her native story/play register
+    const cleanScene = latestZorkText
+      .replace(/ZORK I:[\s\S]*?Serial number \d+\s*/i, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 320);
+
+    const optionsPreview = effectiveCandidates.slice(0, 4).join(", ");
+    const promptForLily = forcedCmd
+      ? `We are playing Zork together in ${room}! The game says: '${cleanScene}'. You suggested we '${forcedCmd}'! Tell me one cheerful sentence before we try '${forcedCmd}'!`
+      : trimmedHint
+        ? `We are playing Zork together in ${room}! The game says: '${cleanScene}'. My hint is: '${trimmedHint}'. Our best moves are ${optionsPreview}. Tell me what we should try next!`
+        : `We are exploring ${room} in our Zork adventure! '${cleanScene}' Should we ${chosenCommand}, or try ${optionsPreview}? Tell me what you notice and want to do!`;
+
+    let rawReply = "";
+    try {
+      const resp = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "bigger-lily-202m",
+          stream: false,
+          temperature: 0.42,
+          max_tokens: 44,
+          messages: [
+            { role: "user", content: "Let's play an exciting treasure adventure game together and talk through each room!" },
+            { role: "assistant", content: "Yay! I love exploring rooms, opening secret doors, and finding treasures together!" },
+            { role: "user", content: promptForLily },
+          ],
+        }),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as any;
+        rawReply = String(data?.choices?.[0]?.message?.content || "").trim();
+      }
+    } catch {
+      // Fallback if loopback server is temporarily busy
+    }
+
+    // Score candidate Zork commands by alignment with userHint + Bigger-Lily's generated utterance
+    if (!forcedCmd) {
+      const combinedSignal = `${trimmedHint} ${rawReply}`.toLowerCase();
+      let bestScore = -1e9;
+      for (let i = 0; i < effectiveCandidates.length; i++) {
+        const cand = effectiveCandidates[i];
+        const words = cand.split(/\s+/).filter((w) => w !== "go" && w.length >= 2);
+        // Priority bonus for earlier scene-grounded object actions + lexical match from Lily/hint
+        let sc = (effectiveCandidates.length - i) * 0.35;
+        for (const w of words) {
+          if (trimmedHint.toLowerCase().includes(w)) sc += 6.0;
+          if (combinedSignal.includes(w)) sc += 2.4;
+        }
+        if (cand === "inventory" || cand === "look") sc -= 1.5;
+        if (sc > bestScore) {
+          bestScore = sc;
+          chosenCommand = cand;
+        }
+      }
+    }
+
+    // Clean Bigger-Lily's spoken sentence & bind her spoken action clearly so watching + listening match 1-to-1!
+    const cleanedLily = rawReply
+      .replace(/^["']+|["']+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    const actionPhrase = chosenCommand.startsWith("go ")
+      ? `head ${chosenCommand.slice(3)}`
+      : chosenCommand;
+    const mentionsCmdWord = chosenCommand
+      .split(/\s+/)
+      .some((w) => w.length > 2 && cleanedLily.toLowerCase().includes(w));
+
+    let finalSpeech: string;
+    if (!cleanedLily) {
+      finalSpeech = `In ${room}, let's ${actionPhrase}!`;
+    } else if (mentionsCmdWord) {
+      finalSpeech = cleanedLily;
+    } else {
+      finalSpeech = `${cleanedLily} Let's ${actionPhrase}!`;
+    }
+
+    return { command: chosenCommand, lilySpeech: finalSpeech };
+  }
+
+  async step(userHint?: string): Promise<ZorkGameState> {
+    if (this.stepping) return this.state;
+    this.stepping = true;
+    try {
+      if (!this.state.active || !this.proc) {
+        await this.start(false);
+      }
+      this.state.thinking = true;
+      this.emitState();
+
+      // Lily looks inward toward the Zork CRT screen while deciding her move
+      publishAvatarMood({ curiosity: 0.7, calm: 0.4 }, "curiosity", "inward", "tilted", 7);
+
+      const lastEntry = this.state.entries[this.state.entries.length - 1];
+      const latestText = lastEntry ? lastEntry.zorkText : this.state.room;
+      const { command, lilySpeech } = await this.decideMoveWithBiggerLily(
+        this.state.room,
+        latestText,
+        this.state.candidates,
+        userHint,
+      );
+
+      // 1. Lily turns to you and speaks her chosen plan OUT LOUD (`Ava (Premium)` + 3D lip-sync)
+      const affectDims = await inferAffect(lilySpeech);
+      const topEntry = Object.entries(affectDims).sort((a, b) => b[1] - a[1])[0];
+      const domName = topEntry ? topEntry[0] : "curiosity";
+      const tiltDir: "level" | "tilted" | "lifted" | "bowed" =
+        domName === "joy" || domName === "excitement" ? "lifted" : "tilted";
+      publishAvatarMood(affectDims, domName, "you", tiltDir, 9);
+      bodyStream.publishSpeech(lilySpeech, "lily");
+
+      const lilyDurMs = estimateSpeechDurationMs(lilySpeech);
+      await sleep(Math.min(2200, Math.round(lilyDurMs * 0.45)));
+
+      // 2. Execute the command inside the MIT Zork I Z-machine!
+      const res = await this.sendDaemonReq({ op: "cmd", command });
+      this.recentCommands.push(command);
+      if (this.recentCommands.length > 12) this.recentCommands.shift();
+
+      // 3. Zork Dungeon Master (`Daniel` narrator voice) reads Zork's response out loud while Lily listens!
+      const narratorLine = formatZorkForNarratorSpeech(res.text, command);
+      if (narratorLine) {
+        bodyStream.publishSpeech(narratorLine, "narrator");
+      }
+      const narrDurMs = estimateSpeechDurationMs(narratorLine);
+
+      let fullLilySpeech = lilySpeech;
+      let cheerDurMs = 0;
+      if (res.score_delta > 0) {
+        const cheer = `Yay! We just scored ${res.score_delta} points in ${res.room}!`;
+        fullLilySpeech = `${lilySpeech} (${cheer})`;
+        publishAvatarMood({ joy: 0.95, excitement: 0.85 }, "joy", "you", "lifted", 13);
+        bodyStream.publishSpeech(cheer, "lily");
+        cheerDurMs = estimateSpeechDurationMs(cheer);
+      } else if (/troll|grue|cyclops|thief|sword glows/i.test(res.text)) {
+        publishAvatarMood({ surprise: 0.8, fear: 0.45, excitement: 0.4 }, "surprise", "inward", "tilted", 12);
+      }
+
+      const visited = [...this.state.visitedRooms];
+      if (visited[visited.length - 1] !== res.room) {
+        visited.push(res.room);
+      }
+
+      const nextTurn = (lastEntry?.turn ?? 0) + 1;
+      this.state = {
+        ...this.state,
+        active: true,
+        room: res.room,
+        score: res.score,
+        maxScore: res.max_score || 350,
+        moves: res.moves,
+        thinking: false,
+        inventory: res.inventory || [],
+        roomObjects: res.room_objects || [],
+        visitedRooms: visited.slice(-8),
+        candidates: res.candidates || [],
+        entries: [
+          ...this.state.entries.slice(-23),
+          {
+            turn: nextTurn,
+            room: res.room,
+            score: res.score,
+            moves: res.moves,
+            scoreDelta: res.score_delta,
+            zorkText: res.text,
+            lilySpeech: fullLilySpeech,
+            command,
+            userHint: userHint?.trim() || undefined,
+          },
+        ],
+      };
+      this.emitState();
+
+      if (this.state.autoPlaying && !res.halted) {
+        // Wait for both Lily's sentence AND the Dungeon Master's Zork narration to finish voicing!
+        const totalTurnAudioMs = Math.round(lilyDurMs * 0.65) + narrDurMs + cheerDurMs + 700;
+        this.scheduleNextAutoStep(Math.max(3200, totalTurnAudioMs));
+      }
+      return this.state;
+    } catch (err: unknown) {
+      this.state.thinking = false;
+      this.state.error = err instanceof Error ? err.message : String(err);
+      this.emitState();
+      return this.state;
+    } finally {
+      this.stepping = false;
+    }
+  }
+}
+
+export const zorkPlayer = new ZorkGameController();

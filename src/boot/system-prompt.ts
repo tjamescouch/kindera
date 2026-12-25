@@ -78,8 +78,11 @@ export function assembleSystemPrompt(layers: BootLayers, maxSystemChars = 800): 
   return capSystemPrompt(sections.join("\n\n"), maxSystemChars);
 }
 
-/** Discover Layer 2 extension files from repo root and known locations. */
-export function discoverExtensions(mcpConfigPaths: string[]): string[] {
+/** Discover Layer 2 extension files (disabled by default so Lily's prompt stays strictly `runtime.md`). */
+export function discoverExtensions(_mcpConfigPaths: string[]): string[] {
+  if (process.env.KINDERA_ENABLE_EXTENSIONS !== "1") {
+    return [];
+  }
   const extensions: string[] = [];
 
   // Check repo root for _base.md

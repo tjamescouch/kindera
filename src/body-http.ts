@@ -20,6 +20,13 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bodyStream } from "./body-stream.js";
+import { zorkPlayer } from "./games/zork-player.js";
+import {
+  detectMacVoice,
+  resetBrowserVoiceClaimsIfNoClients,
+  setBrowserVoiceClaimed,
+  synthesizeLocalWav,
+} from "./local-voice.js";
 import { EyeStore } from "./vision/eye.js";
 import { heartbeat } from "./heartbeat.js";
 import { Logger } from "./logger.js";
@@ -90,7 +97,13 @@ export function startBodyServer(port: number): void {
         : (rawEnv || defaultAvatarModelFilename());
       const avatarModel = /^[A-Za-z0-9._-]+\.(vrm|glb)$/.test(chosen) ? `/models/${chosen}` : null;
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-      res.end(JSON.stringify({ avatarModel, heartbeat: heartbeat.status() }));
+      res.end(JSON.stringify({
+        avatarModel,
+        heartbeat: heartbeat.status(),
+        localTtsAvailable: !!detectMacVoice(),
+        voiceName: detectMacVoice() || null,
+        game: zorkPlayer.getState(),
+      }));
       return;
     }
 
@@ -123,14 +136,108 @@ export function startBodyServer(port: number): void {
       const send = (state: unknown) => {
         try { res.write(`data: ${JSON.stringify(state)}\n\n`); } catch { /* client gone */ }
       };
-      const sendSpeech = (text: string) => {
-        try { res.write(`event: speak\ndata: ${JSON.stringify({ text })}\n\n`); } catch { /* client gone */ }
+      const sendSpeech = (payload: { text: string; speaker: "lily" | "narrator" }) => {
+        try { res.write(`event: speak\ndata: ${JSON.stringify(payload)}\n\n`); } catch { /* client gone */ }
+      };
+      const sendGame = (gameState: unknown) => {
+        try { res.write(`event: game\ndata: ${JSON.stringify(gameState)}\n\n`); } catch { /* client gone */ }
       };
       const unsubscribe = bodyStream.subscribe(send);
       const unsubscribeSpeech = bodyStream.subscribeSpeech(sendSpeech);
+      const unsubscribeGame = bodyStream.subscribeGame(sendGame);
       const pingTimer = setInterval(() => { try { res.write(": ping\n\n"); } catch { /* ignore */ } }, 15000);
       pingTimer.unref?.();
-      req.on("close", () => { clearInterval(pingTimer); unsubscribe(); unsubscribeSpeech(); });
+      req.on("close", () => {
+        clearInterval(pingTimer);
+        unsubscribe();
+        unsubscribeSpeech();
+        unsubscribeGame();
+        resetBrowserVoiceClaimsIfNoClients(bodyStream.subscriberCount());
+      });
+      return;
+    }
+
+    // Zero-API local TTS WAV endpoint (`Ava (Premium)` for Lily, `Daniel` for Zork Narrator)
+    if (url === "/tts" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 16384) req.destroy(); });
+      req.on("end", async () => {
+        try {
+          const { text, rate, speaker } = JSON.parse(body || "{}");
+          const spk = speaker === "narrator" ? "narrator" : "lily";
+          const baseWpm = spk === "narrator" ? 196 : 188;
+          const rateWpm = typeof rate === "number" ? Math.round(baseWpm * rate) : baseWpm;
+          const wav = await synthesizeLocalWav(String(text || ""), rateWpm, spk);
+          if (!wav) {
+            res.writeHead(503, { "Content-Type": "text/plain" });
+            res.end("local TTS unavailable");
+            return;
+          }
+          res.writeHead(200, {
+            "Content-Type": "audio/wav",
+            "Content-Length": wav.length,
+            "Cache-Control": "no-store",
+          });
+          res.end(wav);
+        } catch {
+          res.writeHead(400, { "Content-Type": "text/plain" });
+          res.end("bad tts request");
+        }
+      });
+      return;
+    }
+
+    // Browser WebAudio handoff so Node mutes direct host `say` once browser audio is unlocked (zero echo)
+    if (url === "/voice/claimed" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 2048) req.destroy(); });
+      req.on("end", () => {
+        try {
+          const { claimed } = JSON.parse(body || "{}");
+          setBrowserVoiceClaimed(!!claimed);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, claimed: !!claimed }));
+        } catch {
+          res.writeHead(400, { "Content-Type": "text/plain" });
+          res.end("bad request");
+        }
+      });
+      return;
+    }
+
+    // Live MIT Zork I (`zork1.z3` + `xyppy`) state & controls for split-screen voiced play
+    if (url === "/game/state" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(zorkPlayer.getState()));
+      return;
+    }
+
+    if (url === "/game/action" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 8192) req.destroy(); });
+      req.on("end", async () => {
+        try {
+          const { action, hint } = JSON.parse(body || "{}");
+          let st = zorkPlayer.getState();
+          if (action === "start") {
+            st = await zorkPlayer.start(true);
+          } else if (action === "reset") {
+            st = await zorkPlayer.reset();
+          } else if (action === "auto") {
+            await zorkPlayer.start(false);
+            st = zorkPlayer.setAutoPlay(true);
+          } else if (action === "pause") {
+            st = zorkPlayer.setAutoPlay(false);
+          } else if (action === "step") {
+            st = await zorkPlayer.step(typeof hint === "string" ? hint : undefined);
+          }
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify(st));
+        } catch (e: unknown) {
+          res.writeHead(500, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }));
+        }
+      });
       return;
     }
 

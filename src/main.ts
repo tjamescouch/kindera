@@ -58,6 +58,7 @@ import { startBodyServer } from "./body-http.js";
 import { bodyStream } from "./body-stream.js";
 import { heartbeat, HEARTBEAT_TEXT } from "./heartbeat.js";
 import { SpeechStreamer } from "./speech-stream.js";
+import { zorkPlayer } from "./games/zork-player.js";
 import { createApprovalGate } from "./tool-approval.js";
 import { toolRegistry } from "./plugins/tool-registry.js";
 import { ViolationTracker, ThinkingLoopDetector } from "./violations.js";
@@ -2309,6 +2310,33 @@ async function interactive(
       pasteTimer = null;
       if (!input) { rl.prompt(); return; }
       if (input === "exit" || input === "quit") { rl.close(); return; }
+      if (input === "/zork" || input.startsWith("/zork ")) {
+        const arg = input.slice(5).trim();
+        if (!arg || arg === "start") {
+          const st = await zorkPlayer.start(true);
+          process.stdout.write(C.cyan(`  [Zork I MIT] ${st.room} | Score ${st.score}/${st.maxScore} | Open http://localhost:5173 for split-screen Lily + Zork!\n`));
+        } else if (arg === "auto" || arg === "play") {
+          await zorkPlayer.start(false);
+          zorkPlayer.setAutoPlay(true);
+          process.stdout.write(C.cyan("  [Zork I MIT] Voiced auto-play started on http://localhost:5173 (type '/zork pause' to pause).\n"));
+        } else if (arg === "pause" || arg === "stop") {
+          zorkPlayer.setAutoPlay(false);
+          process.stdout.write(C.cyan("  [Zork I MIT] Auto-play paused.\n"));
+        } else if (arg === "reset") {
+          const st = await zorkPlayer.reset();
+          process.stdout.write(C.cyan(`  [Zork I MIT] Reset -> ${st.room} (Score 0/${st.maxScore}).\n`));
+        } else {
+          const hint = arg === "step" ? undefined : arg;
+          const st = await zorkPlayer.step(hint);
+          const last = st.entries[st.entries.length - 1];
+          if (last) {
+            process.stdout.write(C.green(`  [Lily 🔊] "${last.lilySpeech || ""}"\n`));
+            process.stdout.write(C.cyan(`  [Zork > ${last.command}] ${last.room} (Score ${st.score}/${st.maxScore}, Moves ${st.moves})\n  ${last.zorkText.replace(/\n/g, "\n  ")}\n`));
+          }
+        }
+        rl.prompt();
+        return;
+      }
       await runTurn(input);
     }, 50);
   });
