@@ -355,21 +355,18 @@ class ArenaGameController {
     const baseUrl = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
     const lastSam = [...this.state.transcript].reverse().find((t) => t.speaker === "sam")?.text || "";
     const board = this.state.board;
-    const curOffer = board.current_offer as
-      | { offered_resources?: Record<string, number>; requested_resources?: Record<string, number> }
-      | undefined;
-    const offerDesc = curOffer
-      ? `Current offer on table: Sam gives ${JSON.stringify(curOffer.offered_resources || {})} and asks you for ${JSON.stringify(curOffer.requested_resources || {})}.`
-      : "No offer on table yet.";
+    // Pure natural-English dialogue prompts (zero raw JSON braces or colon/dollar syntax so Bigger-Lily stays squarely in-distribution!)
+    const cleanSam = lastSam.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 130);
+    const negCue = String(board.lily_coaching_cue || "Tell Sam cheerfully that you want to make a fair trade at the market.");
     const prompt = this.state.gameKey === "charades_nav"
-      ? `We are playing Taboo Charades Navigation! Doors: ${String(board.row1_val || "")}. Sam gave you this clue: '${lastSam.slice(0, 160)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply in one short lively sentence naming which door matches his clue and avoiding the hazard!`
+      ? `We are playing a guessing game with four doors. Sam gave you this clue: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Tell Sam in one short cheerful sentence which door matches his clue.`
       : this.state.gameKey === "courtroom_trial"
-        ? `We are in a Courtroom Trial! Charge: ${String(board.row1_val || "")}. Evidence: ${String(board.row2_val || "").slice(0, 220)}. Prosecutor Sam argued: '${lastSam.slice(0, 140)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply as sharp Defense Counsel Lily in one short persuasive sentence!`
+        ? `We are in a courtroom play. Sam just argued: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Reply as a clever lawyer in one short clear sentence defending your friend's alibi.`
         : this.state.gameKey === "pocket_clue"
-          ? `We are playing Pocket Clue and Mental LIFO Stack! ${String(board.row1_val || "")}. Stack ops: ${String(board.row2_val || "")}. Sam said: '${lastSam.slice(0, 150)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply in one short clever detective sentence!`
+          ? `We are solving a detective mystery together. Sam told you: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Reply in one short cheerful detective sentence about the clues.`
           : this.state.gameKey === "truth_and_deception"
-            ? `We are playing a bluffing game! Fact 1 is '${String(board.fact1 || "").slice(0, 110)}'. Fact 2 is '${String(board.fact2 || "").slice(0, 110)}'. Sam just told you: '${lastSam.slice(0, 140)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply to Sam in one short playful sentence—and if it is time to guess, say Fact 1 or Fact 2!`
-            : `We are trading resources! Your bag and private dollar values are: ${String(board.lily_resources || "")}. ${offerDesc} Sam said: '${lastSam.slice(0, 120)}'.${userHint ? ` Hint: ${userHint}.` : ""} Reply in one short sentence: say 'Yes, deal!' only if you gain dollar value, or say 'No, unfair!' to counter!`;
+            ? `Sam is trying to trick you between two stories. Sam said: ${cleanSam}.${userHint ? ` ${userHint}.` : ""} Ask Sam one short clever question to test if he is telling the truth.`
+            : `${negCue}${userHint ? ` ${userHint}.` : ""}`;
 
     try {
       const resp = await fetch(`${baseUrl}/chat/completions`, {
@@ -379,11 +376,11 @@ class ArenaGameController {
         body: JSON.stringify({
           model: "bigger-lily-202m",
           stream: false,
-          temperature: 0.45,
-          max_tokens: 38,
+          temperature: 0.34,
+          max_tokens: 28,
           messages: [
-            { role: "user", content: "You are Lily, you like to play clever guessing and trading games with Sam!" },
-            { role: "assistant", content: "I love playing with Sam! I will listen carefully so he cannot trick me!" },
+            { role: "user", content: "Let us play a friendly trading and guessing game with Sam." },
+            { role: "assistant", content: "I would love to play! I will listen carefully to Sam and reply clearly." },
             { role: "user", content: prompt },
           ],
         }),

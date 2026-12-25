@@ -53,6 +53,34 @@
     box-shadow: -12px 0 36px rgba(0,0,0,.55);
   }
   body.game-open #zork-pane { display: flex; }
+  body.game-open.ct-tab-open #zork-pane { width: 62vw; }
+  body.game-open.ct-tab-open.ct-fullpage #zork-pane { width: 100vw; border-left: none; }
+  body.game-open.ct-tab-open #eye,
+  body.game-open.ct-tab-open #heartbeat { right: calc(62vw + 14px); }
+  body.game-open.ct-tab-open.ct-fullpage #eye,
+  body.game-open.ct-tab-open.ct-fullpage #heartbeat,
+  body.game-open.ct-tab-open.ct-fullpage #zork-toggle { display: none; }
+  .g-tab.ct-tab { color: #7dd3fc; border-color: rgba(56,189,248,.48); background: rgba(12,38,56,.55); }
+  .g-tab.ct-tab:hover { background: rgba(14,65,94,.75); color: #e0f2fe; }
+  .g-tab.ct-tab.active {
+    background: rgba(56,189,248,.24); color: #e0f2fe; border-color: #38bdf8;
+    box-shadow: 0 0 14px rgba(56,189,248,.25);
+  }
+  #ct-pane-wrap {
+    display: none; flex: 1; min-height: 0; width: 100%; background: #03060a;
+  }
+  #ct-frame {
+    width: 100%; height: 100%; border: 0; display: block; background: #03060a;
+  }
+  body.ct-tab-open #ct-pane-wrap { display: flex; }
+  body.ct-tab-open #zork-header,
+  body.ct-tab-open #turbo-banner,
+  body.ct-tab-open #zork-worldbar,
+  body.ct-tab-open #mech-panel,
+  body.ct-tab-open #zork-log,
+  body.ct-tab-open #zork-cands,
+  body.ct-tab-open #zork-controls { display: none !important; }
+  body.ct-tab-open #mech-toggle-btn { display: none; }
   #game-tabs {
     display: flex; gap: 6px; padding: 8px 14px; background: rgba(5, 13, 16, 0.96);
     border-bottom: 1px solid #133631; align-items: center; flex-wrap: wrap;
@@ -237,7 +265,11 @@
     <button class="g-tab" data-mode="truth_and_deception" title="MIT TextArena Social Deduction">🕵️ Deception</button>
     <button class="g-tab" data-mode="simple_negotiation" title="MIT TextArena Asymmetric Trade">🤝 Negotiation</button>
     <button class="g-tab" data-mode="zork" title="MIT Infocom Zork I + xyppy">🗡 Zork I</button>
-    <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live 202M weight & activation matrices">🧠 W · A · ΔW</button>
+    <button class="g-tab ct-tab" id="ct-tab-btn" title="Full-resolution CT-scanner weight tensor viewer with Window Width & Level">🩻 CT Scanner</button>
+    <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight & activation matrices">🧠 W · A · ΔW</button>
+  </div>
+  <div id="ct-pane-wrap">
+    <iframe id="ct-frame" title="Kindera Neural CT Weight Tensor Scanner"></iframe>
   </div>
   <div id="zork-header">
     <div id="zork-title">🧭 TABOO CHARADES &amp; WORLD NAVIGATION <span style="opacity:.6;font-weight:400">(OUR GAME)</span></div>
@@ -256,25 +288,26 @@
   </div>
   <div id="mech-panel">
     <div id="mech-topbar">
-      <span>🧠 <b>Bigger-Lily 201.94M</b> (<span id="m-arch">20L × 896d × 16H</span>)</span>
+      <span>🧠 <b id="m-title">Biggest-Lily 943.41M</b> (<span id="m-arch">24L × 1792d × 32H</span>)</span>
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
         <span class="m-pill" id="m-updates">Updates: 0</span>
         <span class="m-pill" id="m-reward">Last r: 0.0</span>
         <span class="m-pill" id="m-norm">‖ΔW‖_F: 0.00000</span>
+        <button class="z-cand-btn" id="m-open-ct-btn" title="Switch to the full-resolution CT Scanner tab" style="padding:1px 8px;font-size:10.5px;color:#7dd3fc;border-color:rgba(56,189,248,.45);background:rgba(12,38,56,.55)">🩻 CT Tab</button>
         <button class="z-cand-btn" id="m-reset-btn" title="Reset live weights back to Round-24 checkpoint anchor" style="padding:1px 8px;font-size:10.5px">↺ Reset ΔW</button>
       </div>
     </div>
     <div id="mech-grid">
       <div class="mech-card">
-        <div class="mech-card-hdr"><span><b>Activations A</b> [20×32]</span><span id="m-seq-lbl">h_l</span></div>
-        <canvas class="mech-canvas" id="cv-act" width="32" height="20"></canvas>
+        <div class="mech-card-hdr"><span><b id="m-act-hdr">Activations A</b></span><span id="m-seq-lbl">h_l</span></div>
+        <canvas class="mech-canvas" id="cv-act" width="32" height="24"></canvas>
       </div>
       <div class="mech-card">
-        <div class="mech-card-hdr"><span><b>Attn Heads</b> [20×16]</span><span id="m-relu-lbl">ReLU %</span></div>
-        <canvas class="mech-canvas" id="cv-attn" width="16" height="20"></canvas>
+        <div class="mech-card-hdr"><span><b id="m-attn-hdr">Attn Heads</b></span><span id="m-relu-lbl">ReLU %</span></div>
+        <canvas class="mech-canvas" id="cv-attn" width="32" height="24"></canvas>
       </div>
       <div class="mech-card">
-        <div class="mech-card-hdr"><span><b>Weights W</b> [24×32]</span><span>ffn19.W2</span></div>
+        <div class="mech-card-hdr"><span><b>Weights W</b> [24×32]</span><span id="m-wlayer-lbl">ffn23.W2</span></div>
         <canvas class="mech-canvas" id="cv-w" width="32" height="24"></canvas>
       </div>
       <div class="mech-card">
@@ -317,7 +350,12 @@ import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 // --- scene ---------------------------------------------------------------
 const scene = new THREE.Scene();
 function avatarViewportWidth() {
-  return document.body.classList.contains("game-open") ? Math.max(300, Math.round(innerWidth * 0.46)) : innerWidth;
+  if (!document.body.classList.contains("game-open")) return innerWidth;
+  if (document.body.classList.contains("ct-tab-open")) {
+    if (document.body.classList.contains("ct-fullpage")) return innerWidth;
+    return Math.max(260, Math.round(innerWidth * 0.38));
+  }
+  return Math.max(300, Math.round(innerWidth * 0.46));
 }
 function syncRendererViewport() {
   const w = avatarViewportWidth();
@@ -587,8 +625,30 @@ const EXPR_NAMES = Object.keys(curExpr);
 let nextBlinkT = 1.5, blinkStartT = -1;
 const BLINK_DUR = 0.14; // close+open, seconds
 let nextSaccadeT = 0, saccadeTX = 0, saccadeTY = 0, gazeMicroX = 0, gazeMicroY = 0;
-let gazeCurX = 0, gazeCurY = 0, mouthSmooth = 0;
-let headPitchCur = 0, headRollCur = 0;
+let gazeCurX = 0, gazeCurY = 0, gazeVelX = 0, gazeVelY = 0, mouthSmooth = 0;
+let headPitchCur = 0, headRollCur = 0, headPitchVel = 0, headRollVel = 0;
+
+// Hard angular-velocity & angular-acceleration capped critically-damped spring:
+// guarantees the head and gaze NEVER snap, whip, or exceed human rest speed.
+const MAX_HEAD_SPEED = 0.058;  // rad/s (~3.3 deg/sec strict speed ceiling!)
+const MAX_HEAD_ACCEL = 0.14;   // rad/s^2 smooth acceleration ceiling
+const MAX_GAZE_SPEED = 0.16;   // world-units/s smooth eye-tracking speed ceiling
+const MAX_GAZE_ACCEL = 0.45;
+
+function stepSpeedCappedSpring(pos, vel, goal, dt, omega, maxSpeed, maxAccel) {
+  if (dt <= 0) return [pos, vel];
+  // Critically damped spring acceleration: a = omega^2 * (goal - pos) - 2 * omega * vel
+  const rawAcc = (omega * omega) * (goal - pos) - (2.0 * omega) * vel;
+  const acc = clamp(rawAcc, -maxAccel, maxAccel);
+  const nextVel = clamp(vel + acc * dt, -maxSpeed, maxSpeed);
+  let nextPos = pos + nextVel * dt;
+  // Prevent tiny overshoot oscillation around goal
+  if ((goal - pos) * (goal - nextPos) < 0 && Math.abs(nextVel) < 0.004) {
+    nextPos = goal;
+    return [nextPos, 0];
+  }
+  return [nextPos, nextVel];
+}
 
 function scheduleBlink(t) {
   // calm/reverence -> slower, regular cadence. fear/surprise -> rarer + wider (startled stare).
@@ -614,9 +674,12 @@ function applyState(s) {
   }
   lastAffect = s.affect || {};
   lastEventT = s.t || null;
-  const h = s.head || { tilt: "level", degrees: 0 }, deg = (h.degrees || 0) * Math.PI / 180;
-  tgt.pitch = (h.tilt === "lifted" ? deg : h.tilt === "bowed" ? deg : deg * 0.4);
-  tgt.roll  = (h.tilt === "tilted" || h.tilt === "unsettled") ? deg : 0;
+  const h = s.head || { tilt: "level", degrees: 0 };
+  // Cap maximum target head angle to ±4 degrees and distinguish bowed (-) from lifted (+)
+  const clampedDeg = clamp(h.degrees || 0, -4.0, 4.0);
+  const deg = clampedDeg * Math.PI / 180;
+  tgt.pitch = (h.tilt === "lifted" ? deg : h.tilt === "bowed" ? -deg : deg * 0.35);
+  tgt.roll  = (h.tilt === "tilted" || h.tilt === "unsettled") ? deg * 0.75 : 0;
   gaze = s.gaze || "adrift";
   tgt.breath = (s.breath && s.breath.periodMs) || 4000;
   tgt.jitter = s.sensation ? (s.sensation.intensity || 0.4) : 0;
@@ -634,7 +697,7 @@ es.addEventListener("boot", (e) => {
   try {
     const { bootId } = JSON.parse(e.data);
     if (knownBootId && bootId && knownBootId !== bootId) {
-      location.reload();
+      location.replace("/?v=" + encodeURIComponent(bootId));
       return;
     }
     knownBootId = bootId;
@@ -1146,14 +1209,66 @@ const zSend = document.getElementById("z-send");
 const mechPanel = document.getElementById("mech-panel");
 const mechToggleBtn = document.getElementById("mech-toggle-btn");
 const mResetBtn = document.getElementById("m-reset-btn");
+const ctTabBtn = document.getElementById("ct-tab-btn");
+const ctFrame = document.getElementById("ct-frame");
+const mOpenCtBtn = document.getElementById("m-open-ct-btn");
 
 let currentMode = "charades_nav";
 let zorkAutoPlaying = false;
+let ctTabActive = false;
 
-function setActiveTabUI(mode) {
+function setCtTabOpen(open) {
+  ctTabActive = !!open;
+  document.body.classList.toggle("ct-tab-open", ctTabActive);
+  if (ctTabBtn) ctTabBtn.classList.toggle("active", ctTabActive);
+  if (ctTabActive) {
+    for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
+      btn.classList.remove("active");
+    }
+    if (ctFrame && !ctFrame.getAttribute("src")) {
+      ctFrame.setAttribute("src", "/weights?embed=1&v=" + Date.now());
+    }
+  } else {
+    document.body.classList.remove("ct-fullpage");
+    for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
+      btn.classList.toggle("active", btn.getAttribute("data-mode") === currentMode);
+    }
+  }
+  syncRendererViewport();
+}
+
+if (ctTabBtn) {
+  ctTabBtn.addEventListener("click", () => {
+    setGamePaneOpen(true);
+    setCtTabOpen(!ctTabActive);
+  });
+}
+if (mOpenCtBtn) {
+  mOpenCtBtn.addEventListener("click", () => {
+    setGamePaneOpen(true);
+    setCtTabOpen(true);
+  });
+}
+window.addEventListener("message", (ev) => {
+  if (!ev.data || typeof ev.data !== "object") return;
+  if (ev.data.type === "kindera-toggle-fullpage") {
+    const full = document.body.classList.toggle("ct-fullpage");
+    syncRendererViewport();
+    if (ctFrame && ctFrame.contentWindow) {
+      ctFrame.contentWindow.postMessage({ type: "kindera-fullpage-state", full }, "*");
+    }
+  }
+});
+
+function setActiveTabUI(mode, forceExitCt = false) {
   currentMode = mode;
-  for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
-    btn.classList.toggle("active", btn.getAttribute("data-mode") === mode);
+  if (forceExitCt && ctTabActive) {
+    setCtTabOpen(false);
+  }
+  if (!ctTabActive) {
+    for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
+      btn.classList.toggle("active", btn.getAttribute("data-mode") === mode);
+    }
   }
   turboWrap.classList.add("show");
   zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
@@ -1176,7 +1291,7 @@ for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
     if (!nextMode) return;
     unlockVoice();
     clearSpeechQueue();
-    setActiveTabUI(nextMode);
+    setActiveTabUI(nextMode, true);
     await sendGameAction("auto", undefined, nextMode);
   });
 }
@@ -1259,7 +1374,13 @@ function drawDivergingMatrix(canvas, mat, palette = "signed") {
 
 function renderMechInterp(m) {
   if (!m || !m.ok) return;
+  const nParamsM = ((Number(m.parameters) || 201940480) / 1e6).toFixed(2);
+  const personaName = Number(m.parameters) >= 500000000 ? "Biggest-Lily" : "Bigger-Lily";
+  document.getElementById("m-title").textContent = `${personaName} ${nParamsM}M`;
   document.getElementById("m-arch").textContent = `${m.layers}L × ${m.d_model}d × ${m.n_heads}H`;
+  document.getElementById("m-act-hdr").textContent = `Activations [${m.layers}×32]`;
+  document.getElementById("m-attn-hdr").textContent = `Attn [${m.layers}×${m.n_heads}]`;
+  if (m.weight_layer) document.getElementById("m-wlayer-lbl").textContent = m.weight_layer;
   document.getElementById("m-updates").textContent = `Updates: ${m.update_count ?? 0}`;
   const rEl = document.getElementById("m-reward");
   const rv = Number(m.last_reward ?? 0);
@@ -1281,6 +1402,9 @@ function renderMechInterp(m) {
   if (Array.isArray(m.top_tokens) && m.top_tokens.length) {
     const tStr = m.top_tokens.map((t) => `'${t.token}' ${(t.prob * 100).toFixed(1)}%`).join(" · ");
     document.getElementById("m-tokens").textContent = `Action: ${m.last_action || "—"}  |  Top Readout Logits: ${tStr}`;
+  }
+  if (ctTabActive && ctFrame && ctFrame.contentWindow) {
+    try { ctFrame.contentWindow.postMessage({ type: "kindera-mech-update", updateCount: m.update_count }, "*"); } catch {}
   }
 }
 
@@ -1507,23 +1631,23 @@ function frame() {
 
   for (const key in tgt) cur[key] = lerp(cur[key], tgt[key], key === "breath" ? kPose * 0.5 : kPose);
 
-  // Smoothly interpolated gaze target (eliminates 1-frame eye/head snap between "inward" and "you")
+  // Speed- and acceleration-capped gaze tracking (smooth glide, zero random darts on VRM)
   let gxTgt = 0, gyTgt = 0;
-  if (gaze === "you") { gxTgt = 0; gyTgt = 0.02; }
-  else if (gaze === "inward") { gxTgt = 0.04; gyTgt = -0.11; }
-  else { gxTgt = Math.sin(t * 0.42) * 0.09; gyTgt = 0.03 + Math.cos(t * 0.31) * 0.045; } // adrift
-  gazeCurX = lerp(gazeCurX, gxTgt, kGaze);
-  gazeCurY = lerp(gazeCurY, gyTgt, kGaze);
+  if (gaze === "you") { gxTgt = 0; gyTgt = 0.015; }
+  else if (gaze === "inward") { gxTgt = 0.035; gyTgt = -0.075; }
+  else { gxTgt = Math.sin(t * 0.22) * 0.05; gyTgt = 0.02 + Math.cos(t * 0.17) * 0.025; }
+  [gazeCurX, gazeVelX] = stepSpeedCappedSpring(gazeCurX, gazeVelX, gxTgt, dt, 1.4, MAX_GAZE_SPEED, MAX_GAZE_ACCEL);
+  [gazeCurY, gazeVelY] = stepSpeedCappedSpring(gazeCurY, gazeVelY, gyTgt, dt, 1.4, MAX_GAZE_SPEED, MAX_GAZE_ACCEL);
 
-  // Gentle, natural eye micro-saccades (subtle amplitude, long calm cadence)
-  if (t > nextSaccadeT) {
-    nextSaccadeT = t + 1.8 + Math.random() * 2.6;
-    saccadeTX = (Math.random() * 2 - 1) * 0.022;
-    saccadeTY = (Math.random() * 2 - 1) * 0.015;
+  // Subtle eye micro-drift for fallback primitive face only (disabled on VRM so lookAt bones never twitch)
+  if (!vrm && t > nextSaccadeT) {
+    nextSaccadeT = t + 2.5 + Math.random() * 3.0;
+    saccadeTX = (Math.random() * 2 - 1) * 0.015;
+    saccadeTY = (Math.random() * 2 - 1) * 0.010;
   }
-  const kSac = 1 - Math.exp(-dt * 4.2);
-  gazeMicroX = lerp(gazeMicroX, saccadeTX, kSac);
-  gazeMicroY = lerp(gazeMicroY, saccadeTY, kSac);
+  const kSac = 1 - Math.exp(-dt * 2.5);
+  gazeMicroX = vrm ? 0 : lerp(gazeMicroX, saccadeTX, kSac);
+  gazeMicroY = vrm ? 0 : lerp(gazeMicroY, saccadeTY, kSac);
 
   // blinking: periodic, affect-modulated cadence (see scheduleBlink)
   if (t > nextBlinkT && blinkStartT < 0) { blinkStartT = t; scheduleBlink(t); }
@@ -1557,26 +1681,31 @@ function frame() {
     vrm.expressionManager?.setValue("aa", aa);
     vrm.expressionManager?.setValue("blink", blink);
 
-    // Smooth world-space gaze target
-    gazeTargetObj.position.x = gazeBase.x + (gazeCurX + gazeMicroX) * 1.15;
-    gazeTargetObj.position.y = gazeBase.y + (gazeCurY + gazeMicroY) * 1.15;
+    // Smooth, speed-capped world-space gaze target (zero micro-saccade twitching)
+    gazeTargetObj.position.x = gazeBase.x + gazeCurX;
+    gazeTargetObj.position.y = gazeBase.y + gazeCurY;
 
-    // Continuous dual-sine organic sway (zero random step discontinuities!)
-    const organicSway = Math.sin(t * 0.33) * 0.010 + Math.sin(t * 0.71) * 0.004;
+    // Ultra-gentle low-frequency idle drift (~10s period, <= 0.45 deg)
+    const organicSway = Math.sin(t * 0.21) * 0.006;
 
-    // Gracefully damped head pose
+    // Strictly speed-capped head pose (max 3.3 deg/sec, max ±4 deg angle!)
     if (headBone) {
-      const pitchGoal = -cur.pitch * 0.58 + Math.sin(t * 0.38) * 0.014;
-      const rollGoal = cur.roll * 0.58 + organicSway;
-      headPitchCur = lerp(headPitchCur, pitchGoal, kHead);
-      headRollCur = lerp(headRollCur, rollGoal, kHead);
+      const pitchGoal = clamp(-cur.pitch + Math.sin(t * 0.19) * 0.007, -0.07, 0.07);
+      const rollGoal = clamp(cur.roll + organicSway, -0.06, 0.06);
+      [headPitchCur, headPitchVel] = stepSpeedCappedSpring(
+        headPitchCur, headPitchVel, pitchGoal, dt, 1.15, MAX_HEAD_SPEED, MAX_HEAD_ACCEL
+      );
+      [headRollCur, headRollVel] = stepSpeedCappedSpring(
+        headRollCur, headRollVel, rollGoal, dt, 1.15, MAX_HEAD_SPEED, MAX_HEAD_ACCEL
+      );
       headBone.rotation.x = headPitchCur;
       headBone.rotation.z = headRollCur;
     }
 
+    // Subtle chest breathing only (removed vrm.scene.position.y bobbing so VRM hair/neck spring-bones never shudder)
     const breathe = Math.sin(t * (2 * Math.PI * 1000 / cur.breath));
-    if (chestBone) chestBone.rotation.x = breathe * 0.012;
-    vrm.scene.position.y = Math.sin(t * 0.45) * 0.0045;
+    if (chestBone) chestBone.rotation.x = breathe * 0.008;
+    vrm.scene.position.y = 0;
 
     key.intensity = 1.4 + Math.max(0, curExpr.happy) * 0.5;
     vrm.update(dt);

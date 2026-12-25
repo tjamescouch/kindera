@@ -14,7 +14,7 @@
  * front end) needs to satisfy.
  */
 
-import { createServer } from "node:http";
+import { createServer, get as httpGet } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -48,18 +48,39 @@ function currentGameState(): unknown {
   return activeGameMode === "zork" ? zorkPlayer.getState() : arenaPlayer.getState();
 }
 
-function avatarHtml(): string {
+function avatarHtml(pageFile = "index.html"): string {
   const candidates = [
-    join(__dirname_resolved, "..", "avatar", "index.html"), // dist/ → repo/avatar
-    join(process.cwd(), "avatar", "index.html"),
-    join(__dirname_resolved, "avatar", "index.html"),
+    join(__dirname_resolved, "..", "avatar", pageFile), // dist/ → repo/avatar
+    join(process.cwd(), "avatar", pageFile),
+    join(__dirname_resolved, "avatar", pageFile),
   ];
   for (const p of candidates) {
     if (existsSync(p)) {
       try { return readFileSync(p, "utf-8"); } catch { /* try next */ }
     }
   }
-  return "<!doctype html><body style='background:#060a0f;color:#3f7d7a;font-family:monospace;padding:2em'>avatar/index.html not found</body>";
+  return `<!doctype html><body style='background:#060a0f;color:#3f7d7a;font-family:monospace;padding:2em'>avatar/${pageFile} not found</body>`;
+}
+
+function proxyBigBabyTalkGet(upstreamPathAndQuery: string, res: ServerResponse): void {
+  const base = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+  const targetUrl = `${base}${upstreamPathAndQuery}`;
+  const reqUp = httpGet(targetUrl, (upRes) => {
+    const headers: Record<string, string | string[]> = {
+      "Content-Type": upRes.headers["content-type"] || "application/octet-stream",
+      "Cache-Control": "no-store",
+    };
+    if (upRes.headers["content-length"]) headers["Content-Length"] = upRes.headers["content-length"];
+    if (upRes.headers["x-tensor-meta"]) headers["X-Tensor-Meta"] = upRes.headers["x-tensor-meta"];
+    res.writeHead(upRes.statusCode || 502, headers);
+    upRes.pipe(res);
+  });
+  reqUp.on("error", (err) => {
+    if (!res.headersSent) {
+      res.writeHead(502, { "Content-Type": "application/json" });
+    }
+    res.end(JSON.stringify({ ok: false, error: err.message }));
+  });
 }
 
 /** Discover default .vrm / .glb mesh in avatar/models/ when no env var is set. */
@@ -99,7 +120,24 @@ export function startBodyServer(port: number): void {
 
     if (url === "/" || url === "/index.html") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(avatarHtml());
+      res.end(avatarHtml("index.html"));
+      return;
+    }
+
+    if (url === "/weights" || url === "/weights.html") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(avatarHtml("weights.html"));
+      return;
+    }
+
+    if (url === "/weights/catalog" && req.method === "GET") {
+      proxyBigBabyTalkGet("/weights/catalog", res);
+      return;
+    }
+
+    if (url === "/weights/slice" && req.method === "GET") {
+      const qs = (req.url || "").includes("?") ? "?" + (req.url || "").split("?").slice(1).join("?") : "";
+      proxyBigBabyTalkGet(`/weights/slice${qs}`, res);
       return;
     }
 

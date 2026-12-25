@@ -1,0 +1,1439 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Kindera Neural CT · Full-Resolution Weight Tensor Workstation</title>
+<style>
+  :root {
+    --bg: #03060a;
+    --panel: #070d14;
+    --panel2: #0b141e;
+    --border: #152838;
+    --border-hi: #244b66;
+    --text: #dcebf7;
+    --muted: #7b9bb4;
+    --accent: #38bdf8;
+    --teal: #2dd4bf;
+    --amber: #fbbf24;
+    --crimson: #f87171;
+    --emerald: #34d399;
+    --mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font: 12px/1.4 var(--mono); overflow: hidden; user-select: none;
+  }
+  #app {
+    display: grid;
+    grid-template-rows: 42px 1fr;
+    grid-template-columns: 236px 1fr 286px;
+    width: 100vw; height: 100vh;
+  }
+  body.embedded #hdr-back-link { display: none; }
+  body:not(.embedded) #btn-expand-full { display: none; }
+  /* Top PACS Header */
+  header {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 14px; background: #050a10;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .04em;
+  }
+  .brand-badge {
+    background: rgba(56,189,248,.14); color: var(--accent);
+    border: 1px solid rgba(56,189,248,.4); border-radius: 5px;
+    padding: 2px 8px; font-size: 11px; font-weight: 600;
+  }
+  .hdr-stats {
+    display: flex; gap: 12px; color: var(--muted); font-size: 11.5px; align-items: center;
+  }
+  .hdr-stats b { color: var(--text); }
+  .hdr-actions { display: flex; gap: 7px; align-items: center; }
+
+  .btn {
+    background: var(--panel2); color: var(--text);
+    border: 1px solid var(--border-hi); border-radius: 5px;
+    padding: 4px 9px; font: 11px var(--mono); cursor: pointer;
+    text-decoration: none; display: inline-flex; align-items: center; gap: 5px;
+    transition: background .12s, border-color .12s, color .12s;
+  }
+  .btn:hover { background: #122436; border-color: var(--accent); }
+  .btn.active {
+    background: rgba(56,189,248,.2); color: #7dd3fc; border-color: var(--accent);
+  }
+  .btn.delta-active {
+    background: rgba(52,211,153,.18); color: #6ee7b7; border-color: var(--emerald);
+  }
+  .btn.amber {
+    background: rgba(251,191,36,.14); color: #fde68a; border-color: rgba(251,191,36,.45);
+  }
+
+  /* Left Series Sidebar */
+  #sidebar-left {
+    background: var(--panel); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .sec-hdr {
+    padding: 8px 11px; font-size: 10.5px; font-weight: 700;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+    background: #050a10; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  #series-tabs {
+    display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 9px;
+    border-bottom: 1px solid var(--border); background: #060b11;
+  }
+  .s-tab {
+    background: #0b1520; color: var(--muted); border: 1px solid var(--border);
+    border-radius: 4px; padding: 2px 6px; font: 10.5px var(--mono); cursor: pointer;
+  }
+  .s-tab:hover { color: var(--text); border-color: var(--border-hi); }
+  .s-tab.active {
+    background: rgba(56,189,248,.18); color: #7dd3fc; border-color: var(--accent); font-weight: 600;
+  }
+  #search-box {
+    margin: 7px 9px; padding: 5px 8px; background: #03070b; color: var(--text);
+    border: 1px solid var(--border); border-radius: 4px; font: 11.5px var(--mono); outline: none;
+  }
+  #search-box:focus { border-color: var(--accent); }
+  #tensor-list {
+    flex: 1; overflow-y: auto; padding: 4px 6px 12px;
+  }
+  .t-item {
+    padding: 6px 8px; margin-bottom: 3px; border-radius: 5px;
+    border: 1px solid transparent; cursor: pointer;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .t-item:hover { background: rgba(56,189,248,.07); border-color: #132a3d; }
+  .t-item.active {
+    background: rgba(56,189,248,.15); border-color: var(--accent);
+  }
+  .t-row1 { display: flex; justify-content: space-between; align-items: center; }
+  .t-name { font-weight: 600; color: #e2f1fc; font-size: 11.5px; }
+  .t-shape { color: var(--muted); font-size: 10.5px; }
+  .t-row2 { display: flex; justify-content: space-between; font-size: 10px; color: #64829a; align-items: center; }
+  .pill-dw {
+    background: rgba(52,211,153,.16); color: var(--emerald);
+    border: 1px solid rgba(52,211,153,.45); border-radius: 99px;
+    padding: 0 5px; font-size: 9.5px; font-weight: 600;
+  }
+  .pill-zero {
+    background: rgba(56,189,248,.13); color: #7dd3fc;
+    border: 1px solid rgba(56,189,248,.35); border-radius: 99px;
+    padding: 0 5px; font-size: 9.5px;
+  }
+
+  /* Center CT Viewport */
+  #center-pane {
+    display: flex; flex-direction: column; min-width: 0; min-height: 0;
+    background: #020407; position: relative;
+  }
+  #axial-bar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 7px 12px; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  .ctrl-grp {
+    display: flex; align-items: center; gap: 6px;
+    background: #04090e; border: 1px solid var(--border);
+    padding: 3px 8px; border-radius: 5px;
+  }
+  .ctrl-lbl { color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; }
+  input[type="range"] {
+    accent-color: var(--accent); cursor: pointer; height: 14px;
+  }
+  #viewport-wrap {
+    flex: 1; position: relative; overflow: hidden;
+    background: radial-gradient(circle at center, #050a10 0%, #010204 100%);
+    cursor: crosshair;
+  }
+  #ct-canvas {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    display: block;
+  }
+  /* DICOM Radiology Corner Annotations */
+  .dicom-overlay {
+    position: absolute; pointer-events: none;
+    font: 11px/1.45 var(--mono); color: rgba(186, 224, 250, 0.88);
+    text-shadow: 0 1px 3px #000, 0 0 6px #000;
+    padding: 10px 13px;
+  }
+  .dicom-tl { top: 0; left: 0; }
+  .dicom-tr { top: 0; right: 34px; text-align: right; }
+  .dicom-bl { bottom: 0; left: 0; }
+  .dicom-br { bottom: 0; right: 34px; text-align: right; }
+  .dicom-hi { color: #fde68a; font-weight: 700; }
+  .dicom-em { color: #6ee7b7; font-weight: 700; }
+  .dicom-dim { color: rgba(123, 155, 180, 0.82); font-size: 10.5px; }
+
+  /* Vertical CT Colorbar Ruler */
+  #colorbar-wrap {
+    position: absolute; top: 14px; bottom: 14px; right: 8px; width: 18px;
+    border: 1px solid rgba(123,155,180,.4); border-radius: 3px;
+    background: #000; pointer-events: none; overflow: hidden;
+  }
+  #colorbar-cv { width: 100%; height: 100%; display: block; }
+
+  #loading-badge {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    background: rgba(5, 12, 20, 0.92); border: 1px solid var(--accent);
+    color: #7dd3fc; padding: 9px 16px; border-radius: 7px; font-weight: 600;
+    box-shadow: 0 8px 30px rgba(0,0,0,.75); display: none; pointer-events: none;
+  }
+
+  /* Right Window Width / Window Level & Loupe Sidebar */
+  #sidebar-right {
+    background: var(--panel); border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow-y: auto; min-height: 0;
+  }
+  .r-block {
+    padding: 10px 12px; border-bottom: 1px solid var(--border);
+  }
+  .wl-row {
+    display: flex; flex-direction: column; gap: 4px; margin-bottom: 9px;
+  }
+  .wl-top {
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .wl-num {
+    width: 108px; background: #03070b; color: #fde68a;
+    border: 1px solid var(--border-hi); border-radius: 4px;
+    padding: 2px 6px; font: 11.5px var(--mono); text-align: right;
+  }
+  .preset-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 6px;
+  }
+  #hist-cv {
+    width: 100%; height: 104px; background: #03060a;
+    border: 1px solid var(--border); border-radius: 5px;
+    display: block; cursor: ew-resize;
+  }
+  #loupe-wrap {
+    display: flex; gap: 10px; align-items: center;
+  }
+  #loupe-cv {
+    width: 120px; height: 120px; background: #020407;
+    border: 1px solid var(--border-hi); border-radius: 5px;
+    image-rendering: pixelated; flex-shrink: 0;
+  }
+  #loupe-info {
+    flex: 1; font-size: 11px; line-height: 1.5; color: var(--muted);
+  }
+  #loupe-info b { color: var(--text); }
+  #profile-cv {
+    width: 100%; height: 76px; background: #03060a;
+    border: 1px solid var(--border); border-radius: 5px;
+    display: block; margin-top: 7px;
+  }
+  select.sel {
+    width: 100%; background: #04090f; color: var(--text);
+    border: 1px solid var(--border-hi); border-radius: 4px;
+    padding: 4px 7px; font: 11.5px var(--mono);
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">
+      <span style="font-size:16px">🩻</span>
+      <span>KINDERA NEURAL CT</span>
+      <span class="brand-badge" id="hdr-model">Biggest-Lily · 943.41M</span>
+    </div>
+    <div class="hdr-stats">
+      <span>Tensors: <b id="hdr-tensors">195</b></span>
+      <span>Total Weights: <b id="hdr-params">943,409,152</b></span>
+      <span>Arch: <b id="hdr-arch">24L × 1792d × 32H (FFN 7168)</b></span>
+      <span>Online ΔW Updates: <b id="hdr-updates" style="color:#6ee7b7">0</b></span>
+    </div>
+    <div class="hdr-actions">
+      <button class="btn" id="btn-live-poll" title="Continuously refresh slice while Lily plays games">⟳ Live Follow: ON</button>
+      <button class="btn" id="btn-refresh" title="Reload active tensor slice from live model RAM">↻ Reload</button>
+      <button class="btn" id="btn-reset-dw" title="Reset online ΔW weights back to Round-24 checkpoint anchor">↺ Reset ΔW</button>
+      <button class="btn amber" id="btn-expand-full" title="Toggle between split-screen alongside Lily and full-page CT workstation">⛶ Full Page</button>
+      <a href="/" id="hdr-back-link" class="btn amber" title="Return to live voiced game & 3D avatar dashboard">← Game Dashboard</a>
+    </div>
+  </header>
+
+  <!-- Left Column: CT Series & Tensor Stack -->
+  <aside id="sidebar-left">
+    <div class="sec-hdr">
+      <span>CT Series · Parameter Stack</span>
+      <span id="list-count">195</span>
+    </div>
+    <div id="series-tabs">
+      <button class="s-tab active" data-grp="all">All</button>
+      <button class="s-tab" data-grp="W2">FFN W2</button>
+      <button class="s-tab" data-grp="W1">FFN W1</button>
+      <button class="s-tab" data-grp="Wq">Wq</button>
+      <button class="s-tab" data-grp="Wk">Wk</button>
+      <button class="s-tab" data-grp="Wv">Wv</button>
+      <button class="s-tab" data-grp="Wo">Wo</button>
+      <button class="s-tab" data-grp="bias">Biases</button>
+      <button class="s-tab" data-grp="io">Embed/Out</button>
+      <button class="s-tab" data-grp="dw">Live ΔW</button>
+    </div>
+    <input id="search-box" type="text" placeholder="Filter tensor (e.g. ffn23, attn5.Wo, out0)…" />
+    <div id="tensor-list"></div>
+  </aside>
+
+  <!-- Center Column: Interactive Axial CT Canvas -->
+  <main id="center-pane">
+    <div id="axial-bar">
+      <div class="ctrl-grp">
+        <span class="ctrl-lbl">Axial Layer Z</span>
+        <button class="btn" id="btn-z-prev" style="padding:1px 6px" title="Previous layer ([)">◀</button>
+        <input id="z-slider" type="range" min="0" max="23" step="1" value="23" style="width:120px" />
+        <button class="btn" id="btn-z-next" style="padding:1px 6px" title="Next layer (])">▶</button>
+        <b id="z-lbl" style="min-width:48px;text-align:center;color:#7dd3fc">L23/23</b>
+      </div>
+
+      <div class="ctrl-grp" id="head-grp" style="opacity:.45">
+        <span class="ctrl-lbl">Head</span>
+        <button class="btn" id="btn-head-all" style="padding:1px 6px">All 32</button>
+        <input id="head-slider" type="range" min="-1" max="31" step="1" value="-1" style="width:88px" />
+        <b id="head-lbl" style="min-width:42px;text-align:center">Mosaic</b>
+      </div>
+
+      <div class="ctrl-grp">
+        <span class="ctrl-lbl">Signal</span>
+        <button class="btn active" id="btn-mode-w" style="padding:2px 7px">W (Weights)</button>
+        <button class="btn" id="btn-mode-dw" style="padding:2px 7px">ΔW (Plasticity)</button>
+      </div>
+
+      <div class="ctrl-grp">
+        <span class="ctrl-lbl">Res</span>
+        <button class="btn active" data-stride="1" style="padding:2px 7px" title="100% full-resolution IEEE-754 float32 matrix">1:1 Full</button>
+        <button class="btn" data-stride="2" style="padding:2px 7px" title="2× strided fast preview">2×</button>
+        <button class="btn" data-stride="4" style="padding:2px 7px" title="4× strided overview">4×</button>
+      </div>
+
+      <div class="ctrl-grp">
+        <button class="btn" id="btn-fit" style="padding:2px 7px" title="Fit entire matrix in viewport">Fit</button>
+        <button class="btn" id="btn-1to1" style="padding:2px 7px" title="Exact 1 screen pixel = 1 weight float">1px=1w</button>
+        <button class="btn" id="btn-wheel-mode" style="padding:2px 7px" title="Toggle mouse wheel between axial Z-slice scrolling and zoom">🖱 Wheel: Z-Slice</button>
+      </div>
+    </div>
+
+    <div id="viewport-wrap">
+      <canvas id="ct-canvas"></canvas>
+
+      <div class="dicom-overlay dicom-tl">
+        <div><span class="dicom-hi" id="ov-model">BIGGEST-LILY · 943.41M</span></div>
+        <div>TENSOR: <b id="ov-name">ffn23.W2</b> <span id="ov-shape">[1792 × 7168]</span></div>
+        <div>VOXELS: <span id="ov-numel">12,845,056 float32</span> · <span class="dicom-em" id="ov-res">1:1 FULL RESOLUTION</span></div>
+        <div class="dicom-dim" id="ov-note">Axial Transformer Stack</div>
+      </div>
+
+      <div class="dicom-overlay dicom-tr">
+        <div>WL (LEVEL): <span class="dicom-hi" id="ov-wl">+0.000000</span></div>
+        <div>WW (WIDTH): <span class="dicom-hi" id="ov-ww">0.120000</span></div>
+        <div class="dicom-dim">SPAN: [<span id="ov-lo">-0.0600</span> .. <span id="ov-hi">+0.0600</span>]</div>
+        <div class="dicom-dim">ZOOM: <span id="ov-zoom">1.00×</span></div>
+      </div>
+
+      <div class="dicom-overlay dicom-bl">
+        <div>MIN <b id="ov-min">0</b> · MAX <b id="ov-max">0</b> · μ <b id="ov-mean">0</b> · σ <b id="ov-std">0</b> · ‖W‖₂ <b id="ov-l2">0</b></div>
+        <div class="dicom-dim">Right-drag or Shift+drag: WW (horiz) / WL (vert) · Left-drag: Pan · Ctrl/Pinch+Wheel: Zoom</div>
+      </div>
+
+      <div class="dicom-overlay dicom-br">
+        <div id="ov-probe">CURSOR: hover matrix to inspect exact float32 weight</div>
+        <div class="dicom-dim" id="ov-probe-norms">ROW ‖·‖₂: — · COL ‖·‖₂: —</div>
+      </div>
+
+      <div id="colorbar-wrap"><canvas id="colorbar-cv" width="18" height="256"></canvas></div>
+      <div id="loading-badge">Loading full-resolution float32 slice…</div>
+    </div>
+  </main>
+
+  <!-- Right Column: CT Windowing (WW / WL), Histogram & Voxel Loupe -->
+  <aside id="sidebar-right">
+    <div class="sec-hdr">
+      <span>CT Windowing · Width &amp; Level</span>
+      <button class="btn" id="btn-zero-wl" style="padding:1px 6px;font-size:10px">WL = 0</button>
+    </div>
+    <div class="r-block">
+      <div class="wl-row">
+        <div class="wl-top">
+          <span>Window Level (<b>WL</b> / Center)</span>
+          <input id="wl-num" class="wl-num" type="number" step="0.0001" value="0" />
+        </div>
+        <input id="wl-slider" type="range" min="-1000" max="1000" step="1" value="0" />
+      </div>
+
+      <div class="wl-row" style="margin-bottom:6px">
+        <div class="wl-top">
+          <span>Window Width (<b>WW</b> / Contrast)</span>
+          <input id="ww-num" class="wl-num" type="number" step="0.0001" min="0.0000001" value="0.12" />
+        </div>
+        <input id="ww-slider" type="range" min="0" max="1000" step="1" value="650" />
+      </div>
+
+      <div class="ctrl-lbl" style="margin-top:8px">Radiology Window Presets</div>
+      <div class="preset-grid">
+        <button class="btn" data-preset="auto3">🧠 Standard (±3σ)</button>
+        <button class="btn" data-preset="core1">🩻 Soft Core (±1σ)</button>
+        <button class="btn" data-preset="micro">🔬 Micro (±0.15σ)</button>
+        <button class="btn" data-preset="full">🦴 Outliers (±Max)</button>
+        <button class="btn" data-preset="pos">➕ Excitatory [0..+3σ]</button>
+        <button class="btn" data-preset="neg">➖ Inhibitory [-3σ..0]</button>
+      </div>
+
+      <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
+        <div style="flex:1">
+          <div class="ctrl-lbl" style="margin-bottom:3px">Transfer LUT Palette</div>
+          <select id="lut-select" class="sel">
+            <option value="ct">🩻 CT Grayscale (Hounsfield)</option>
+            <option value="diverging">💠 Diverging Cyan–Black–Amber</option>
+            <option value="plasticity">🧬 Plasticity Crimson–Black–Emerald</option>
+            <option value="magma">🔥 Thermal Magma</option>
+          </select>
+        </div>
+        <label style="display:flex;align-items:center;gap:4px;padding-top:15px;cursor:pointer;font-size:11px">
+          <input type="checkbox" id="lut-invert" /> Invert
+        </label>
+      </div>
+    </div>
+
+    <div class="sec-hdr">
+      <span>Weight Intensity Histogram</span>
+      <span id="hist-range-lbl" style="font-size:10px;text-transform:none">drag to shift WL</span>
+    </div>
+    <div class="r-block">
+      <canvas id="hist-cv" width="298" height="104"></canvas>
+      <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:4px">
+        <span id="hist-min-lbl">-0.20</span>
+        <span>Shaded = Active [WL − WW/2, WL + WW/2]</span>
+        <span id="hist-max-lbl">+0.20</span>
+      </div>
+    </div>
+
+    <div class="sec-hdr">
+      <span>15×15 Voxel Magnifier &amp; Row Trace</span>
+    </div>
+    <div class="r-block">
+      <div id="loupe-wrap">
+        <canvas id="loupe-cv" width="120" height="120"></canvas>
+        <div id="loupe-info">
+          <div>Row (out): <b id="lp-r">—</b></div>
+          <div>Col (in): <b id="lp-c">—</b></div>
+          <div>Float32: <b id="lp-v" style="color:#fde68a">—</b></div>
+          <div>HU norm: <b id="lp-u">—</b></div>
+          <div>z-score: <b id="lp-z">—</b></div>
+        </div>
+      </div>
+      <div class="ctrl-lbl" style="margin-top:9px">1D Row Cross-Section Oscilloscope (W[row, :])</div>
+      <canvas id="profile-cv" width="298" height="76"></canvas>
+    </div>
+  </aside>
+</div>
+
+<script>
+(() => {
+  // --- State ---------------------------------------------------------------
+  let catalog = null;
+  let tensors = [];
+  let activeGroupFilter = "all";
+  let activeName = "";
+  let activeHead = -1;
+  let activeStride = 1;
+  let activeMode = "w"; // "w" | "dw"
+  let wheelScrollsZ = true;
+
+  // Loaded slice buffer
+  let sliceData = null; // Float32Array
+  let sliceMeta = null; // { rows, cols, min, max, mean, std, ... }
+  let histBins = null;  // Float64Array(180)
+  let histMin = -0.1;
+  let histMax = 0.1;
+
+  // Radiology Window Level (WL) & Window Width (WW)
+  let wl = 0.0;
+  let ww = 0.12;
+  let wlSpanRef = 0.25; // dynamic slider reference span
+  let wwMinLog = Math.log(1e-7);
+  let wwMaxLog = Math.log(4.0);
+  let lutMode = "ct";
+  let lutInvert = false;
+  const LUT_SIZE = 4096;
+  const colorLut = new Uint32Array(LUT_SIZE);
+
+  // Offscreen exact-pixel bitmap & viewport camera
+  const offCanvas = document.createElement("canvas");
+  const offCtx = offCanvas.getContext("2d", { willReadFrequently: false });
+  let offImageData = null;
+  let offPixels32 = null;
+
+  let camZoom = 1.0;
+  let camPanX = 0.0;
+  let camPanY = 0.0;
+  let aspectStretchY = 1.0; // stretches 1D bias vectors vertically so they are easy to inspect
+  let hoverRow = -1;
+  let hoverCol = -1;
+
+  let fetchAbort = null;
+  let livePollTimer = null;
+
+  // --- DOM refs ------------------------------------------------------------
+  const ctCanvas = document.getElementById("ct-canvas");
+  const ctCtx = ctCanvas.getContext("2d");
+  const viewportWrap = document.getElementById("viewport-wrap");
+  const loadingBadge = document.getElementById("loading-badge");
+  const tensorListEl = document.getElementById("tensor-list");
+  const searchBox = document.getElementById("search-box");
+
+  const wlSlider = document.getElementById("wl-slider");
+  const wlNum = document.getElementById("wl-num");
+  const wwSlider = document.getElementById("ww-slider");
+  const wwNum = document.getElementById("ww-num");
+  const histCv = document.getElementById("hist-cv");
+  const histCtx = histCv.getContext("2d");
+  const loupeCv = document.getElementById("loupe-cv");
+  const loupeCtx = loupeCv.getContext("2d");
+  const profileCv = document.getElementById("profile-cv");
+  const profileCtx = profileCv.getContext("2d");
+  const colorbarCv = document.getElementById("colorbar-cv");
+  const colorbarCtx = colorbarCv.getContext("2d");
+
+  // --- LUT Builder (Little-Endian ABGR for Uint32Array ImageData) ----------
+  function packRGBA(r, g, b) {
+    return (255 << 24) | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255);
+  }
+
+  function rebuildLut() {
+    for (let i = 0; i < LUT_SIZE; i++) {
+      let u = i / (LUT_SIZE - 1);
+      if (lutInvert) u = 1.0 - u;
+      let r = 0, g = 0, b = 0;
+      if (lutMode === "ct") {
+        // Clinical Hounsfield grayscale with slight high-bit clarity
+        const v = Math.round(u * 255);
+        r = v; g = v; b = v;
+      } else if (lutMode === "diverging") {
+        // Cyan (-) -> Deep Black (0.5) -> Warm Amber/White (+)
+        if (u < 0.5) {
+          const t = (0.5 - u) * 2.0;
+          r = Math.round(14 * t * t);
+          g = Math.round(195 * Math.pow(t, 0.85));
+          b = Math.round(248 * Math.pow(t, 0.78));
+        } else {
+          const t = (u - 0.5) * 2.0;
+          r = Math.round(255 * Math.pow(t, 0.78));
+          g = Math.round(182 * Math.pow(t, 0.95));
+          b = Math.round(58 * t * t);
+        }
+      } else if (lutMode === "plasticity") {
+        // Crimson (-) -> Black (0.5) -> Emerald (+)
+        if (u < 0.5) {
+          const t = (0.5 - u) * 2.0;
+          r = Math.round(248 * Math.pow(t, 0.8));
+          g = Math.round(68 * t * t);
+          b = Math.round(82 * t);
+        } else {
+          const t = (u - 0.5) * 2.0;
+          r = Math.round(42 * t * t);
+          g = Math.round(238 * Math.pow(t, 0.8));
+          b = Math.round(168 * Math.pow(t, 0.9));
+        }
+      } else {
+        // Magma thermal ramp
+        r = Math.round(255 * Math.min(1, Math.pow(u, 0.65) * 1.15));
+        g = Math.round(255 * Math.pow(u, 1.85));
+        b = Math.round(255 * (u < 0.5 ? u * 1.3 : 0.65 - (u - 0.5) * 0.9 + Math.pow(u, 4) * 0.6));
+      }
+      colorLut[i] = packRGBA(
+        Math.max(0, Math.min(255, r)),
+        Math.max(0, Math.min(255, g)),
+        Math.max(0, Math.min(255, b))
+      );
+    }
+    drawColorbar();
+  }
+
+  function drawColorbar() {
+    const w = colorbarCv.width, h = colorbarCv.height;
+    const img = colorbarCtx.createImageData(w, h);
+    const p32 = new Uint32Array(img.data.buffer);
+    for (let y = 0; y < h; y++) {
+      const idx = Math.min(LUT_SIZE - 1, Math.max(0, Math.round((1 - y / (h - 1)) * (LUT_SIZE - 1))));
+      const col = colorLut[idx];
+      for (let x = 0; x < w; x++) p32[y * w + x] = col;
+    }
+    colorbarCtx.putImageData(img, 0, 0);
+  }
+
+  // --- Windowing: Float32Array -> Offscreen ImageData ----------------------
+  function applyWindowToBitmap() {
+    if (!sliceData || !sliceMeta) return;
+    const rows = sliceMeta.rows;
+    const cols = sliceMeta.cols;
+    if (offCanvas.width !== cols || offCanvas.height !== rows || !offImageData) {
+      offCanvas.width = cols;
+      offCanvas.height = rows;
+      offImageData = offCtx.createImageData(cols, rows);
+      offPixels32 = new Uint32Array(offImageData.data.buffer);
+    }
+    const safeWW = Math.max(1e-12, ww);
+    const low = wl - safeWW * 0.5;
+    const scale = (LUT_SIZE - 1) / safeWW;
+    const n = sliceData.length;
+    const src = sliceData;
+    const dst = offPixels32;
+    const lut = colorLut;
+    const maxIdx = LUT_SIZE - 1;
+
+    for (let i = 0; i < n; i++) {
+      let idx = ((src[i] - low) * scale) | 0;
+      if (idx < 0) idx = 0;
+      else if (idx > maxIdx) idx = maxIdx;
+      dst[i] = lut[idx];
+    }
+    offCtx.putImageData(offImageData, 0, 0);
+    updateWindowReadouts();
+    renderViewport();
+    drawHistogram();
+    drawLoupeAndProfile();
+  }
+
+  function fmtFloat(v, digits = 6) {
+    if (!Number.isFinite(v)) return "0";
+    if (v !== 0 && Math.abs(v) < 1e-4) return v.toExponential(3);
+    return (v >= 0 ? "+" : "") + v.toFixed(digits);
+  }
+
+  function updateWindowReadouts() {
+    const lo = wl - ww * 0.5;
+    const hi = wl + ww * 0.5;
+    document.getElementById("ov-wl").textContent = fmtFloat(wl, 6);
+    document.getElementById("ov-ww").textContent = Math.abs(ww) < 1e-4 ? ww.toExponential(3) : ww.toFixed(6);
+    document.getElementById("ov-lo").textContent = fmtFloat(lo, 4);
+    document.getElementById("ov-hi").textContent = fmtFloat(hi, 4);
+
+    wlNum.value = Number(wl.toPrecision(5));
+    wwNum.value = Number(ww.toPrecision(5));
+    const slVal = Math.max(-1000, Math.min(1000, Math.round((wl / Math.max(1e-9, wlSpanRef)) * 1000)));
+    wlSlider.value = String(slVal);
+
+    const clampedWW = Math.max(1e-7, Math.min(4.0, ww));
+    const tLog = (Math.log(clampedWW) - wwMinLog) / (wwMaxLog - wwMinLog);
+    wwSlider.value = String(Math.round(Math.max(0, Math.min(1, tLog)) * 1000));
+  }
+
+  // --- Viewport Composite (Pan / Zoom / Crosshair) -------------------------
+  function resizeViewportCanvas() {
+    const rect = viewportWrap.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    ctCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    ctCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    renderViewport();
+  }
+
+  function fitCamera() {
+    if (!sliceMeta) return;
+    const rect = viewportWrap.getBoundingClientRect();
+    const padX = 70, padY = 86;
+    const availW = Math.max(80, rect.width - padX);
+    const availH = Math.max(80, rect.height - padY);
+    aspectStretchY = sliceMeta.rows === 1 ? Math.max(64, Math.round(sliceMeta.cols * 0.08)) : 1.0;
+    const effH = sliceMeta.rows * aspectStretchY;
+    camZoom = Math.min(availW / sliceMeta.cols, availH / effH);
+    camPanX = (rect.width - sliceMeta.cols * camZoom) * 0.5;
+    camPanY = (rect.height - effH * camZoom) * 0.5;
+    renderViewport();
+  }
+
+  function setExact1to1Camera() {
+    if (!sliceMeta) return;
+    const rect = viewportWrap.getBoundingClientRect();
+    aspectStretchY = sliceMeta.rows === 1 ? 48 : 1.0;
+    camZoom = 1.0;
+    camPanX = (rect.width - sliceMeta.cols) * 0.5;
+    camPanY = (rect.height - sliceMeta.rows * aspectStretchY) * 0.5;
+    renderViewport();
+  }
+
+  function renderViewport() {
+    const dpr = window.devicePixelRatio || 1;
+    const cw = ctCanvas.width, ch = ctCanvas.height;
+    ctCtx.save();
+    ctCtx.setTransform(1, 0, 0, 1, 0, 0);
+    ctCtx.fillStyle = "#020407";
+    ctCtx.fillRect(0, 0, cw, ch);
+
+    if (sliceMeta && offCanvas.width > 0) {
+      ctCtx.scale(dpr, dpr);
+      ctCtx.imageSmoothingEnabled = camZoom < 0.85;
+      const drawW = sliceMeta.cols * camZoom;
+      const drawH = sliceMeta.rows * aspectStretchY * camZoom;
+      ctCtx.drawImage(offCanvas, camPanX, camPanY, drawW, drawH);
+
+      // Crisp PACS frame border
+      ctCtx.strokeStyle = "rgba(56, 189, 248, 0.38)";
+      ctCtx.lineWidth = 1;
+      ctCtx.strokeRect(camPanX - 0.5, camPanY - 0.5, drawW + 1, drawH + 1);
+
+      // If viewing All-32-Heads Mosaic, draw subtle head-boundary tick lines
+      if (sliceMeta.orig_shape && sliceMeta.orig_shape.length === 3 && sliceMeta.head === -1) {
+        const nh = sliceMeta.orig_shape[0];
+        ctCtx.strokeStyle = "rgba(56, 189, 248, 0.16)";
+        ctCtx.beginPath();
+        if (sliceMeta.orig_shape[1] > sliceMeta.orig_shape[2]) {
+          // Wo: cols partitioned into 32 heads
+          for (let h = 1; h < nh; h++) {
+            const x = camPanX + (drawW * h) / nh;
+            ctCtx.moveTo(x, camPanY);
+            ctCtx.lineTo(x, camPanY + drawH);
+          }
+        } else {
+          // Wq/Wk/Wv: rows partitioned into 32 heads
+          for (let h = 1; h < nh; h++) {
+            const y = camPanY + (drawH * h) / nh;
+            ctCtx.moveTo(camPanX, y);
+            ctCtx.lineTo(camPanX + drawW, y);
+          }
+        }
+        ctCtx.stroke();
+      }
+
+      // Crosshair on hovered voxel
+      if (hoverRow >= 0 && hoverRow < sliceMeta.rows && hoverCol >= 0 && hoverCol < sliceMeta.cols) {
+        const vx = camPanX + (hoverCol + 0.5) * camZoom;
+        const vy = camPanY + (hoverRow + 0.5) * aspectStretchY * camZoom;
+        ctCtx.strokeStyle = "rgba(251, 191, 36, 0.45)";
+        ctCtx.lineWidth = 1;
+        ctCtx.beginPath();
+        ctCtx.moveTo(vx, camPanY); ctCtx.lineTo(vx, camPanY + drawH);
+        ctCtx.moveTo(camPanX, vy); ctCtx.lineTo(camPanX + drawW, vy);
+        ctCtx.stroke();
+        if (camZoom >= 4) {
+          ctCtx.strokeStyle = "#fde047";
+          ctCtx.strokeRect(
+            camPanX + hoverCol * camZoom,
+            camPanY + hoverRow * aspectStretchY * camZoom,
+            camZoom,
+            aspectStretchY * camZoom
+          );
+        }
+      }
+    }
+    ctCtx.restore();
+    document.getElementById("ov-zoom").textContent = camZoom.toFixed(2) + "×";
+  }
+
+  // --- Histogram & Window Ramp Overlay -------------------------------------
+  function computeHistogram() {
+    if (!sliceData || sliceData.length === 0) return;
+    const bins = new Float64Array(180);
+    let mn = sliceMeta.min;
+    let mx = sliceMeta.max;
+    if (mx - mn < 1e-9) {
+      mn -= 0.01; mx += 0.01;
+    }
+    histMin = mn;
+    histMax = mx;
+    const inv = (bins.length - 1) / (mx - mn);
+    const step = Math.max(1, Math.floor(sliceData.length / 400000));
+    for (let i = 0; i < sliceData.length; i += step) {
+      const b = Math.max(0, Math.min(bins.length - 1, ((sliceData[i] - mn) * inv) | 0));
+      bins[b]++;
+    }
+    // Log-compress counts so both sparse tails and sharp zero spikes are visible
+    let maxLog = 1e-6;
+    for (let i = 0; i < bins.length; i++) {
+      bins[i] = bins[i] > 0 ? Math.log1p(bins[i]) : 0;
+      if (bins[i] > maxLog) maxLog = bins[i];
+    }
+    for (let i = 0; i < bins.length; i++) bins[i] /= maxLog;
+    histBins = bins;
+    document.getElementById("hist-min-lbl").textContent = fmtFloat(mn, 3);
+    document.getElementById("hist-max-lbl").textContent = fmtFloat(mx, 3);
+  }
+
+  function drawHistogram() {
+    const w = histCv.width, h = histCv.height;
+    histCtx.clearRect(0, 0, w, h);
+    histCtx.fillStyle = "#03060a";
+    histCtx.fillRect(0, 0, w, h);
+    if (!histBins) return;
+
+    const span = Math.max(1e-12, histMax - histMin);
+    const xOf = (val) => ((val - histMin) / span) * w;
+
+    // Active [WL - WW/2, WL + WW/2] shaded window region
+    const xLo = xOf(wl - ww * 0.5);
+    const xHi = xOf(wl + ww * 0.5);
+    const xMid = xOf(wl);
+    histCtx.fillStyle = "rgba(56, 189, 248, 0.16)";
+    histCtx.fillRect(Math.max(0, xLo), 0, Math.max(1.5, Math.min(w, xHi) - Math.max(0, xLo)), h);
+
+    // Zero reference line
+    if (histMin <= 0 && histMax >= 0) {
+      const x0 = xOf(0);
+      histCtx.strokeStyle = "rgba(148, 163, 184, 0.28)";
+      histCtx.setLineDash([3, 3]);
+      histCtx.beginPath(); histCtx.moveTo(x0, 0); histCtx.lineTo(x0, h); histCtx.stroke();
+      histCtx.setLineDash([]);
+    }
+
+    // Histogram bars
+    const bw = w / histBins.length;
+    histCtx.fillStyle = "#38bdf8";
+    for (let i = 0; i < histBins.length; i++) {
+      const bh = histBins[i] * (h - 10);
+      histCtx.fillRect(i * bw, h - bh, Math.max(1, bw - 0.4), bh);
+    }
+
+    // Linear CT transfer ramp line
+    histCtx.strokeStyle = "#fde047";
+    histCtx.lineWidth = 1.6;
+    histCtx.beginPath();
+    histCtx.moveTo(0, h - 2);
+    histCtx.lineTo(Math.max(0, Math.min(w, xLo)), h - 2);
+    histCtx.lineTo(Math.max(0, Math.min(w, xHi)), 3);
+    histCtx.lineTo(w, 3);
+    histCtx.stroke();
+
+    // WL center marker
+    histCtx.strokeStyle = "rgba(251, 191, 36, 0.7)";
+    histCtx.lineWidth = 1;
+    histCtx.beginPath();
+    histCtx.moveTo(xMid, 0); histCtx.lineTo(xMid, h);
+    histCtx.stroke();
+  }
+
+  // --- 15×15 Voxel Magnifier Loupe & Row Oscilloscope ----------------------
+  function drawLoupeAndProfile() {
+    const lw = loupeCv.width, lh = loupeCv.height;
+    loupeCtx.fillStyle = "#020407";
+    loupeCtx.fillRect(0, 0, lw, lh);
+
+    const pw = profileCv.width, ph = profileCv.height;
+    profileCtx.fillStyle = "#03060a";
+    profileCtx.fillRect(0, 0, pw, ph);
+
+    if (!sliceData || !sliceMeta || hoverRow < 0 || hoverCol < 0 ||
+        hoverRow >= sliceMeta.rows || hoverCol >= sliceMeta.cols) {
+      return;
+    }
+
+    const rows = sliceMeta.rows, cols = sliceMeta.cols;
+    const rad = 7; // 15×15 grid
+    const cell = lw / (rad * 2 + 1);
+    const safeWW = Math.max(1e-12, ww);
+    const low = wl - safeWW * 0.5;
+
+    for (let dr = -rad; dr <= rad; dr++) {
+      const r = hoverRow + dr;
+      for (let dc = -rad; dc <= rad; dc++) {
+        const c = hoverCol + dc;
+        if (r < 0 || r >= rows || c < 0 || c >= cols) continue;
+        const v = sliceData[r * cols + c];
+        const idx = Math.max(0, Math.min(LUT_SIZE - 1, (((v - low) / safeWW) * (LUT_SIZE - 1)) | 0));
+        const abgr = colorLut[idx];
+        const rr = abgr & 255, gg = (abgr >> 8) & 255, bb = (abgr >> 16) & 255;
+        loupeCtx.fillStyle = `rgb(${rr},${gg},${bb})`;
+        loupeCtx.fillRect((dc + rad) * cell, (dr + rad) * cell, Math.ceil(cell), Math.ceil(cell));
+      }
+    }
+    loupeCtx.strokeStyle = "#fde047";
+    loupeCtx.lineWidth = 1.5;
+    loupeCtx.strokeRect(rad * cell, rad * cell, cell, cell);
+
+    // Exact voxel metrics
+    const val = sliceData[hoverRow * cols + hoverCol];
+    const huNorm = Math.max(0, Math.min(1, (val - low) / safeWW));
+    const zScore = sliceMeta.std > 1e-12 ? (val - sliceMeta.mean) / sliceMeta.std : 0;
+    const fullR = hoverRow * sliceMeta.stride;
+    const fullC = hoverCol * sliceMeta.stride;
+
+    document.getElementById("lp-r").textContent = String(fullR);
+    document.getElementById("lp-c").textContent = String(fullC);
+    document.getElementById("lp-v").textContent = fmtFloat(val, 7);
+    document.getElementById("lp-u").textContent = (huNorm * 100).toFixed(1) + "%";
+    document.getElementById("lp-z").textContent = (zScore >= 0 ? "+" : "") + zScore.toFixed(2) + "σ";
+    document.getElementById("ov-probe").innerHTML =
+      `VOXEL [<span class="dicom-hi">r=${fullR}, c=${fullC}</span>] = <span class="dicom-hi">${fmtFloat(val, 7)}</span> (${(zScore >= 0 ? "+" : "") + zScore.toFixed(2)}σ)`;
+
+    // Compute exact Row & Col L2 norms on the fly
+    let rSum = 0, cSum = 0;
+    const rOff = hoverRow * cols;
+    for (let c = 0; c < cols; c++) { const x = sliceData[rOff + c]; rSum += x * x; }
+    for (let r = 0; r < rows; r++) { const x = sliceData[r * cols + hoverCol]; cSum += x * x; }
+    document.getElementById("ov-probe-norms").textContent =
+      `ROW ‖W[${fullR},:]‖₂ = ${Math.sqrt(rSum * sliceMeta.stride).toFixed(4)}  ·  COL ‖W[:,${fullC}]‖₂ = ${Math.sqrt(cSum * sliceMeta.stride).toFixed(4)}`;
+
+    // Draw 1D Row Cross-Section Oscilloscope within [WL - WW, WL + WW]
+    const yMin = wl - safeWW * 0.75;
+    const yMax = wl + safeWW * 0.75;
+    const yOf = (v) => ph - 4 - Math.max(0, Math.min(1, (v - yMin) / (yMax - yMin))) * (ph - 8);
+
+    // Window bounds dashed lines
+    profileCtx.strokeStyle = "rgba(56, 189, 248, 0.3)";
+    profileCtx.setLineDash([3, 3]);
+    profileCtx.beginPath();
+    profileCtx.moveTo(0, yOf(wl + safeWW * 0.5)); profileCtx.lineTo(pw, yOf(wl + safeWW * 0.5));
+    profileCtx.moveTo(0, yOf(wl - safeWW * 0.5)); profileCtx.lineTo(pw, yOf(wl - safeWW * 0.5));
+    profileCtx.stroke();
+    profileCtx.setLineDash([]);
+
+    profileCtx.strokeStyle = "#2dd4bf";
+    profileCtx.lineWidth = 1.1;
+    profileCtx.beginPath();
+    for (let px = 0; px < pw; px++) {
+      const cIdx = Math.min(cols - 1, Math.floor((px / pw) * cols));
+      const y = yOf(sliceData[rOff + cIdx]);
+      if (px === 0) profileCtx.moveTo(px, y);
+      else profileCtx.lineTo(px, y);
+    }
+    profileCtx.stroke();
+
+    // Cursor column marker
+    const cx = (hoverCol / Math.max(1, cols - 1)) * pw;
+    profileCtx.strokeStyle = "#fde047";
+    profileCtx.beginPath();
+    profileCtx.moveTo(cx, 0); profileCtx.lineTo(cx, ph);
+    profileCtx.stroke();
+  }
+
+  // --- Window Presets ------------------------------------------------------
+  function applyPreset(kind) {
+    if (!sliceMeta) return;
+    const std = Math.max(1e-8, sliceMeta.std || 0.02);
+    const mean = sliceMeta.mean || 0;
+    const absMax = Math.max(1e-7, Math.abs(sliceMeta.min), Math.abs(sliceMeta.max));
+    if (kind === "auto3") {
+      wl = Math.abs(mean) < std * 0.25 ? 0 : mean;
+      ww = Math.max(1e-7, 6.0 * std);
+    } else if (kind === "core1") {
+      wl = 0;
+      ww = Math.max(1e-7, 2.0 * std);
+    } else if (kind === "micro") {
+      wl = 0;
+      ww = Math.max(1e-7, 0.30 * std);
+    } else if (kind === "full") {
+      wl = 0;
+      ww = Math.max(1e-7, 2.0 * absMax);
+    } else if (kind === "pos") {
+      wl = 1.5 * std;
+      ww = Math.max(1e-7, 3.0 * std);
+    } else if (kind === "neg") {
+      wl = -1.5 * std;
+      ww = Math.max(1e-7, 3.0 * std);
+    }
+    wlSpanRef = Math.max(absMax, ww * 1.5, 1e-5);
+    applyWindowToBitmap();
+  }
+
+  // --- Fetch Catalog & Binary Float32 Slice --------------------------------
+  async function loadCatalog() {
+    const res = await fetch("/weights/catalog");
+    const data = await res.json();
+    if (!data.ok) return;
+    catalog = data;
+    tensors = data.tensors || [];
+
+    document.getElementById("hdr-model").textContent =
+      `${data.persona} · ${(data.total_parameters / 1e6).toFixed(2)}M`;
+    document.getElementById("ov-model").textContent =
+      `${String(data.persona).toUpperCase()} · ${(data.total_parameters / 1e6).toFixed(2)}M`;
+    document.getElementById("hdr-tensors").textContent = String(data.total_tensors);
+    document.getElementById("hdr-params").textContent = data.total_parameters.toLocaleString();
+    document.getElementById("hdr-arch").textContent =
+      `${data.layers}L × ${data.d_model}d × ${data.n_heads}H (FFN ${data.d_ffn})`;
+    document.getElementById("hdr-updates").textContent = String(data.update_count);
+
+    const zSlider = document.getElementById("z-slider");
+    zSlider.max = String(Math.max(0, data.layers - 1));
+
+    renderTensorList();
+
+    if (!activeName) {
+      const preferred = `ffn${data.layers - 1}.W2`;
+      const found = tensors.find((t) => t.name === preferred) || tensors[0];
+      if (found) await selectTensor(found.name, { resetCamera: true, autoWindow: true });
+    }
+  }
+
+  function matchesFilter(t, q) {
+    if (q && !t.name.toLowerCase().includes(q)) return false;
+    if (activeGroupFilter === "all") return true;
+    if (activeGroupFilter === "bias") return t.group === "b1" || t.group === "b2";
+    if (activeGroupFilter === "io") return t.group === "embed" || t.group === "posenc" || t.group === "out";
+    if (activeGroupFilter === "dw") return !!t.has_delta;
+    return t.group === activeGroupFilter;
+  }
+
+  function renderTensorList() {
+    const q = searchBox.value.trim().toLowerCase();
+    const filtered = tensors.filter((t) => matchesFilter(t, q));
+    document.getElementById("list-count").textContent = `${filtered.length}/${tensors.length}`;
+    tensorListEl.innerHTML = "";
+
+    for (const t of filtered) {
+      const div = document.createElement("div");
+      div.className = "t-item" + (t.name === activeName ? " active" : "");
+      const isZeroInit = t.l2_norm < 1e-4 && (t.group === "Wo" || t.group === "W2");
+      const badgeHtml = t.has_delta
+        ? `<span class="pill-dw">ΔW LIVE</span>`
+        : isZeroInit
+          ? `<span class="pill-zero">STEP-0 ZERO</span>`
+          : "";
+      const numStr = t.numel >= 1e6
+        ? (t.numel / 1e6).toFixed(2) + "M"
+        : t.numel >= 1e3
+          ? (t.numel / 1e3).toFixed(1) + "K"
+          : String(t.numel);
+      div.innerHTML = `
+        <div class="t-row1">
+          <span class="t-name">${t.name}</span>
+          <span class="t-shape">[${t.shape.join("×")}]</span>
+        </div>
+        <div class="t-row2">
+          <span>${numStr} f32 · σ=${t.std.toFixed(4)}</span>
+          ${badgeHtml}
+        </div>
+      `;
+      div.addEventListener("click", () => {
+        selectTensor(t.name, { resetCamera: true, autoWindow: false });
+      });
+      tensorListEl.appendChild(div);
+    }
+  }
+
+  async function selectTensor(name, opts = {}) {
+    const tInfo = tensors.find((t) => t.name === name);
+    if (!tInfo) return;
+    const prevGroup = (tensors.find((t) => t.name === activeName) || {}).group;
+    activeName = name;
+
+    // Sync Axial Layer Z slider
+    const zSlider = document.getElementById("z-slider");
+    const zLbl = document.getElementById("z-lbl");
+    if (tInfo.layer >= 0 && catalog && tInfo.layer < catalog.layers) {
+      zSlider.value = String(tInfo.layer);
+      zLbl.textContent = `L${tInfo.layer}/${catalog.layers - 1}`;
+    } else if (tInfo.layer === -1) {
+      zLbl.textContent = "Embed";
+    } else {
+      zLbl.textContent = "Readout";
+    }
+
+    // Sync 3D Attention Head selector
+    const headGrp = document.getElementById("head-grp");
+    const headSlider = document.getElementById("head-slider");
+    if (tInfo.is_3d_heads) {
+      headGrp.style.opacity = "1";
+      headSlider.max = String(tInfo.n_heads - 1);
+      if (activeHead >= tInfo.n_heads) activeHead = -1;
+    } else {
+      headGrp.style.opacity = ".4";
+      activeHead = -1;
+      headSlider.value = "-1";
+      document.getElementById("head-lbl").textContent = "N/A";
+    }
+    if (tInfo.is_3d_heads) {
+      document.getElementById("head-lbl").textContent = activeHead < 0 ? "Mosaic" : `H${activeHead}`;
+    }
+
+    renderTensorList();
+    const shouldAutoWindow = opts.autoWindow || (prevGroup !== tInfo.group) || activeMode === "dw";
+    await fetchActiveSlice({ resetCamera: !!opts.resetCamera, autoWindow: shouldAutoWindow });
+  }
+
+  async function fetchActiveSlice(opts = {}) {
+    if (!activeName) return;
+    if (fetchAbort) fetchAbort.abort();
+    fetchAbort = new AbortController();
+    const sig = fetchAbort.signal;
+
+    loadingBadge.style.display = "block";
+    try {
+      const qs = new URLSearchParams({
+        name: activeName,
+        head: String(activeHead),
+        stride: String(activeStride),
+        mode: activeMode,
+      });
+      const resp = await fetch(`/weights/slice?${qs.toString()}`, { signal: sig });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const metaRaw = resp.headers.get("X-Tensor-Meta");
+      const meta = metaRaw ? JSON.parse(metaRaw) : null;
+      const buf = await resp.arrayBuffer();
+      if (sig.aborted) return;
+
+      const prevShapeKey = sliceMeta ? `${sliceMeta.rows}x${sliceMeta.cols}` : "";
+      sliceData = new Float32Array(buf);
+      sliceMeta = meta;
+      const newShapeKey = `${meta.rows}x${meta.cols}`;
+
+      // Update DICOM metadata overlays
+      document.getElementById("ov-name").textContent =
+        meta.name + (meta.head >= 0 ? ` [Head ${meta.head}]` : "") + (meta.mode === "dw" ? " (ΔW)" : "");
+      document.getElementById("ov-shape").textContent = `[${meta.rows} × ${meta.cols}]`;
+      document.getElementById("ov-numel").textContent = `${meta.numel_returned.toLocaleString()} float32`;
+      document.getElementById("ov-res").textContent =
+        meta.stride === 1 ? "1:1 FULL RESOLUTION" : `${meta.stride}×${meta.stride} STRIDED PREVIEW`;
+      document.getElementById("ov-min").textContent = fmtFloat(meta.min, 4);
+      document.getElementById("ov-max").textContent = fmtFloat(meta.max, 4);
+      document.getElementById("ov-mean").textContent = fmtFloat(meta.mean, 5);
+      document.getElementById("ov-std").textContent = meta.std < 1e-4 && meta.std > 0 ? meta.std.toExponential(2) : meta.std.toFixed(5);
+      document.getElementById("ov-l2").textContent = meta.l2_norm.toFixed(4);
+      document.getElementById("hdr-updates").textContent = String(meta.update_count || 0);
+
+      // Architectural slice annotation (highlights Step-0 HyperClone interleaved layers!)
+      const tInfo = tensors.find((t) => t.name === meta.name);
+      let note = `Orig tensor ${JSON.stringify(meta.orig_shape)}`;
+      if (tInfo && [5, 11, 17, 23].includes(tInfo.layer)) {
+        if ((tInfo.group === "Wo" || tInfo.group === "W2") && meta.l2_norm < 1e-4 && meta.mode === "w") {
+          note = `Layer ${tInfo.layer}: Step-0 Zero-Residual HyperClone Identity Slice (exact 0.0000 anchor)`;
+        } else {
+          note = `Layer ${tInfo.layer}: Interleaved Biggest-Lily Expansion Block`;
+        }
+      } else if (tInfo && tInfo.is_3d_heads) {
+        note = meta.head < 0
+          ? `32-Head Twin-Cloned Attention Mosaic (Heads 0..15 paired with Twin Heads 16..31)`
+          : `Single Attention Head H${meta.head} (Twin partner: H${(meta.head + 16) % 32})`;
+      }
+      document.getElementById("ov-note").textContent = note;
+
+      computeHistogram();
+      if (opts.autoWindow || !Number.isFinite(ww) || ww <= 0) {
+        if (meta.std < 1e-10) {
+          // Exact zero matrix (e.g. untouched ΔW or Step-0 identity slice)
+          wl = 0.0;
+          ww = meta.mode === "dw" ? 0.0002 : 0.05;
+          wlSpanRef = ww * 2;
+        } else {
+          applyPreset("auto3");
+        }
+      }
+      applyWindowToBitmap();
+      if (opts.resetCamera || prevShapeKey !== newShapeKey) {
+        fitCamera();
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+      console.error("Slice load failed:", e);
+    } finally {
+      if (!sig.aborted) loadingBadge.style.display = "none";
+    }
+  }
+
+  // --- Step Axial Layer Z (`L0 .. L23`) preserving current tensor group ----
+  function stepAxialLayerTo(targetLayer) {
+    if (!catalog) return;
+    const L = Math.max(0, Math.min(catalog.layers - 1, targetLayer));
+    const cur = tensors.find((t) => t.name === activeName);
+    let grp = cur ? cur.group : "W2";
+    if (!["Wq", "Wk", "Wv", "Wo", "W1", "b1", "W2", "b2"].includes(grp)) {
+      grp = "W2";
+    }
+    const prefix = ["Wq", "Wk", "Wv", "Wo"].includes(grp) ? "attn" : "ffn";
+    const nextName = `${prefix}${L}.${grp}`;
+    if (tensors.some((t) => t.name === nextName)) {
+      selectTensor(nextName, { resetCamera: false, autoWindow: false });
+    }
+  }
+
+  // --- Mouse & Radiology Windowing Interactions ----------------------------
+  let dragMode = null; // "pan" | "window"
+  let dragStartX = 0, dragStartY = 0;
+  let dragStartPanX = 0, dragStartPanY = 0;
+  let dragStartWL = 0, dragStartWW = 0.1;
+
+  viewportWrap.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  viewportWrap.addEventListener("mousedown", (e) => {
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    if (e.button === 2 || e.shiftKey) {
+      dragMode = "window";
+      dragStartWL = wl;
+      dragStartWW = ww;
+    } else if (e.button === 0) {
+      dragMode = "pan";
+      dragStartPanX = camPanX;
+      dragStartPanY = camPanY;
+    }
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (dragMode === "pan") {
+      camPanX = dragStartPanX + (e.clientX - dragStartX);
+      camPanY = dragStartPanY + (e.clientY - dragStartY);
+      renderViewport();
+      return;
+    }
+    if (dragMode === "window") {
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      // Exponential horizontal WW scaling + proportional vertical WL shift (classic PACS feel)
+      ww = Math.max(1e-9, Math.min(10.0, dragStartWW * Math.exp(dx * 0.0075)));
+      wl = dragStartWL - dy * 0.0035 * ww;
+      wlSpanRef = Math.max(wlSpanRef, Math.abs(wl) * 1.25, ww);
+      applyWindowToBitmap();
+      return;
+    }
+
+    // Hover voxel coordinate probe
+    if (!sliceMeta) return;
+    const rect = viewportWrap.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    if (mx < 0 || my < 0 || mx > rect.width || my > rect.height) return;
+    const c = Math.floor((mx - camPanX) / camZoom);
+    const r = Math.floor((my - camPanY) / (camZoom * aspectStretchY));
+    if (r >= 0 && r < sliceMeta.rows && c >= 0 && c < sliceMeta.cols) {
+      if (r !== hoverRow || c !== hoverCol) {
+        hoverRow = r;
+        hoverCol = c;
+        renderViewport();
+        drawLoupeAndProfile();
+      }
+    }
+  });
+
+  window.addEventListener("mouseup", () => { dragMode = null; });
+
+  // Wheel: Axial Z-Slice scroll OR cursor-centered Zoom
+  viewportWrap.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const forceZoom = e.ctrlKey || e.metaKey;
+    const forceZ = e.altKey;
+    if ((wheelScrollsZ && !forceZoom) || forceZ) {
+      if (!catalog) return;
+      const zSlider = document.getElementById("z-slider");
+      const dir = e.deltaY > 0 ? 1 : -1;
+      stepAxialLayerTo(Number(zSlider.value) + dir);
+      return;
+    }
+    if (!sliceMeta) return;
+    const rect = viewportWrap.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const factor = Math.exp(-e.deltaY * 0.0018);
+    const nextZoom = Math.max(0.05, Math.min(80, camZoom * factor));
+    camPanX = mx - ((mx - camPanX) / camZoom) * nextZoom;
+    camPanY = my - ((my - camPanY) / camZoom) * nextZoom;
+    camZoom = nextZoom;
+    renderViewport();
+  }, { passive: false });
+
+  // Histogram direct click/drag shifts WL
+  let histDragging = false;
+  function setWLFromHistEvent(e) {
+    const rect = histCv.getBoundingClientRect();
+    const u = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    wl = histMin + u * (histMax - histMin);
+    wlSpanRef = Math.max(wlSpanRef, Math.abs(wl) * 1.2);
+    applyWindowToBitmap();
+  }
+  histCv.addEventListener("mousedown", (e) => { histDragging = true; setWLFromHistEvent(e); });
+  window.addEventListener("mousemove", (e) => { if (histDragging) setWLFromHistEvent(e); });
+  window.addEventListener("mouseup", () => { histDragging = false; });
+
+  // --- UI Control Bindings -------------------------------------------------
+  wlSlider.addEventListener("input", () => {
+    wl = (Number(wlSlider.value) / 1000) * wlSpanRef;
+    applyWindowToBitmap();
+  });
+  wlNum.addEventListener("change", () => {
+    wl = Number(wlNum.value) || 0;
+    wlSpanRef = Math.max(wlSpanRef, Math.abs(wl) * 1.25);
+    applyWindowToBitmap();
+  });
+  document.getElementById("btn-zero-wl").addEventListener("click", () => {
+    wl = 0;
+    applyWindowToBitmap();
+  });
+
+  wwSlider.addEventListener("input", () => {
+    const t = Number(wwSlider.value) / 1000;
+    ww = Math.exp(wwMinLog + t * (wwMaxLog - wwMinLog));
+    applyWindowToBitmap();
+  });
+  wwNum.addEventListener("change", () => {
+    ww = Math.max(1e-9, Number(wwNum.value) || 0.05);
+    applyWindowToBitmap();
+  });
+
+  document.querySelectorAll("[data-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => applyPreset(btn.dataset.preset));
+  });
+
+  document.getElementById("lut-select").addEventListener("change", (e) => {
+    lutMode = e.target.value;
+    rebuildLut();
+    applyWindowToBitmap();
+  });
+  document.getElementById("lut-invert").addEventListener("change", (e) => {
+    lutInvert = e.target.checked;
+    rebuildLut();
+    applyWindowToBitmap();
+  });
+
+  // Series filter tabs & search
+  document.querySelectorAll(".s-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".s-tab").forEach((el) => el.classList.remove("active"));
+      tab.classList.add("active");
+      activeGroupFilter = tab.dataset.grp;
+      renderTensorList();
+    });
+  });
+  searchBox.addEventListener("input", renderTensorList);
+
+  // Axial Layer Z controls
+  const zSlider = document.getElementById("z-slider");
+  zSlider.addEventListener("input", () => stepAxialLayerTo(Number(zSlider.value)));
+  document.getElementById("btn-z-prev").addEventListener("click", () => stepAxialLayerTo(Number(zSlider.value) - 1));
+  document.getElementById("btn-z-next").addEventListener("click", () => stepAxialLayerTo(Number(zSlider.value) + 1));
+
+  // Attention Head controls
+  const headSlider = document.getElementById("head-slider");
+  headSlider.addEventListener("input", () => {
+    const tInfo = tensors.find((t) => t.name === activeName);
+    if (!tInfo || !tInfo.is_3d_heads) return;
+    activeHead = Number(headSlider.value);
+    document.getElementById("head-lbl").textContent = activeHead < 0 ? "Mosaic" : `H${activeHead}`;
+    fetchActiveSlice({ resetCamera: true, autoWindow: false });
+  });
+  document.getElementById("btn-head-all").addEventListener("click", () => {
+    const tInfo = tensors.find((t) => t.name === activeName);
+    if (!tInfo || !tInfo.is_3d_heads) return;
+    activeHead = -1;
+    headSlider.value = "-1";
+    document.getElementById("head-lbl").textContent = "Mosaic";
+    fetchActiveSlice({ resetCamera: true, autoWindow: false });
+  });
+
+  // W vs ΔW Signal Mode
+  const btnW = document.getElementById("btn-mode-w");
+  const btnDW = document.getElementById("btn-mode-dw");
+  btnW.addEventListener("click", () => {
+    if (activeMode === "w") return;
+    activeMode = "w";
+    btnW.classList.add("active");
+    btnDW.classList.remove("delta-active");
+    fetchActiveSlice({ resetCamera: false, autoWindow: true });
+  });
+  btnDW.addEventListener("click", () => {
+    if (activeMode === "dw") return;
+    activeMode = "dw";
+    btnDW.classList.add("delta-active");
+    btnW.classList.remove("active");
+    if (lutMode === "ct") {
+      document.getElementById("lut-select").value = "plasticity";
+      lutMode = "plasticity";
+      rebuildLut();
+    }
+    fetchActiveSlice({ resetCamera: false, autoWindow: true });
+  });
+
+  // Resolution stride buttons
+  document.querySelectorAll("[data-stride]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-stride]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeStride = Number(btn.dataset.stride) || 1;
+      fetchActiveSlice({ resetCamera: true, autoWindow: false });
+    });
+  });
+
+  document.getElementById("btn-fit").addEventListener("click", fitCamera);
+  document.getElementById("btn-1to1").addEventListener("click", setExact1to1Camera);
+
+  const btnWheel = document.getElementById("btn-wheel-mode");
+  btnWheel.addEventListener("click", () => {
+    wheelScrollsZ = !wheelScrollsZ;
+    btnWheel.textContent = wheelScrollsZ ? "🖱 Wheel: Z-Slice" : "🖱 Wheel: Zoom";
+  });
+
+  document.getElementById("btn-refresh").addEventListener("click", () => {
+    fetchActiveSlice({ resetCamera: false, autoWindow: false });
+  });
+
+  const isEmbedded = new URLSearchParams(location.search).get("embed") === "1";
+  if (isEmbedded) document.body.classList.add("embedded");
+  let liveFollowSse = true;
+
+  const btnExpandFull = document.getElementById("btn-expand-full");
+  if (btnExpandFull) {
+    btnExpandFull.addEventListener("click", () => {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "kindera-toggle-fullpage" }, "*");
+      }
+    });
+  }
+
+  let lastSeenUpdateCount = -1;
+  window.addEventListener("message", (ev) => {
+    if (!ev.data || typeof ev.data !== "object") return;
+    if (ev.data.type === "kindera-fullpage-state") {
+      if (btnExpandFull) {
+        btnExpandFull.textContent = ev.data.full ? "◧ Split w/ Lily" : "⛶ Full Page";
+      }
+      setTimeout(() => { resizeViewportCanvas(); fitCamera(); }, 40);
+    } else if (ev.data.type === "kindera-mech-update" && liveFollowSse) {
+      if (typeof ev.data.updateCount === "number" && ev.data.updateCount !== lastSeenUpdateCount) {
+        lastSeenUpdateCount = ev.data.updateCount;
+        if (activeMode === "dw" || activeName === "out0.Wo" || activeName.endsWith(".W2")) {
+          fetchActiveSlice({ resetCamera: false, autoWindow: activeMode === "dw" });
+        } else {
+          document.getElementById("hdr-updates").textContent = String(ev.data.updateCount);
+        }
+      }
+    }
+  });
+
+  const btnPoll = document.getElementById("btn-live-poll");
+  btnPoll.classList.add("active");
+  btnPoll.addEventListener("click", () => {
+    liveFollowSse = !liveFollowSse;
+    if (liveFollowSse) {
+      btnPoll.classList.add("active");
+      btnPoll.textContent = "⟳ Live Follow: ON";
+    } else {
+      btnPoll.classList.remove("active");
+      btnPoll.textContent = "⟳ Live Follow: OFF";
+      if (livePollTimer) { clearInterval(livePollTimer); livePollTimer = null; }
+    }
+  });
+
+  document.getElementById("btn-reset-dw").addEventListener("click", async () => {
+    await fetch("/mech/reset", { method: "POST" });
+    await loadCatalog();
+    await fetchActiveSlice({ resetCamera: false, autoWindow: true });
+  });
+
+  // Keyboard shortcuts (`[` / `]` or Up/Down for axial Z-slices)
+  window.addEventListener("keydown", (e) => {
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+    if (e.key === "[" || e.key === "ArrowUp") {
+      e.preventDefault();
+      stepAxialLayerTo(Number(zSlider.value) - 1);
+    } else if (e.key === "]" || e.key === "ArrowDown") {
+      e.preventDefault();
+      stepAxialLayerTo(Number(zSlider.value) + 1);
+    } else if (e.key === "f" || e.key === "F") {
+      fitCamera();
+    } else if (e.key === "1") {
+      setExact1to1Camera();
+    }
+  });
+
+  window.addEventListener("resize", resizeViewportCanvas);
+
+  // --- Boot ----------------------------------------------------------------
+  rebuildLut();
+  resizeViewportCanvas();
+  loadCatalog();
+})();
+</script>
+</body>
+</html>
