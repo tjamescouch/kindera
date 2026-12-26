@@ -954,6 +954,10 @@ class ArenaGameController {
 
       if (snap.sleep_cycle_consolidated || snap.auto_sleep_triggered) {
         const isDefRecSleep = Boolean(snap.sleep_cycle_consolidated);
+        if (isDefRecSleep) {
+          // Strict KV cache clear across Define & Recall's sleep cycle: cut off all pre-sleep turns from future prompts!
+          this.preSleepTranscriptCutoff = this.state.transcript.length;
+        }
         bodyStream.publish({
           t: Date.now(),
           idle: false,

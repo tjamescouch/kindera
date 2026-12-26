@@ -2076,6 +2076,7 @@ def _trigger_define_recall_sleep_8421(term: str, definition: str, *, fast_headle
                     "sleep": True,
                     "evicted_text": bpe_rehearsal,
                     "reason": "define_and_recall_sleep",
+                    "flush_kv": True,
                 }
             ).encode("utf-8"),
             headers={"Content-Type": "application/json"},
@@ -4187,6 +4188,9 @@ class CustomMenagerieEnv:
                 by_g = dict(st_dy.get("last_lily_by_game") or {})
                 by_g.pop("define_and_recall", None)
                 st_dy["last_lily_by_game"] = by_g
+                ref_g = dict(st_dy.get("last_referee_by_game") or {})
+                ref_g.pop("define_and_recall", None)
+                st_dy["last_referee_by_game"] = ref_g
                 if ok_sl and not is_fast:
                     st_dy["auto_sleep_consolidations"] = int(st_dy.get("auto_sleep_consolidations", 0)) + 1
                 save_sam_lily_state(st_dy)
@@ -6188,7 +6192,12 @@ class LiveArenaSession:
                 for tk in re.findall(r"[a-z0-9]{3,}", tgt_corr.lower())[:10]:
                     wf[tk] = min(4.0, wf.get(tk, 1.0) * 1.12)
 
-        if spk_tag == "lily" and action:
+        just_flushed_define_recall_kv = bool(
+            self.game_key == "define_and_recall"
+            and self.custom_env
+            and self.custom_env.data.get("just_triggered_sleep_cycle", False)
+        )
+        if spk_tag == "lily" and action and not just_flushed_define_recall_kv:
             prev_partner_turn = next(
                 (t for t in reversed(self.transcript) if t.get("speaker") in ("sam", "twin")),
                 None,
@@ -6510,7 +6519,7 @@ class LiveArenaSession:
             decs = list(d.get("decoy_defs") or ["a rusty iron anchor", "a wool mitten", "a wooden broom"])
             dr_opts = [f"A {term} is {defn}!", *[f"A {term} is {dc}!" for dc in decs[:3]]]
             self.rng.shuffle(dr_opts)
-            return self._fast_readout_sample_option(f"{term} {defn}", dr_opts, ro)
+            return self._fast_readout_sample_option(f"What is {term}?", dr_opts, ro)
 
         if self.game_key == "sam_and_lily" and self.custom_env is not None:
             d = self.custom_env.data
