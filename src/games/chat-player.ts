@@ -14,9 +14,9 @@ import { bodyStream } from "../body-stream.js";
 import { inferAffect } from "../tools/affect-infer.js";
 import { findOutOfDictionaryTokens } from "./dictionary-guard.js";
 import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech-bridge.js";
+import { getSystemPrompt } from "./system-prompt-store.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
-const SYSTEM_PROMPT_31 = "You are Lily, you like to play.";
 const MAX_CHAT_WINDOW_CHARS = 10000;
 
 interface SocialCircleSnapshot {
@@ -155,7 +155,7 @@ class DirectChatController {
       charCount,
       maxChars: MAX_CHAT_WINDOW_CHARS,
       feedbackScore: this.feedbackScore,
-      systemPrompt: SYSTEM_PROMPT_31,
+      systemPrompt: getSystemPrompt(),
       modelLabel: this.modelLabel,
       lastReply: lastLily ? lastLily.text : "",
     };
@@ -234,8 +234,9 @@ class DirectChatController {
       const socialSnap = readLiveSocialSnapshot();
       const friendsLine = `My family is Mom Clara, Dad Arthur, twin Sam, Nana Rose, Aunt Evelyn, Uncle Marcus, Cousins Maya and Leo, and Great-Uncle Tobias. Today my friends are ${socialSnap.friends.join(", ") || "Sam"}, and I am not friends with ${socialSnap.not_friends.join(", ") || "nobody"}.`;
 
+      const sysPromptNow = getSystemPrompt();
       const apiMessages: Array<{ role: string; content: string }> = [
-        { role: "system", content: SYSTEM_PROMPT_31 },
+        ...(sysPromptNow ? [{ role: "system", content: sysPromptNow }] : []),
         { role: "user", content: "Hi Lily! Remind me briefly about your family and friends today." },
         { role: "assistant", content: friendsLine },
       ];

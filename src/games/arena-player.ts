@@ -24,6 +24,7 @@ import { bodyStream } from "../body-stream.js";
 import { estimateSpeechDurationMs } from "../local-voice.js";
 import { inferAffect } from "../tools/affect-infer.js";
 import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech-bridge.js";
+import { getSystemPrompt } from "./system-prompt-store.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
@@ -773,9 +774,11 @@ class ArenaGameController {
     const memNote = (!isPostSleepRecallOnly && this.preSleepTranscriptCutoff === 0 && typeof board.persistent_memory_note === "string")
       ? board.persistent_memory_note.trim()
       : "";
-    const sysPrefix: Array<{ role: string; content: string }> = memNote
-      ? [{ role: "system", content: memNote }]
-      : [];
+    const liveSysPrompt = !isPostSleepRecallOnly ? getSystemPrompt() : "";
+    const sysPrefix: Array<{ role: string; content: string }> = [
+      ...(liveSysPrompt ? [{ role: "system", content: liveSysPrompt }] : []),
+      ...(memNote ? [{ role: "system", content: memNote }] : []),
+    ];
 
     // Thread persistent cross-match + live post-sleep Sam/Twin <-> Lily dialogue history into Lily's KV window!
     // CRITICAL: When `isPostSleepRecallOnly` is true (after Define & Recall's sleep cycle) or after Force Sleep flush,

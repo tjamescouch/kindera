@@ -25,6 +25,7 @@ import { arenaPlayer, type ArenaGameKey } from "./games/arena-player.js";
 import { chatPlayer } from "./games/chat-player.js";
 import { corpusPlayer, VALID_CORPUS_MODES, type CorpusModeKey } from "./games/corpus-player.js";
 import { fetchAndBroadcastMechInterp, resetLiveWeightsToAnchor } from "./games/mech-bridge.js";
+import { DEFAULT_SYSTEM_PROMPT, getSystemPrompt, resetSystemPrompt, setSystemPrompt } from "./games/system-prompt-store.js";
 import {
   detectMacVoice,
   resetBrowserVoiceClaimsIfNoClients,
@@ -579,6 +580,31 @@ export function startBodyServer(port: number): void {
 
     if (url === "/temperature" && req.method === "POST") {
       proxyBigBabyTalkPost("/corpora/settings", req, res);
+      return;
+    }
+
+    if (url === "/system-prompt" && (req.method === "GET" || req.method === "POST")) {
+      if (req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: true, systemPrompt: getSystemPrompt(), defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT }));
+        return;
+      }
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 8192) req.destroy(); });
+      req.on("end", () => {
+        try {
+          const parsed = body.trim() ? JSON.parse(body) : {};
+          const updated = parsed?.reset
+            ? resetSystemPrompt()
+            : setSystemPrompt(typeof parsed?.systemPrompt === "string" ? parsed.systemPrompt : "");
+          bodyStream.publishGame(currentGameState());
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: true, systemPrompt: updated, defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT }));
+        } catch (err: unknown) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+        }
+      });
       return;
     }
 
