@@ -6,7 +6,10 @@
 
 Kindera pairs a local Three.js / VRM 3D human avatar (with overdamped Stokes-viscosity kinematics and zero-API local macOS neural speech lip-sync) with live multi-agent game-theory arenas, classic interactive fiction, online reward-modulated policy-gradient plasticity (`ΔW`), and an in-page **195-tensor full-resolution Neural CT Scanner**.
 
-It speaks **exclusively** to local Selection Calculus (`sel` / `sel2metal`) `BigBabyTalk` models over loopback HTTP (`http://127.0.0.1:8421`), with zero external LLM APIs, zero OS credential stores, and a strict 31-character runtime prompt (`"You are Lily, you like to play."`).
+It speaks **exclusively** to local Selection Calculus (`sel` / `sel2metal`) `BigBabyTalk` models over loopback HTTP (`http://127.0.0.1:8421`), with zero external LLM APIs, zero OS credential stores, and a default 31-character runtime prompt (`"You are Lily, you like to play."`).
+
+> [!IMPORTANT]
+> **Trained Tensors Required:** Kindera is the 3D avatar, multi-game arena, and Neural CT harness—it does **not** ship trained model weights in this repository. To run live dialogue, game arenas, online `ΔW` plasticity, sleep consolidation, and the 195-tensor Neural CT Scanner, you must supply a trained `.npz` tensor checkpoint (`Lily-23M`, `Big-Lily-104M`, `Bigger-Lily-202M`, or `Biggest-Lily-943.41M`) trained via **[bigbabytalk](https://github.com/tjamescouch/bigbabytalk)** and served locally on `:8421` by **[emergent-inference](https://github.com/tjamescouch/emergent-inference)** (`scripts/kindera_server.py --port 8421 --npz /path/to/trained_lily.npz`). Without trained tensors mounted on `:8421`, Kindera runs only in offline test/fallback mode.
 
 ---
 
@@ -58,11 +61,13 @@ npm run build
 npm test
 ```
 
-Start the local `BigBabyTalk` loopback server (`943.41M` `Biggest-Lily` or `201.94M` `Bigger-Lily`) and launch the live split-screen dashboard:
+Start the local `BigBabyTalk` / `emergent-inference` loopback server with your **trained `.npz` tensor checkpoint** (`943.41M` `Biggest-Lily`, `201.94M` `Bigger-Lily`, `104M` `Big-Lily`, or `23M` `Lily`) and launch the live split-screen dashboard:
 
 ```bash
-# 1. Start local BigBabyTalk HTTP+SSE & tensor slice server on 127.0.0.1:8421
-python3 scripts/kindera_server.py --port 8421 --npz path/to/biggest_lily_943m_init.npz
+# 1. Serve your trained BigBabyTalk .npz tensors on 127.0.0.1:8421 (from emergent-inference)
+python3 /path/to/emergent-inference/scripts/kindera_server.py \
+  --port 8421 \
+  --npz /path/to/trained_biggest_lily_943m.npz
 
 # 2. Launch live 3D avatar + multi-game + Neural CT dashboard on http://localhost:5174
 node scripts/serve-voiced-zork.mjs 5174
