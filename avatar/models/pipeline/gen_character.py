@@ -53,10 +53,19 @@ try:
     }
 
     settings = HumanService.get_default_deserialization_settings()
-    settings["subdiv_levels"] = 1
+    settings["subdiv_levels"] = 2
 
     basemesh = HumanService.deserialize_from_dict(human_info, settings)
     print("BASEMESH:", basemesh.name)
+
+    # Smooth subdivide body suit & hair meshes before VRM bake so body silhouette has zero low-poly facets
+    for obj in bpy.data.objects:
+        if obj.type == 'MESH' and ("elegantsuit" in obj.name.lower() or "hair" in obj.name.lower() or "bob" in obj.name.lower()):
+            sub = obj.modifiers.new(name="SmoothSubdiv", type='SUBSURF')
+            sub.levels = 2 if "elegantsuit" in obj.name.lower() else 1
+            sub.render_levels = sub.levels
+            bpy.context.view_layer.objects.active = obj
+            bpy.ops.object.modifier_apply(modifier=sub.name)
 
     # swap eye material to green (kaldera identity nod)
     # eyes material handled via alternative materials below if needed; list what we got:

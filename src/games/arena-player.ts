@@ -1194,7 +1194,7 @@ class ArenaGameController {
           : (Array.isArray(snap.oov_tokens) && snap.oov_tokens.length > 0)
             ? snap.oov_tokens.join(" ")
             : speech;
-        void applyGameRewardWeightUpdate(turnDelta, dampAction, 3.8e-4, snap.target_text || "", turnFactor);
+        void applyGameRewardWeightUpdate(turnDelta, dampAction, isSilentFoul ? 4.8e-4 : 3.8e-4, snap.target_text || "", turnFactor);
       } else if (snap.target_text) {
         // Beginner (<950 Elo) no-penalty scaffolding: 0 negative penalty on Lily's attempt, gentle positive demonstration toward target_text!
         void applyGameRewardWeightUpdate(3, snap.target_text, 1.8e-4, snap.target_text, 1.05);

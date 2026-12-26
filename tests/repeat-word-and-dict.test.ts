@@ -56,13 +56,18 @@ spec.loader.exec_module(mod)
 
 sess = mod.LiveArenaSession()
 
-# 0. Beginner Elo (< 950, default 800) waives ALL negative penalties (0 pts / ×1.00) while preserving positive wins & target_text!
+# 0. Beginner Elo (< 950, default 800) waives negative penalties on spoken guesses (0 pts / ×1.00) while STILL enforcing -45 / ×0.25 on silence!
 sess.start_match("repeat_any_word")
 sess.step_match(user_hint="Bright lanterns guided our boat.")
 beg_miss = sess.step_match(lily_utterance="pebble")
 assert beg_miss["score_delta"] == 0 and beg_miss["score_factor"] == 1.0, f"expected 0 penalty below 950 Elo, got {beg_miss}"
 assert beg_miss.get("target_text"), f"expected positive teacher target_text on beginner miss, got {beg_miss}"
 assert beg_miss["stats"]["score_points"] == 100.0, f"expected zero scoreboard drop at Beginner Elo, got {beg_miss['stats']}"
+
+sess.start_match("repeat_any_word")
+sess.step_match(user_hint="Bright lanterns guided our boat.")
+beg_sil = sess.step_match(lily_utterance="")
+assert beg_sil["score_delta"] == -45 and abs(beg_sil["score_factor"] - 0.25) < 1e-4, f"expected -45 / ×0.25 silence foul even at Beginner Elo, got {beg_sil}"
 
 # Raise Elo to Mastery (>= 1250) to verify progressive graduation turns full strict penalties back on
 for gk_m in ("repeat_first_word", "repeat_last_word", "repeat_any_word"):
