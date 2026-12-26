@@ -40,6 +40,9 @@ const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const SERVER_BOOT_ID = String(Date.now());
 const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   "sam_and_lily",
+  "repeat_first_word",
+  "repeat_last_word",
+  "repeat_any_word",
   "gt_coordination",
   "gt_anticoordination",
   "gt_stag_hunt",
@@ -68,6 +71,118 @@ let activeGameMode: "chat" | "zork" | ArenaGameKey | CorpusModeKey = "chat";
 bodyStream.setActiveModeFilter(activeGameMode);
 let forcedSleepActive = false;
 let forcedSleepWakeTimer: ReturnType<typeof setTimeout> | null = null;
+let trainAllRunning = false;
+let trainAllStopRequested = false;
+let trainAllStage = "";
+let trainAllCompletedStages = 0;
+let trainAllTotalStages = 0;
+let trainAllGamesZipped = 0;
+
+const TRAIN_ALL_ARENA_CURRICULUM: ReadonlyArray<{ key: ArenaGameKey; episodes: number; label: string }> = [
+  { key: "repeat_first_word", episodes: 100, label: "Repeat First Word" },
+  { key: "repeat_last_word", episodes: 100, label: "Repeat Last Word" },
+  { key: "repeat_any_word", episodes: 100, label: "Repeat Any Word" },
+  { key: "word_count", episodes: 100, label: "Word Counting" },
+  { key: "preschool_animals", episodes: 80, label: "Preschool Animals" },
+  { key: "preschool_colors", episodes: 80, label: "Preschool Colors" },
+  { key: "preschool_foods", episodes: 80, label: "Preschool Foods" },
+  { key: "preschool_things", episodes: 80, label: "Preschool Everyday Sets" },
+  { key: "telephone", episodes: 100, label: "Telephone" },
+  { key: "word_bag", episodes: 100, label: "Word Bag POS" },
+  { key: "synonyms_antonyms", episodes: 100, label: "Synonyms & Antonyms" },
+  { key: "vocab_puzzle", episodes: 100, label: "Vocabulary Reverse Dictionary" },
+  { key: "define_and_recall", episodes: 60, label: "Define & Recall Across Sleep" },
+  { key: "gt_coordination", episodes: 100, label: "Pure Coordination" },
+  { key: "gt_anticoordination", episodes: 100, label: "Anti-Coordination" },
+  { key: "gt_stag_hunt", episodes: 100, label: "Stag Hunt" },
+  { key: "gt_iterated_pd", episodes: 80, label: "Iterated Share vs Keep" },
+  { key: "gt_ultimatum", episodes: 100, label: "4-Coin Ultimatum Split" },
+  { key: "charades_nav", episodes: 80, label: "Charades Navigation" },
+];
+
+async function runTrainAllCurriculum(episodesPerGame = 100, corpusSec = 12): Promise<void> {
+  if (trainAllRunning) return;
+  trainAllRunning = true;
+  trainAllStopRequested = false;
+  trainAllGamesZipped = 0;
+  trainAllCompletedStages = 0;
+  trainAllTotalStages = TRAIN_ALL_ARENA_CURRICULUM.length + 2; // +1 corpus pass, +1 sleep consolidation
+  const prevMode = activeGameMode;
+  zorkPlayer.setAutoPlay(false);
+  arenaPlayer.setAutoPlay(false);
+  corpusPlayer.stop();
+  try {
+    for (let i = 0; i < TRAIN_ALL_ARENA_CURRICULUM.length; i++) {
+      if (trainAllStopRequested) break;
+      const item = TRAIN_ALL_ARENA_CURRICULUM[i];
+      const eps = Math.max(10, Math.round((item.episodes * episodesPerGame) / 100));
+      trainAllStage = `[${i + 1}/${trainAllTotalStages}] ${item.label} (${eps} games)`;
+      activeGameMode = item.key;
+      bodyStream.setActiveModeFilter(activeGameMode);
+      await arenaPlayer.start(item.key, false, false);
+      if (trainAllStopRequested) break;
+      await arenaPlayer.turboZip(eps, item.key, false);
+      trainAllGamesZipped += eps;
+      trainAllCompletedStages = i + 1;
+    }
+
+    if (!trainAllStopRequested && corpusSec > 0) {
+      trainAllStage = `[${TRAIN_ALL_ARENA_CURRICULUM.length + 1}/${trainAllTotalStages}] All Corpora Study (${corpusSec}s)`;
+      activeGameMode = "corpus_blended";
+      bodyStream.setActiveModeFilter(activeGameMode);
+      await corpusPlayer.selectCorpus("corpus_blended");
+      await corpusPlayer.trainForDuration(corpusSec, "corpus_blended");
+      const waitEnd = Date.now() + (corpusSec + 6) * 1000;
+      while (!trainAllStopRequested && corpusPlayer.getState().training && Date.now() < waitEnd) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      if (trainAllStopRequested) corpusPlayer.stop();
+      trainAllCompletedStages = TRAIN_ALL_ARENA_CURRICULUM.length + 1;
+    }
+
+    if (!trainAllStopRequested) {
+      trainAllStage = `[${trainAllTotalStages}/${trainAllTotalStages}] Sleep Consolidation -> Disk Weights`;
+      const bbtBase = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+      const workingCtx = [chatPlayer.exportWorkingContextForSleep(), await arenaPlayer.exportWorkingContextForSleep()]
+        .filter(Boolean)
+        .join("\n")
+        .trim();
+      try {
+        await fetch(`${bbtBase}/sleep`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sleep: true,
+            evicted_text: workingCtx,
+            reason: "train_all_curriculum",
+            flush_kv: false,
+          }),
+          signal: AbortSignal.timeout(5000),
+        });
+        await fetch(`${bbtBase}/sleep`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sleep: false }),
+          signal: AbortSignal.timeout(3000),
+        });
+      } catch {
+        // backend optional in tests
+      }
+      trainAllCompletedStages = trainAllTotalStages;
+      trainAllStage = `Complete — trained ${trainAllGamesZipped} curriculum games + ${corpusSec}s corpora + sleep-consolidated weights`;
+    } else {
+      trainAllStage = `Stopped after ${trainAllGamesZipped} curriculum games (${trainAllCompletedStages}/${trainAllTotalStages} stages)`;
+    }
+  } finally {
+    trainAllRunning = false;
+    trainAllStopRequested = false;
+    if (prevMode === "chat") {
+      activeGameMode = "chat";
+      bodyStream.setActiveModeFilter("chat");
+      bodyStream.publishGame(chatPlayer.getState());
+    }
+  }
+}
 
 function currentGameState(): unknown {
   if (activeGameMode === "chat") return chatPlayer.getState();
@@ -291,6 +406,13 @@ export function startBodyServer(port: number): void {
         voiceName: detectMacVoice() || null,
         refereeMuted: bodyStream.isRefereeMuted(),
         activeGameMode,
+        trainAll: {
+          running: trainAllRunning,
+          stage: trainAllStage,
+          completedStages: trainAllCompletedStages,
+          totalStages: trainAllTotalStages,
+          gamesZipped: trainAllGamesZipped,
+        },
         game: currentGameState(),
         mech: bodyStream.latestMech(),
       }));
@@ -600,6 +722,60 @@ export function startBodyServer(port: number): void {
           bodyStream.publishGame(currentGameState());
           res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
           res.end(JSON.stringify({ ok: true, systemPrompt: updated, defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT }));
+        } catch (err: unknown) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+        }
+      });
+      return;
+    }
+
+    if (url === "/train-all" && (req.method === "GET" || req.method === "POST")) {
+      if (req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({
+          ok: true,
+          running: trainAllRunning,
+          stage: trainAllStage,
+          completedStages: trainAllCompletedStages,
+          totalStages: trainAllTotalStages,
+          gamesZipped: trainAllGamesZipped,
+        }));
+        return;
+      }
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 4096) req.destroy(); });
+      req.on("end", () => {
+        try {
+          const parsed = body.trim() ? JSON.parse(body) : {};
+          const wantStop = parsed.action === "stop" || (parsed.action !== "start" && trainAllRunning);
+          if (wantStop) {
+            trainAllStopRequested = true;
+            corpusPlayer.stop();
+            res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+            res.end(JSON.stringify({
+              ok: true,
+              running: false,
+              stopping: true,
+              stage: "Stopping Train All…",
+              completedStages: trainAllCompletedStages,
+              totalStages: trainAllTotalStages,
+              gamesZipped: trainAllGamesZipped,
+            }));
+            return;
+          }
+          const eps = typeof parsed.episodesPerGame === "number" ? Math.max(10, Math.min(1000, parsed.episodesPerGame)) : 100;
+          const cSec = typeof parsed.corpusSec === "number" ? Math.max(0, Math.min(300, parsed.corpusSec)) : 12;
+          void runTrainAllCurriculum(eps, cSec);
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({
+            ok: true,
+            running: true,
+            stage: trainAllStage || "Starting full curriculum training…",
+            completedStages: 0,
+            totalStages: TRAIN_ALL_ARENA_CURRICULUM.length + 2,
+            gamesZipped: 0,
+          }));
         } catch (err: unknown) {
           res.writeHead(400, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));

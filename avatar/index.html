@@ -108,6 +108,14 @@
     color: #fdba74; border-color: rgba(251, 146, 60, .44); background: rgba(58, 28, 12, .52);
   }
   .g-tab.flush-kv-tog:hover { background: rgba(88, 40, 14, .75); color: #ffedd5; }
+  .g-tab.train-all-tog {
+    color: #6ee7b7; border-color: rgba(16, 185, 129, .52); background: rgba(8, 52, 38, .62); font-weight: 600;
+  }
+  .g-tab.train-all-tog:hover { background: rgba(13, 82, 58, .85); color: #ecfdf5; }
+  .g-tab.train-all-tog.running {
+    background: rgba(16, 185, 129, .30); color: #fef08a; border-color: #34d399;
+    box-shadow: 0 0 14px rgba(16, 185, 129, .35);
+  }
   #ct-pane-wrap {
     display: none; flex: 1; min-height: 0; width: 100%; background: #03060a;
   }
@@ -476,6 +484,7 @@
       <button class="ws-btn ctx-ws" id="ctx-tab-btn" title="Inspect everything currently inside Lily's live context window">Context</button>
     </div>
     <div style="display:flex;align-items:center;gap:6px">
+      <button class="g-tab train-all-tog" id="train-all-btn" title="One-click full curriculum trainer: zips foundational words, preschool sets, dictionary/vocab, game theory, natural-language corpora, and sleep-consolidates into weights" style="margin-left:0">🚀 Train All</button>
       <button class="g-tab sleep-tog" id="force-sleep-btn" title="Consolidate working context into weights & save tensors to disk WITHOUT flushing the active KV window" style="margin-left:0">🌙 Force Sleep</button>
       <button class="g-tab flush-kv-tog" id="flush-kv-btn" title="Independently flush the active KV working window across Chat & Games without forcing sleep" style="margin-left:0">🧹 Flush KV</button>
       <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight & activation matrices" style="margin-left:0">🧠 W · A · ΔW</button>
@@ -497,6 +506,9 @@
         <option value="gt_ultimatum">🪙 4-Coin Ultimatum Split (Even / Greedy · Accept / Reject)</option>
       </optgroup>
       <optgroup label="🧸 Preschool Sets (Foundational)">
+        <option value="repeat_first_word">🥇 Repeat First Word (First Word in Sentence)</option>
+        <option value="repeat_last_word">🏁 Repeat Last Word (Last Word in Sentence)</option>
+        <option value="repeat_any_word">🎯 Repeat Any Word (Any Word in Sentence)</option>
         <option value="preschool_animals">🐾 Animals Set (Name Animals)</option>
         <option value="preschool_colors">🎨 Colors &amp; Shapes Set</option>
         <option value="preschool_foods">🍎 Foods &amp; Fruits Set</option>
@@ -1809,6 +1821,7 @@ eyeFile.addEventListener("change", () => { if (eyeFile.files[0]) giveToEye(eyeFi
 
 fetch("/config").then(r => r.json()).then(c => {
   localTtsAvailable = !!c.localTtsAvailable;
+  if (c.trainAll) applyTrainAllUI(c.trainAll);
   if (c.activeGameMode) setActiveTabUI(c.activeGameMode);
   setGamePaneOpen(true);
   if (c.game && c.game.active && (c.activeGameMode !== "chat" || c.game.gameKind === "chat")) {
@@ -1884,6 +1897,50 @@ const mechPanel = document.getElementById("mech-panel");
 const mechToggleBtn = document.getElementById("mech-toggle-btn");
 const forceSleepBtn = document.getElementById("force-sleep-btn");
 const flushKvBtn = document.getElementById("flush-kv-btn");
+const trainAllBtn = document.getElementById("train-all-btn");
+let trainAllActive = false;
+let trainAllPollTimer = null;
+
+function applyTrainAllUI(st) {
+  if (!st || !trainAllBtn) return;
+  trainAllActive = !!st.running;
+  trainAllBtn.classList.toggle("running", trainAllActive);
+  trainAllBtn.textContent = trainAllActive ? "⏹ Stop Train" : "🚀 Train All";
+  if (st.stage && turboBanner && (trainAllActive || String(st.stage).startsWith("Complete") || String(st.stage).startsWith("Stopped"))) {
+    turboBanner.textContent = `🚀 Train All · ${st.stage}`;
+    turboBanner.classList.add("visible");
+  }
+  if (trainAllActive && !trainAllPollTimer) {
+    trainAllPollTimer = setInterval(async () => {
+      try {
+        const r = await fetch("/train-all");
+        if (r.ok) {
+          const d = await r.json();
+          applyTrainAllUI(d);
+          if (!d.running && trainAllPollTimer) {
+            clearInterval(trainAllPollTimer);
+            trainAllPollTimer = null;
+          }
+        }
+      } catch { /* ignore */ }
+    }, 900);
+  }
+}
+
+if (trainAllBtn) {
+  trainAllBtn.addEventListener("click", async () => {
+    try {
+      const resp = await fetch("/train-all", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: trainAllActive ? "stop" : "start", episodesPerGame: 100, corpusSec: 12 }),
+      });
+      if (resp.ok) applyTrainAllUI(await resp.json());
+    } catch (err) {
+      console.error("train-all:", err);
+    }
+  });
+}
 let lilySleeping = false;
 let sleepBlend = 0;
 
@@ -2264,7 +2321,7 @@ function setActiveTabUI(mode, forceExitCt = false) {
       zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
     }
   }
-  if (mode !== "whisper_chess" && mode !== "charades_nav" && mode !== "telephone" && mode !== "word_bag" && mode !== "synonyms_antonyms" && mode !== "vocab_puzzle" && mode !== "define_and_recall" && mode !== "math_puzzle" && mode !== "word_count" && !String(mode || "").startsWith("preschool_") && !String(mode || "").startsWith("gt_")) {
+  if (mode !== "whisper_chess" && mode !== "charades_nav" && mode !== "telephone" && mode !== "word_bag" && mode !== "synonyms_antonyms" && mode !== "vocab_puzzle" && mode !== "define_and_recall" && mode !== "math_puzzle" && mode !== "word_count" && !String(mode || "").startsWith("repeat_") && !String(mode || "").startsWith("preschool_") && !String(mode || "").startsWith("gt_")) {
     setTwinOnStage(false);
   }
   const chessWrapEl = document.getElementById("chess-board-wrap");
@@ -2281,6 +2338,8 @@ function setActiveTabUI(mode, forceExitCt = false) {
       ? "Type a move or Sam scenario (e.g. left, south, stag, share, accept, greedy, unfair)…"
       : String(mode || "").startsWith("preschool_")
       ? "Type any word or custom category challenge to test Lily on this preschool set…"
+      : String(mode || "").startsWith("repeat_")
+      ? "Type any custom sentence to test Lily on repeating its first, last, or any word…"
       : mode === "word_count"
       ? "Type any custom sentence to have Lily count the exact number of words in it…"
       : mode === "telephone"
@@ -2315,6 +2374,9 @@ function setActiveTabUI(mode, forceExitCt = false) {
 const ALL_GAME_MODES = [
   "chat",
   "sam_and_lily",
+  "repeat_first_word",
+  "repeat_last_word",
+  "repeat_any_word",
   "gt_coordination",
   "gt_anticoordination",
   "gt_stag_hunt",
@@ -2936,8 +2998,8 @@ function renderArenaState(st) {
   const gk = st.gameKey || "charades_nav";
   if (currentMode === "chat") return; // keep Chat on screen when Arena warms in background!
   setActiveTabUI(gk);
-  const icon = gk === "sam_and_lily" ? "🗣️" : gk === "gt_coordination" ? "🎯" : gk === "gt_anticoordination" ? "🚪" : gk === "gt_stag_hunt" ? "🦌" : gk === "gt_iterated_pd" ? "🤝" : gk === "gt_ultimatum" ? "🪙" : gk === "preschool_animals" ? "🐾" : gk === "preschool_colors" ? "🎨" : gk === "preschool_foods" ? "🍎" : gk === "preschool_things" ? "🌳" : gk === "word_count" ? "🔢" : gk === "telephone" ? "📞" : gk === "word_bag" ? "🎒" : gk === "synonyms_antonyms" ? "🔄" : gk === "vocab_puzzle" ? "📖" : gk === "define_and_recall" ? "🧠" : gk === "math_puzzle" ? "🧮" : gk === "whisper_chess" ? "♟️" : gk === "family_social" ? "🏡" : gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
-  const tag = (gk === "sam_and_lily" || gk.startsWith("gt_") || gk.startsWith("preschool_") || gk === "word_count" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "vocab_puzzle" || gk === "define_and_recall" || gk === "math_puzzle" || gk === "whisper_chess" || gk === "family_social" || gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
+  const icon = gk === "sam_and_lily" ? "🗣️" : gk === "repeat_first_word" ? "🥇" : gk === "repeat_last_word" ? "🏁" : gk === "repeat_any_word" ? "🎯" : gk === "gt_coordination" ? "🎯" : gk === "gt_anticoordination" ? "🚪" : gk === "gt_stag_hunt" ? "🦌" : gk === "gt_iterated_pd" ? "🤝" : gk === "gt_ultimatum" ? "🪙" : gk === "preschool_animals" ? "🐾" : gk === "preschool_colors" ? "🎨" : gk === "preschool_foods" ? "🍎" : gk === "preschool_things" ? "🌳" : gk === "word_count" ? "🔢" : gk === "telephone" ? "📞" : gk === "word_bag" ? "🎒" : gk === "synonyms_antonyms" ? "🔄" : gk === "vocab_puzzle" ? "📖" : gk === "define_and_recall" ? "🧠" : gk === "math_puzzle" ? "🧮" : gk === "whisper_chess" ? "♟️" : gk === "family_social" ? "🏡" : gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
+  const tag = (gk === "sam_and_lily" || gk.startsWith("repeat_") || gk.startsWith("gt_") || gk.startsWith("preschool_") || gk === "word_count" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "vocab_puzzle" || gk === "define_and_recall" || gk === "math_puzzle" || gk === "whisper_chess" || gk === "family_social" || gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
   zTitle.innerHTML = `${icon} ${escapeHtml(st.title)} <span style="opacity:.6;font-weight:400">${tag}</span>`;
   zRoom.textContent = `${icon} ` + (st.room || "Arena");
   const stats = st.stats || {};
