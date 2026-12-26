@@ -384,7 +384,7 @@ def _neural_score_options_8421(
             data=json.dumps({"prompt": prompt, "options": list(options), "model": "biggest-lily-943m", "temperature": 0.68}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
-        raw = json.loads(urllib.request.urlopen(req, timeout=3.2).read().decode("utf-8"))
+        raw = json.loads(urllib.request.urlopen(req, timeout=9.5).read().decode("utf-8"))
         if raw.get("ok") and raw.get("best_option") in options:
             return str(raw["best_option"]), True
     except Exception:
@@ -504,11 +504,14 @@ def _auto_sleep_consolidate_ring_eviction_8421(evicted_entries: Sequence[Dict[st
     for ex in evicted_entries:
         pt = str(ex.get("partner_text") or "").strip()
         lt = str(ex.get("lily_text") or "").strip()
+        rt = _clean_referee_context_note(str(ex.get("referee_text") or ""))
         pn = str(ex.get("partner") or "Sam").strip()
         if pt:
             lines.append(f'"{pt}" said {pn}.')
         if lt:
             lines.append(f'Lily said, "{lt}"')
+        if rt and ex.get("game") not in _NO_REFEREE_CONTEXT_GAMES:
+            lines.append(f'"Referee note: {rt}" said the Referee.')
     if not lines:
         return False
     base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
@@ -531,16 +534,30 @@ def _auto_sleep_consolidate_ring_eviction_8421(evicted_entries: Sequence[Dict[st
         return False
 
 
+_NO_REFEREE_CONTEXT_GAMES: Tuple[str, ...] = ("telephone", "sam_and_lily")
+
+
+def _clean_referee_context_note(raw: str) -> str:
+    """Strip emoji/symbol badges and `[...]` tags so Referee notes enter BPE context as clean natural English."""
+    s = re.sub(r"\[[^\]]*\]", " ", str(raw or ""))
+    s = re.sub(r"[⚠️♟️⚡🌙🎯📖🧠🗣️]", " ", s)
+    s = s.replace("(-ΔW)", "").replace("/ -ΔW", "").replace("×", "x")
+    s = re.sub(r"\s+", " ", s).strip(" ·-")
+    return s[:155]
+
+
 def record_sam_lily_exchange(
     game_key: str,
     partner_name: str,
     partner_text: str,
     lily_text: str,
     turn_factor: float,
+    referee_note: str = "",
 ) -> Dict[str, Any]:
     st = load_sam_lily_state()
     clean_p = re.sub(r"\s+", " ", (partner_text or "")).strip()[:160]
     clean_l = re.sub(r"\s+", " ", (lily_text or "")).strip()[:160]
+    clean_r = _clean_referee_context_note(referee_note)
     if not clean_l:
         return st
     st["turns_together"] = int(st.get("turns_together", 0)) + 1
@@ -549,9 +566,15 @@ def record_sam_lily_exchange(
     if clean_p:
         st["last_partner_speech"] = clean_p
     st["last_lily_speech"] = clean_l
+    if clean_r:
+        st["last_referee_note"] = clean_r
     by_g = dict(st.get("last_lily_by_game") or {})
     by_g[game_key] = clean_l
     st["last_lily_by_game"] = by_g
+    ref_by_g = dict(st.get("last_referee_by_game") or {})
+    if clean_r:
+        ref_by_g[game_key] = clean_r
+    st["last_referee_by_game"] = ref_by_g
     ring = list(st.get("dialogue_ring") or [])
     ring.append(
         {
@@ -559,6 +582,7 @@ def record_sam_lily_exchange(
             "partner": partner_name or "Sam",
             "partner_text": clean_p,
             "lily_text": clean_l,
+            "referee_text": clean_r,
             "factor": round(float(turn_factor), 4),
         }
     )
@@ -627,37 +651,49 @@ def build_sam_history_messages(
     if mem_note:
         msgs.append({"role": "system", "content": mem_note})
 
-    # 1. Include up to 2 prior persisted exchanges from this same game when starting or continuing
+    # 1. Include up to 2 prior persisted exchanges (including Referee notes!) from this same game when starting or continuing
     same_ring = [e for e in (st.get("dialogue_ring") or []) if e.get("game") == game_key][-2:]
-    live_pairs: List[Tuple[str, str]] = []
-    cur_p = ""
+    live_events: List[Tuple[str, str]] = []
     last_live_lily = ""
-    for t in live_transcript:
+    for idx_t, t in enumerate(live_transcript):
         spk = t.get("speaker")
         txt = re.sub(r"\s+", " ", str(t.get("text") or "")).strip()
         if not txt:
             continue
         if spk in ("sam", "twin"):
-            cur_p = txt[:130]
+            live_events.append(("assistant", txt[:130]))
         elif spk == "lily":
             last_live_lily = txt[:130]
-            live_pairs.append((cur_p, last_live_lily))
-            cur_p = ""
+            live_events.append(("lily", last_live_lily))
+        elif spk == "narrator" and idx_t > 0 and game_key not in _NO_REFEREE_CONTEXT_GAMES:
+            clean_ref = _clean_referee_context_note(txt)
+            if clean_ref:
+                live_events.append(("referee", clean_ref))
 
-    if not live_pairs:
+    if not any(kind in ("assistant", "lily") for kind, _ in live_events):
         for ex in same_ring:
             pt = str(ex.get("partner_text") or "").strip()[:120]
             lt = str(ex.get("lily_text") or "").strip()[:120]
+            rt = _clean_referee_context_note(str(ex.get("referee_text") or ""))
             if pt:
                 msgs.append({"role": "assistant", "content": pt})
             if lt:
-                msgs.append({"role": "user", "content": f'Lily replied: "{lt}"'})
+                ref_suffix = f" Referee note: {rt}" if (rt and game_key not in _NO_REFEREE_CONTEXT_GAMES) else ""
+                msgs.append({"role": "user", "content": f'Lily replied: "{lt}".{ref_suffix}'.strip()})
     else:
-        for pt, lt in live_pairs[-3:]:
-            if pt:
-                msgs.append({"role": "assistant", "content": pt})
-            if lt:
-                msgs.append({"role": "user", "content": f'Lily said: "{lt}"'})
+        pending_user_parts: List[str] = []
+        for kind, val in live_events[-7:]:
+            if kind == "assistant":
+                if pending_user_parts:
+                    msgs.append({"role": "user", "content": " ".join(pending_user_parts)})
+                    pending_user_parts = []
+                msgs.append({"role": "assistant", "content": val})
+            elif kind == "lily":
+                pending_user_parts.append(f'Lily said: "{val}".')
+            elif kind == "referee":
+                pending_user_parts.append(f"Referee note: {val}")
+        if pending_user_parts:
+            msgs.append({"role": "user", "content": " ".join(pending_user_parts)})
 
     heard_lily = last_live_lily or str((st.get("last_lily_by_game") or {}).get(game_key) or "").strip()[:120]
     return msgs, heard_lily
@@ -3227,14 +3263,21 @@ class CustomMenagerieEnv:
             d = self.data
             b: MiniChessBoard = d["board"]
             cp_now = b.eval_white_cp() - int(d["start_cp"])
-            legal_n = len(b.legal_moves())
+            legal_mvs = b.legal_moves()
+            legal_n = len(legal_mvs)
             ent = round(__import__("math").log2(max(2, legal_n)), 2)
             rung = int(d.get("hint_rung", 0))
             rung_lbl = HINT_RUNG_LABELS.get(rung, HINT_RUNG_LABELS[0])
+            w_p = str(d.get("last_whisper_piece", "N"))
+            piece_mvs = [m for m in legal_mvs if m[2] == w_p] or legal_mvs
+            legal_piece_str = ", ".join(_move_english(m) for m in piece_mvs[:8])
             return {
                 "mode": f"Whisper Chess · {rung_lbl} vs {d['engine_elo']} Elo",
                 "roles": f"Brain Source: {d.get('last_brain_source', 'Oracle')} -> Lily (943M Neural Hand) vs {d['engine_elo']} Elo Engine",
                 "chess_fen": b.to_fen_rows(),
+                "board_english": b.english_summary(),
+                "legal_piece_moves": legal_piece_str,
+                "last_whisper_word": d.get("last_whisper_word", "knight"),
                 "last_white_uci": d["last_white_uci"],
                 "last_black_uci": d["last_black_uci"],
                 "engine_elo": d["engine_elo"],
@@ -3246,7 +3289,7 @@ class CustomMenagerieEnv:
                 "brain_source": d.get("last_brain_source", "Oracle Teacher"),
                 "eval_cp": cp_now,
                 "row1_label": "🎓 Hint Ladder:",
-                "row1_val": f"{rung_lbl} · Last Adviser: {d.get('last_brain_source', 'Oracle Teacher')}",
+                "row1_val": f"{rung_lbl} · Last Adviser: {d.get('last_brain_source', 'Oracle Teacher')} · Sam earns ×1.10/×1.25 for chess terms & moves!",
                 "row2_label": "🤖 Opponent Elo:",
                 "row2_val": f"{d['engine_elo']} Elo (Level {d['level']} · Peak {d['peak_elo']} Elo) · Whisper '{d['last_whisper_word']}' (3.0b < {ent}b) · Avg CPL: {round(d['total_cpl'] / max(1, d['white_moves_played']))} cp",
                 "row3_label": "♟️ Board Eval:",
@@ -3609,10 +3652,10 @@ class CustomMenagerieEnv:
                 legal_mvs = b.legal_moves()
                 shuf_mvs = list(legal_mvs)
                 self.rng.shuffle(shuf_mvs)
-                # Keep option count <= 14 for sub-250ms interactive KV scoring!
-                if len(shuf_mvs) > 14:
-                    top_set = [mv for mv, _ in ranked[:7]]
-                    rest = [m for m in shuf_mvs if m not in top_set][:7]
+                # Keep option count <= 8 for sub-500ms interactive KV scoring without socket timeouts!
+                if len(shuf_mvs) > 8:
+                    top_set = [mv for mv, _ in ranked[:4]]
+                    rest = [m for m in shuf_mvs if m not in top_set][:4]
                     shuf_mvs = top_set + rest
                     self.rng.shuffle(shuf_mvs)
                 brain_opts = [_move_english(m) for m in shuf_mvs]
@@ -4453,17 +4496,29 @@ class CustomMenagerieEnv:
                 return "Stalemate on the board!", 0, "Draw!"
             eval_map = {_move_uci(mv): cp for mv, cp in ranked}
             best_mv, best_cp = ranked[0]
+            d["last_best_move_english"] = _move_english(best_mv)
 
             chosen_mv = None
             clean_user = re.sub(r"!rung[04+]?[^\s]*", "", user_hint, flags=re.I).strip()
             low_user = clean_user.lower()
-            uci_m = re.search(r"\b([a-h][1-8])\s*(?:to|-|x|takes)?\s*([a-h][1-8])\b", (low_user + " " + low).strip())
+            both_low = (low_user + " " + low).strip()
+            # 1. Match explicit 2-square coordinate (`g1 to f3`, `g1-f3`, `g1f3`)
+            uci_m = re.search(r"\b([a-h][1-8])\s*(?:to|-|x|takes)?\s*([a-h][1-8])\b", both_low)
             if uci_m:
                 want_u = uci_m.group(1) + uci_m.group(2)
                 for mv, _ in ranked:
                     if _move_uci(mv)[:4] == want_u:
                         chosen_mv = mv
                         break
+            # 2. Match natural piece + destination square (`knight to f3`, `bishop takes f7`, `pawn e5`)
+            if chosen_mv is None:
+                dest_m = re.findall(r"\b(pawn|knight|bishop|rook|queen|king)\b[^.!?]{0,24}?\b([a-h][1-8])\b", both_low)
+                if dest_m:
+                    p_spoken, sq_dst = dest_m[-1]
+                    p_code_sp = next((k for k, v in CHESS_PIECE_NAMES.items() if v == p_spoken), "")
+                    cands_dst = [mv for mv, _ in ranked if mv[2] == p_code_sp and _sq_alg(*mv[1]) == sq_dst]
+                    if cands_dst:
+                        chosen_mv = cands_dst[0]
 
             used_neural_hand = False
             if chosen_mv is None:
@@ -4473,12 +4528,12 @@ class CustomMenagerieEnv:
                     if p_nm in low_user:
                         w_piece = p_let
                         break
-                # Candidate pool: at Rung 0-1 focus on whispered piece moves; at Rungs 2-4 include full shuffled board options
-                rung_now = int(d.get("hint_rung", 0))
                 same_p = [mv for mv in b.legal_moves() if mv[2] == w_piece]
                 pool = list(same_p) if same_p else list(b.legal_moves())
-                if len(pool) > 12:
-                    pool = pool[:12]
+                if len(pool) > 8:
+                    top_p = [mv for mv, _ in ranked if mv in pool][:4]
+                    rest_p = [m for m in pool if m not in top_p][:4]
+                    pool = top_p + rest_p
                 self.rng.shuffle(pool)
                 hand_opts = [_move_english(m) for m in pool]
                 hand_prompt = (
@@ -4487,15 +4542,13 @@ class CustomMenagerieEnv:
                     "You are Lily (The Hand). Pick White's best legal chess move without hanging your piece:\n"
                     "Lily plays: "
                 )
-                if d.get("fast_headless", False):
-                    # Fast headless Turbo Zip approximation
-                    chosen_mv = next((mv for mv, _ in ranked if mv in pool), best_mv)
+                picked_hand_str, used_neural_hand = _neural_score_options_8421(
+                    hand_prompt, hand_opts, fast_headless=bool(d.get("fast_headless", False))
+                )
+                if used_neural_hand and picked_hand_str in hand_opts:
+                    chosen_mv = pool[hand_opts.index(picked_hand_str)]
                 else:
-                    picked_hand_str, used_neural_hand = _neural_score_options_8421(hand_prompt, hand_opts)
-                    if used_neural_hand and picked_hand_str in hand_opts:
-                        chosen_mv = pool[hand_opts.index(picked_hand_str)]
-                    else:
-                        chosen_mv = pool[0]
+                    chosen_mv = pool[0]
 
             cpl = max(0, int(best_cp - eval_map[_move_uci(chosen_mv)]))
             d["total_cpl"] += cpl
@@ -5087,6 +5140,8 @@ def verify_speech_action_consistency(
 
 
 _DAEMON_FULL_VALIDATION_DICT: set[str] | None = None
+_DAEMON_HAS_SYSTEM_DICT: bool = False
+_DAEMON_FAKER_NAMES: set[str] | None = None
 _KNOWN_VALID_PROPER_AND_CONTRACTIONS = {
     "lily", "sam", "clara", "arthur", "nana", "rose", "evelyn", "marcus", "maya", "leo",
     "tobias", "iris", "noah", "hannah", "chloe", "devon", "james", "scarlet", "mustard",
@@ -5098,14 +5153,73 @@ _KNOWN_VALID_PROPER_AND_CONTRACTIONS = {
     "cant", "couldnt", "wouldnt", "shouldnt", "wont", "isnt", "arent", "wasnt", "werent",
     "hasnt", "havent", "hadnt",
 }
+_FAKER_CITY_SUFFIXES: Tuple[str, ...] = (
+    "borough", "chester", "burgh", "ville", "shire", "mouth", "haven",
+    "town", "land", "berg", "bury", "view", "port", "stad", "furt", "fort", "side", "ton",
+)
+
+
+def _get_faker_names_daemon() -> set[str]:
+    """Load the full Faker proper-name lexicon (`faker.providers.person` + `address` + exported `faker-names.txt`)."""
+    global _DAEMON_FAKER_NAMES
+    if _DAEMON_FAKER_NAMES is not None:
+        return _DAEMON_FAKER_NAMES
+    names: set[str] = set()
+
+    def _harvest(items: Any) -> None:
+        if isinstance(items, dict):
+            seq = items.keys()
+        elif isinstance(items, (list, tuple, set, frozenset)):
+            seq = items
+        else:
+            return
+        for item in seq:
+            for tok in re.findall(r"[A-Za-z']+", str(item)):
+                w = tok.strip("'").lower()
+                if len(w) >= 2 and w.isalpha():
+                    names.add(w)
+
+    try:
+        from faker.providers.person.en_US import Provider as _P_US
+        from faker.providers.person.en import Provider as _P_EN
+        for _P in (_P_US, _P_EN):
+            for attr in (
+                "first_names", "first_names_male", "first_names_female", "first_names_nonbinary",
+                "last_names", "last_names_male", "last_names_female", "last_names_nonbinary",
+            ):
+                _harvest(getattr(_P, attr, None))
+    except Exception:
+        pass
+    try:
+        from faker.providers.address.en_US import Provider as _A_US
+        from faker.providers.address.en import Provider as _A_EN
+        for _A in (_A_US, _A_EN):
+            for attr in ("countries", "states", "city_prefixes"):
+                _harvest(getattr(_A, attr, None))
+    except Exception:
+        pass
+
+    static_txt = Path(__file__).resolve().parents[2] / "src" / "games" / "faker-names.txt"
+    if static_txt.is_file():
+        try:
+            with static_txt.open("r", encoding="utf-8", errors="ignore") as fh:
+                for ln in fh:
+                    w = ln.strip().lower()
+                    if w:
+                        names.add(w)
+        except Exception:
+            pass
+    _DAEMON_FAKER_NAMES = names
+    return _DAEMON_FAKER_NAMES
 
 
 def _get_full_validation_dict_daemon() -> set[str]:
-    """Load full case-folded macOS `/usr/share/dict/words` + `/usr/share/dict/connectives` (`234,456+` words of all lengths)."""
-    global _DAEMON_FULL_VALIDATION_DICT
+    """Load full case-folded macOS `/usr/share/dict/words` + `/usr/share/dict/connectives` + Faker proper-name sets."""
+    global _DAEMON_FULL_VALIDATION_DICT, _DAEMON_HAS_SYSTEM_DICT
     if _DAEMON_FULL_VALIDATION_DICT is not None:
         return _DAEMON_FULL_VALIDATION_DICT
     words = set(_KNOWN_VALID_PROPER_AND_CONTRACTIONS)
+    sys_cnt = 0
     for dp in (Path("/usr/share/dict/words"), Path("/usr/share/dict/web2"), Path("/usr/share/dict/connectives")):
         if dp.is_file():
             try:
@@ -5114,8 +5228,11 @@ def _get_full_validation_dict_daemon() -> set[str]:
                         w = ln.strip().lower()
                         if w:
                             words.add(w)
+                            sys_cnt += 1
             except Exception:
                 pass
+    _DAEMON_HAS_SYSTEM_DICT = sys_cnt >= 5000
+    words |= _get_faker_names_daemon()
     _DAEMON_FULL_VALIDATION_DICT = words
     return _DAEMON_FULL_VALIDATION_DICT
 
@@ -5128,7 +5245,7 @@ def detect_non_dictionary_tokens(
 ) -> Tuple[int, str, List[str]]:
     """Tokenize every word in `utterance` and penalize (`-12` / `-15`) if any token is not in the English dictionary!"""
     full_d = _get_full_validation_dict_daemon()
-    if len(full_d) < 1000:
+    if not _DAEMON_HAS_SYSTEM_DICT:
         return (0, "", [])
     allow_set = {
         m.strip("'").lower()
@@ -5189,6 +5306,9 @@ def detect_non_dictionary_tokens(
             or (w.endswith("est") and len(w) > 4 and (w[:-3] in full_d or w[:-2] in full_d))
             or (w.endswith("ly") and len(w) > 3 and w[:-2] in full_d)
         ):
+            continue
+        faker_s = _get_faker_names_daemon()
+        if any(w.endswith(cs) and len(w) > len(cs) + 2 and (w[: -len(cs)] in faker_s or w[: -len(cs)] in full_d) for cs in _FAKER_CITY_SUFFIXES):
             continue
         if raw_t.strip("'") not in bad_tokens:
             bad_tokens.append(raw_t.strip("'"))
@@ -5356,6 +5476,41 @@ def verify_sam_partner_helpfulness(
                         str(d.get("sam_teacher_target", "")),
                     )
     return 0, "", ""
+
+
+_SAM_CHESS_TERMS_RE = re.compile(
+    r"\b(pawns?|knights?|bishops?|rooks?|queens?|kings?|chess|chessboard|checkmate|check|stalemate|castle|castling|forks?|pins?|skewers?|gambits?|openings?|middlegames?|endgames?|diagonals?|files?|ranks?|outposts?|captures?|develop|tempo)\b",
+    re.I,
+)
+_SAM_CHESS_MOVE_RE = re.compile(
+    r"\b(?:[a-h][1-8]\s*(?:to|-|x|takes)\s*[a-h][1-8]|(?:pawn|knight|bishop|rook|queen|king)\s+(?:on\s+[a-h][1-8]\s+)?(?:to|takes|on|at)\s+[a-h][1-8]|[NBRQK]?x?[a-h][1-8])\b",
+    re.I,
+)
+
+
+def score_sam_chess_mentions(game_key: str, sam_utterance: str) -> Tuple[int, str]:
+    """Reward Sam (+5 / ×1.10 for chess terms like 'pawn'; +10 / ×1.25 for concrete chess moves/squares) on the shared 943.41M brain!"""
+    if game_key not in ("whisper_chess", "sam_and_lily"):
+        return (0, "")
+    clean = re.sub(r"\[[^\]]*\]", " ", sam_utterance or "").strip()
+    if not clean:
+        return (0, "")
+    move_hits = _SAM_CHESS_MOVE_RE.findall(clean)
+    term_hits = [m.group(0).lower() for m in _SAM_CHESS_TERMS_RE.finditer(clean)]
+    uniq_terms = list(dict.fromkeys(term_hits))
+    if move_hits and uniq_terms:
+        mv_s = move_hits[0].strip()
+        return (
+            10,
+            f"♟️ Sam chess move bonus (+10 pts / ×1.25 factor on shared brain) — named move '{mv_s}' & chess terms ({', '.join(uniq_terms[:3])})!",
+        )
+    if uniq_terms or move_hits:
+        what_s = ", ".join(uniq_terms[:3]) if uniq_terms else move_hits[0].strip()
+        return (
+            5,
+            f"♟️ Sam chess vocabulary bonus (+5 pts / ×1.10 factor on shared brain) — used chess terms ({what_s})!",
+        )
+    return (0, "")
 
 
 def _delta_to_mult_factor(delta: int) -> float:
@@ -5909,6 +6064,13 @@ class LiveArenaSession:
                 delta = min(delta, sam_pen)
                 mismatch_pen = sam_pen
                 mismatch_note = sam_warn
+            else:
+                # Reward Sam whenever he speaks valid chess moves or chess terms ('pawn', 'knight', squares, etc.) without repeating himself!
+                chess_bonus, chess_bonus_note = score_sam_chess_mentions(self.game_key, action)
+                if chess_bonus > 0:
+                    delta = max(delta, chess_bonus)
+                    if chess_bonus_note and not verdict_note:
+                        action_note = f"{action_note} · {chess_bonus_note}".strip(" ·")
 
         if spk_tag == "lily" and not is_headless:
             allow_txt = (
@@ -6027,12 +6189,16 @@ class LiveArenaSession:
                 (t for t in reversed(self.transcript) if t.get("speaker") in ("sam", "twin")),
                 None,
             )
+            combined_ref = " · ".join(
+                part for part in (bleed_note, mismatch_note, action_note, verdict_note) if part
+            )
             record_sam_lily_exchange(
                 self.game_key,
                 str((prev_partner_turn or {}).get("name") or "Sam"),
                 str((prev_partner_turn or {}).get("text") or ""),
                 action,
                 turn_factor,
+                referee_note=combined_ref,
             )
 
         if self.done:
@@ -6090,6 +6256,8 @@ class LiveArenaSession:
         if delta < 0:
             if spk_tag in ("sam", "twin") and sam_corr_target:
                 snap_out["target_text"] = sam_corr_target
+            elif self.game_key == "whisper_chess" and self.custom_env and self.custom_env.data.get("last_best_move_english"):
+                snap_out["target_text"] = f"I play {self.custom_env.data['last_best_move_english']}!"
             elif self.done:
                 snap_out["target_text"] = self._post_round_teacher_target()
         return snap_out
@@ -6155,8 +6323,15 @@ class LiveArenaSession:
             return cached
         base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
         try:
-            last_line = self.transcript[-1]["text"][:110] if self.transcript else self.game_key
-            q_probe = urllib.parse.quote(f'"{last_line}" said Sam.\nLily said, "')
+            last_line = next((t["text"][:100] for t in reversed(self.transcript) if t["speaker"] in ("sam", "twin")), self.game_key)
+            last_ref = next(
+                (_clean_referee_context_note(t["text"])[:85] for i, t in enumerate(reversed(self.transcript)) if t["speaker"] == "narrator" and i < len(self.transcript) - 1),
+                "",
+            )
+            if not last_ref and self.game_key not in _NO_REFEREE_CONTEXT_GAMES:
+                last_ref = str((load_sam_lily_state().get("last_referee_by_game") or {}).get(self.game_key) or "")[:85]
+            ref_line = f'\n"Referee note: {last_ref}" said the Referee.' if (last_ref and self.game_key not in _NO_REFEREE_CONTEXT_GAMES) else ""
+            q_probe = urllib.parse.quote(f'"{last_line}" said Sam.{ref_line}\nLily said, "')
             raw = json.loads(urllib.request.urlopen(f"{base}/fast_readout?probe={q_probe}", timeout=0.45).read().decode("utf-8"))
             if raw.get("ok"):
                 self._cached_fast_readout = raw
@@ -6211,6 +6386,15 @@ class LiveArenaSession:
         """2,000+ games/sec neural move scoring using Lily's live :8421 readout distribution + ΔW (zero per-turn HTTP stall, zero oracle!)."""
         last_partner = next((t["text"] for t in reversed(self.transcript) if t["speaker"] in ("sam", "twin")), "")
         clean_p = re.sub(r"\[[^\]]*\]", "", last_partner).strip()[:160]
+        if self.game_key not in _NO_REFEREE_CONTEXT_GAMES:
+            live_ref = next(
+                (_clean_referee_context_note(t["text"]) for idx, t in enumerate(self.transcript) if idx > 0 and t["speaker"] == "narrator" and t.get("text")),
+                "",
+            )
+            if not live_ref:
+                live_ref = str((load_sam_lily_state().get("last_referee_by_game") or {}).get(self.game_key) or "")
+            if live_ref:
+                clean_p = f"{clean_p} Referee note: {live_ref[:110]}".strip()
         b = self._board_summary()
         ro = fast_readout or self._fetch_fast_readout_8421()
         w_lp: Dict[str, float] = ro.get("word_logp") or {}
@@ -6418,6 +6602,7 @@ class LiveArenaSession:
         saved_new = 0
         best_replay: List[Dict[str, Any]] = []
         best_board: Dict[str, Any] = {}
+        winning_sleep_snippets: List[str] = []
 
         global _TURBO_CHESS_LADDER_CACHE, _TURBO_CHARADES_LADDER_CACHE, _TURBO_TELEPHONE_LADDER_CACHE, _TURBO_WORD_BAG_LADDER_CACHE, _TURBO_SYN_ANT_LADDER_CACHE, _TURBO_VOCAB_PUZZLE_LADDER_CACHE, _TURBO_DEFINE_RECALL_LADDER_CACHE, _TURBO_MATH_PUZZLE_LADDER_CACHE, _TURBO_WORD_COUNT_LADDER_CACHE, _TURBO_PRESCHOOL_LADDER_CACHE, _TURBO_SOCIAL_STATE_CACHE, _TURBO_DYADIC_STATE_CACHE
         _TURBO_CHESS_LADDER_CACHE = dict(load_chess_ladder())
@@ -6449,7 +6634,7 @@ class LiveArenaSession:
                     if ep_delta > 0:
                         bpe_lines: List[str] = []
                         lily_seen = 0
-                        for turn in self.transcript:
+                        for turn_i, turn in enumerate(self.transcript):
                             if turn["speaker"] in ("sam", "twin"):
                                 u = turn["text"].replace('"', "'").strip()
                                 v = "asked" if u.endswith("?") else "said"
@@ -6461,18 +6646,27 @@ class LiveArenaSession:
                                 else:
                                     bpe_lines.append(f'Lily said, "{u}"')
                                 lily_seen += 1
+                            elif turn["speaker"] == "narrator" and turn_i > 0 and self.game_key not in _NO_REFEREE_CONTEXT_GAMES:
+                                r_clean = _clean_referee_context_note(turn.get("text", "")).replace('"', "'")
+                                if r_clean:
+                                    bpe_lines.append(f'"Referee note: {r_clean}" said the Referee.')
                         if len(bpe_lines) >= 2:
+                            bpe_joined = "\n".join(bpe_lines)
                             fh.write(
                                 json.dumps(
                                     {
                                         "game": self.game_key,
                                         "reward_points": ep_delta,
-                                        "bpe_dialogue": "\n".join(bpe_lines) + "\n\n",
+                                        "bpe_dialogue": bpe_joined + "\n\n",
                                     }
                                 )
                                 + "\n"
                             )
                             saved_new += 1
+                            if len(winning_sleep_snippets) < 6:
+                                winning_sleep_snippets.append(bpe_joined)
+                            else:
+                                winning_sleep_snippets[saved_new % 6] = bpe_joined
                         best_replay = list(self.transcript)
                         best_board = self._board_summary()
         finally:
@@ -6513,7 +6707,26 @@ class LiveArenaSession:
             save_word_count_ladder(wc_final, force_disk=True)
             save_preschool_set_ladder(pre_final, force_disk=True)
             save_social_state(social_final, force_disk=True)
-            if pending_zip_ev and _auto_sleep_consolidate_ring_eviction_8421(pending_zip_ev):
+            if winning_sleep_snippets and os.environ.get("KINDERA_MUTE") != "1":
+                try:
+                    base_u = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
+                    req_z = urllib.request.Request(
+                        f"{base_u}/sleep",
+                        data=json.dumps(
+                            {
+                                "sleep": True,
+                                "evicted_text": "\n\n".join(winning_sleep_snippets),
+                                "reason": f"turbo_zip_winners_{self.game_key}",
+                            }
+                        ).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    urllib.request.urlopen(req_z, timeout=1.8).read()
+                    dyadic_final["auto_sleep_consolidations"] = int(dyadic_final.get("auto_sleep_consolidations", 0)) + 1
+                except Exception:
+                    pass
+            elif pending_zip_ev and _auto_sleep_consolidate_ring_eviction_8421(pending_zip_ev):
                 dyadic_final["auto_sleep_consolidations"] = int(dyadic_final.get("auto_sleep_consolidations", 0)) + 1
             save_sam_lily_state(dyadic_final, force_disk=True)
 
@@ -6549,19 +6762,28 @@ class LiveArenaSession:
         for ex in ring:
             pt = str(ex.get("partner_text") or "").strip()
             lt = str(ex.get("lily_text") or "").strip()
+            rt = _clean_referee_context_note(str(ex.get("referee_text") or ""))
             if pt:
                 lines.append(f'"{pt}" said Sam.')
             if lt:
                 lines.append(f'Lily said, "{lt}"')
-        for t in self.transcript:
+            if rt and ex.get("game") not in _NO_REFEREE_CONTEXT_GAMES:
+                lines.append(f'"Referee note: {rt}" said the Referee.')
+        for idx_t, t in enumerate(self.transcript):
             sp = t.get("speaker")
             tx = str(t.get("text") or "").strip()
             if sp in ("sam", "twin") and tx:
                 lines.append(f'"{tx}" said Sam.')
             elif sp == "lily" and tx:
                 lines.append(f'Lily said, "{tx}"')
+            elif sp == "narrator" and idx_t > 0 and tx and self.game_key not in _NO_REFEREE_CONTEXT_GAMES:
+                rc = _clean_referee_context_note(tx)
+                if rc:
+                    lines.append(f'"Referee note: {rc}" said the Referee.')
         st["dialogue_ring"] = []
         st["last_lily_by_game"] = {}
+        st["last_referee_by_game"] = {}
+        st["last_referee_note"] = ""
         st["last_partner_speech"] = ""
         st["last_lily_speech"] = ""
         save_sam_lily_state(st, force_disk=True)

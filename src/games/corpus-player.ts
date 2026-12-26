@@ -20,6 +20,7 @@ export type CorpusModeKey =
   | "corpus_lexicon"
   | "corpus_instruct"
   | "corpus_simplewiki"
+  | "corpus_chess"
   | "corpus_sel_code";
 
 export const VALID_CORPUS_MODES = new Set<CorpusModeKey>([
@@ -31,6 +32,7 @@ export const VALID_CORPUS_MODES = new Set<CorpusModeKey>([
   "corpus_lexicon",
   "corpus_instruct",
   "corpus_simplewiki",
+  "corpus_chess",
   "corpus_sel_code",
 ]);
 
@@ -88,6 +90,13 @@ export const CORPUS_META: Record<
     icon: "🌐",
     badge: "Encyclopedic Articles (362 MB)",
     provenance: "~/.cache/sel/simplewiki-latest-pages-articles.xml.bz2 · Clear factual Simple English knowledge",
+  },
+  corpus_chess: {
+    title: "CHESS FUNDAMENTALS, OPENINGS & TACTICS CORPUS",
+    icon: "♟️",
+    badge: "Legal Board Rules & Tactical Solver",
+    provenance:
+      "Piece movement rules (pawn, knight, bishop, rook, queen, king), center control, forks, pins, check evasion, & checkmates",
   },
   corpus_sel_code: {
     title: "SEL & CODE COMPILER CORPUS (OPTIONAL)",
@@ -384,6 +393,7 @@ class TimedCorpusController {
           corpus_lexicon: "What is a synonym and an antonym for 'brave'?",
           corpus_instruct: "Explain in one clear sentence why lanterns are useful at night.",
           corpus_simplewiki: "Share one clear fact about rivers or oceans.",
+          corpus_chess: "In chess, how does a pawn move and capture, and where should we develop our knight from g1?",
           corpus_sel_code: "Does `net = embed(V, 64) >> ffn(64, 128) >> out(64, V)` compile?",
         };
         const probeQ = probePrompts[this.state.corpusKey] || probePrompts.corpus_blended;
