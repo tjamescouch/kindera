@@ -610,7 +610,11 @@ class ArenaGameController {
       ? cleanRefText(String((this.state.board.persistent_recent_turns as Array<Record<string, unknown>>).slice(-1)[0]?.referee_text || ""))
       : "";
     const combinedRefStr = recentRefNotes.length > 0 ? recentRefNotes.join(" · ") : persistedLastRef;
-    const refNotice = (combinedRefStr && this.state.gameKey !== "telephone" && !(this.state.gameKey === "define_and_recall" && Boolean(this.state.board.post_sleep_recall_only)))
+    const excludeRefInMode =
+      this.state.gameKey === "telephone" ||
+      this.state.gameKey === "sam_and_lily" ||
+      (this.state.gameKey === "define_and_recall" && Boolean(this.state.board.post_sleep_recall_only));
+    const refNotice = (combinedRefStr && !excludeRefInMode)
       ? ` Referee note: ${combinedRefStr}.`
       : "";
     const lastSam = lastPartnerTurn?.text || "";
@@ -687,6 +691,7 @@ class ArenaGameController {
     // CRITICAL: When `isPostSleepRecallOnly` is true (after Define & Recall's sleep cycle) or after Force Sleep flush,
     // pre-sleep turns are 100% FLUSHED from the prompt so Lily cannot cheat from short-term prompt context!
     const threadedDialogue: Array<{ role: string; content: string }> = [];
+    const includeRefInThread = this.state.gameKey !== "sam_and_lily";
     if (!isPostSleepRecallOnly && this.state.gameKey !== "telephone" && this.state.gameKey !== "word_bag") {
       const livePairs: Array<{ p: string; l: string; r: string }> = [];
       let pendingPartner = "";
@@ -696,11 +701,11 @@ class ArenaGameController {
         const t = postCutoff[i];
         if (t.speaker === "sam" || t.speaker === "twin") {
           const cleanP = t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 140);
-          pendingPartner = pendingRefs.length > 0
+          pendingPartner = (includeRefInThread && pendingRefs.length > 0)
             ? `${cleanP} (Referee note: ${pendingRefs.slice(-1)[0]})`
             : cleanP;
           pendingRefs = [];
-        } else if (t.speaker === "narrator" && i > 0 && t.text.trim()) {
+        } else if (includeRefInThread && t.speaker === "narrator" && i > 0 && t.text.trim()) {
           const cr = cleanRefText(t.text);
           if (cr) {
             if (livePairs.length > 0 && !pendingPartner) {
@@ -724,7 +729,7 @@ class ArenaGameController {
         for (const rt of (board.persistent_recent_turns as Array<Record<string, unknown>>).slice(-2)) {
           const pt = String(rt.partner_text || "").replace(/\s+/g, " ").trim().slice(0, 130);
           const lt = String(rt.lily_text || "").replace(/\s+/g, " ").trim().slice(0, 130);
-          const rf = cleanRefText(String(rt.referee_text || ""));
+          const rf = includeRefInThread ? cleanRefText(String(rt.referee_text || "")) : "";
           if (pt && lt) {
             threadedDialogue.push({ role: "user", content: rf ? `${pt} (Referee note: ${rf})` : pt });
             threadedDialogue.push({ role: "assistant", content: lt });
@@ -732,7 +737,7 @@ class ArenaGameController {
         }
       } else {
         for (const pr of livePairs.slice(-3)) {
-          const pWithRef = pr.r ? `${pr.p} (Referee note: ${pr.r})`.trim() : pr.p;
+          const pWithRef = (includeRefInThread && pr.r) ? `${pr.p} (Referee note: ${pr.r})`.trim() : pr.p;
           if (pWithRef) threadedDialogue.push({ role: "user", content: pWithRef });
           if (pr.l) threadedDialogue.push({ role: "assistant", content: pr.l });
         }

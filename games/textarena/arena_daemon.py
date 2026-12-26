@@ -510,7 +510,7 @@ def _auto_sleep_consolidate_ring_eviction_8421(evicted_entries: Sequence[Dict[st
             lines.append(f'"{pt}" said {pn}.')
         if lt:
             lines.append(f'Lily said, "{lt}"')
-        if rt and ex.get("game") != "telephone":
+        if rt and ex.get("game") not in _NO_REFEREE_CONTEXT_GAMES:
             lines.append(f'"Referee note: {rt}" said the Referee.')
     if not lines:
         return False
@@ -532,6 +532,9 @@ def _auto_sleep_consolidate_ring_eviction_8421(evicted_entries: Sequence[Dict[st
         return True
     except Exception:
         return False
+
+
+_NO_REFEREE_CONTEXT_GAMES: Tuple[str, ...] = ("telephone", "sam_and_lily")
 
 
 def _clean_referee_context_note(raw: str) -> str:
@@ -662,7 +665,7 @@ def build_sam_history_messages(
         elif spk == "lily":
             last_live_lily = txt[:130]
             live_events.append(("lily", last_live_lily))
-        elif spk == "narrator" and idx_t > 0 and game_key != "telephone":
+        elif spk == "narrator" and idx_t > 0 and game_key not in _NO_REFEREE_CONTEXT_GAMES:
             clean_ref = _clean_referee_context_note(txt)
             if clean_ref:
                 live_events.append(("referee", clean_ref))
@@ -675,7 +678,7 @@ def build_sam_history_messages(
             if pt:
                 msgs.append({"role": "assistant", "content": pt})
             if lt:
-                ref_suffix = f" Referee note: {rt}" if (rt and game_key != "telephone") else ""
+                ref_suffix = f" Referee note: {rt}" if (rt and game_key not in _NO_REFEREE_CONTEXT_GAMES) else ""
                 msgs.append({"role": "user", "content": f'Lily replied: "{lt}".{ref_suffix}'.strip()})
     else:
         pending_user_parts: List[str] = []
@@ -5137,6 +5140,7 @@ def verify_speech_action_consistency(
 
 
 _DAEMON_FULL_VALIDATION_DICT: set[str] | None = None
+_DAEMON_HAS_SYSTEM_DICT: bool = False
 _DAEMON_FAKER_NAMES: set[str] | None = None
 _KNOWN_VALID_PROPER_AND_CONTRACTIONS = {
     "lily", "sam", "clara", "arthur", "nana", "rose", "evelyn", "marcus", "maya", "leo",
@@ -5211,10 +5215,11 @@ def _get_faker_names_daemon() -> set[str]:
 
 def _get_full_validation_dict_daemon() -> set[str]:
     """Load full case-folded macOS `/usr/share/dict/words` + `/usr/share/dict/connectives` + Faker proper-name sets."""
-    global _DAEMON_FULL_VALIDATION_DICT
+    global _DAEMON_FULL_VALIDATION_DICT, _DAEMON_HAS_SYSTEM_DICT
     if _DAEMON_FULL_VALIDATION_DICT is not None:
         return _DAEMON_FULL_VALIDATION_DICT
-    words = set(_KNOWN_VALID_PROPER_AND_CONTRACTIONS) | _get_faker_names_daemon()
+    words = set(_KNOWN_VALID_PROPER_AND_CONTRACTIONS)
+    sys_cnt = 0
     for dp in (Path("/usr/share/dict/words"), Path("/usr/share/dict/web2"), Path("/usr/share/dict/connectives")):
         if dp.is_file():
             try:
@@ -5223,8 +5228,11 @@ def _get_full_validation_dict_daemon() -> set[str]:
                         w = ln.strip().lower()
                         if w:
                             words.add(w)
+                            sys_cnt += 1
             except Exception:
                 pass
+    _DAEMON_HAS_SYSTEM_DICT = sys_cnt >= 5000
+    words |= _get_faker_names_daemon()
     _DAEMON_FULL_VALIDATION_DICT = words
     return _DAEMON_FULL_VALIDATION_DICT
 
@@ -5237,7 +5245,7 @@ def detect_non_dictionary_tokens(
 ) -> Tuple[int, str, List[str]]:
     """Tokenize every word in `utterance` and penalize (`-12` / `-15`) if any token is not in the English dictionary!"""
     full_d = _get_full_validation_dict_daemon()
-    if len(full_d) < 1000:
+    if not _DAEMON_HAS_SYSTEM_DICT:
         return (0, "", [])
     allow_set = {
         m.strip("'").lower()
@@ -6320,9 +6328,9 @@ class LiveArenaSession:
                 (_clean_referee_context_note(t["text"])[:85] for i, t in enumerate(reversed(self.transcript)) if t["speaker"] == "narrator" and i < len(self.transcript) - 1),
                 "",
             )
-            if not last_ref and self.game_key != "telephone":
+            if not last_ref and self.game_key not in _NO_REFEREE_CONTEXT_GAMES:
                 last_ref = str((load_sam_lily_state().get("last_referee_by_game") or {}).get(self.game_key) or "")[:85]
-            ref_line = f'\n"Referee note: {last_ref}" said the Referee.' if (last_ref and self.game_key != "telephone") else ""
+            ref_line = f'\n"Referee note: {last_ref}" said the Referee.' if (last_ref and self.game_key not in _NO_REFEREE_CONTEXT_GAMES) else ""
             q_probe = urllib.parse.quote(f'"{last_line}" said Sam.{ref_line}\nLily said, "')
             raw = json.loads(urllib.request.urlopen(f"{base}/fast_readout?probe={q_probe}", timeout=0.45).read().decode("utf-8"))
             if raw.get("ok"):
@@ -6378,7 +6386,7 @@ class LiveArenaSession:
         """2,000+ games/sec neural move scoring using Lily's live :8421 readout distribution + ΔW (zero per-turn HTTP stall, zero oracle!)."""
         last_partner = next((t["text"] for t in reversed(self.transcript) if t["speaker"] in ("sam", "twin")), "")
         clean_p = re.sub(r"\[[^\]]*\]", "", last_partner).strip()[:160]
-        if self.game_key != "telephone":
+        if self.game_key not in _NO_REFEREE_CONTEXT_GAMES:
             live_ref = next(
                 (_clean_referee_context_note(t["text"]) for idx, t in enumerate(self.transcript) if idx > 0 and t["speaker"] == "narrator" and t.get("text")),
                 "",
@@ -6638,7 +6646,7 @@ class LiveArenaSession:
                                 else:
                                     bpe_lines.append(f'Lily said, "{u}"')
                                 lily_seen += 1
-                            elif turn["speaker"] == "narrator" and turn_i > 0 and self.game_key != "telephone":
+                            elif turn["speaker"] == "narrator" and turn_i > 0 and self.game_key not in _NO_REFEREE_CONTEXT_GAMES:
                                 r_clean = _clean_referee_context_note(turn.get("text", "")).replace('"', "'")
                                 if r_clean:
                                     bpe_lines.append(f'"Referee note: {r_clean}" said the Referee.')
@@ -6759,7 +6767,7 @@ class LiveArenaSession:
                 lines.append(f'"{pt}" said Sam.')
             if lt:
                 lines.append(f'Lily said, "{lt}"')
-            if rt and ex.get("game") != "telephone":
+            if rt and ex.get("game") not in _NO_REFEREE_CONTEXT_GAMES:
                 lines.append(f'"Referee note: {rt}" said the Referee.')
         for idx_t, t in enumerate(self.transcript):
             sp = t.get("speaker")
@@ -6768,7 +6776,7 @@ class LiveArenaSession:
                 lines.append(f'"{tx}" said Sam.')
             elif sp == "lily" and tx:
                 lines.append(f'Lily said, "{tx}"')
-            elif sp == "narrator" and idx_t > 0 and tx and self.game_key != "telephone":
+            elif sp == "narrator" and idx_t > 0 and tx and self.game_key not in _NO_REFEREE_CONTEXT_GAMES:
                 rc = _clean_referee_context_note(tx)
                 if rc:
                     lines.append(f'"Referee note: {rc}" said the Referee.')

@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 
 let cachedDict: Set<string> | null = null;
 let cachedFakerNames: Set<string> | null = null;
+let cachedHasSystemLexicon = false;
 
 const FAKER_CITY_SUFFIXES = [
   "borough", "chester", "burgh", "ville", "shire", "mouth", "haven",
@@ -55,24 +56,34 @@ export function getFakerNamesSet(): Set<string> {
   return names;
 }
 
+export function hasSystemEnglishDictionary(): boolean {
+  getSystemDictionarySet();
+  return cachedHasSystemLexicon;
+}
+
 export function getSystemDictionarySet(): Set<string> {
   if (cachedDict) return cachedDict;
   const words = new Set<string>(KNOWN_PROPER_AND_CONTRACTIONS);
-  for (const nm of getFakerNamesSet()) {
-    words.add(nm);
-  }
+  let sysCount = 0;
   for (const p of ["/usr/share/dict/words", "/usr/share/dict/web2", "/usr/share/dict/connectives"]) {
     if (existsSync(p)) {
       try {
         const raw = readFileSync(p, "utf-8");
         for (const line of raw.split(/\r?\n/)) {
           const w = line.trim().toLowerCase();
-          if (w) words.add(w);
+          if (w) {
+            words.add(w);
+            sysCount += 1;
+          }
         }
       } catch {
         // ignore
       }
     }
+  }
+  cachedHasSystemLexicon = sysCount >= 5000;
+  for (const nm of getFakerNamesSet()) {
+    words.add(nm);
   }
   cachedDict = words;
   return words;
@@ -137,7 +148,7 @@ export function findOutOfDictionaryTokens(
   allowedContextText = "",
 ): string[] {
   const dict = getSystemDictionarySet();
-  if (dict.size < 1000) return []; // graceful fallback if system dict absent in minimal CI container
+  if (!cachedHasSystemLexicon) return []; // graceful fallback if `/usr/share/dict/words` is absent in minimal Linux CI container
   const allowed = new Set<string>();
   for (const m of (allowedContextText || "").match(/[A-Za-z0-9']+/g) || []) {
     const cl = m.replace(/^'+|'+$/g, "").toLowerCase();
