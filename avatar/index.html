@@ -2434,145 +2434,6 @@ function ensureAudioCtx() {
   if (audioCtx.state === "suspended") audioCtx.resume();
   return audioCtx;
 }
-
-// --- Zero-dependency Web Audio Game-Show Chime & Wrong-Answer Buzzer ("ERRR!") ---
-let lastSfxTs = 0;
-function playGameShowSfx(kind) {
-  if (!voiceUnlocked || !narrateZorkDm) return;
-  const nowMs = performance.now();
-  if (nowMs - lastSfxTs < 140) return;
-  lastSfxTs = nowMs;
-  let ctx;
-  try { ctx = ensureAudioCtx(); } catch { return; }
-  if (!ctx) return;
-  const t0 = ctx.currentTime + 0.005;
-
-  if (kind === "correct" || kind === "partial") {
-    // Classic TV quiz-show crystal bell chime (double rising fifth C6 -> G6 for full win; single E6 chime for partial credit)
-    const notes = kind === "correct"
-      ? [{ f: 1046.50, start: 0.0, dur: 0.34, gain: 0.16 }, { f: 1567.98, start: 0.105, dur: 0.46, gain: 0.19 }]
-      : [{ f: 1318.51, start: 0.0, dur: 0.32, gain: 0.13 }];
-    for (const n of notes) {
-      const st = t0 + n.start;
-      const master = ctx.createGain();
-      master.gain.setValueAtTime(0.0001, st);
-      master.gain.linearRampToValueAtTime(n.gain, st + 0.006);
-      master.gain.exponentialRampToValueAtTime(0.0008, st + n.dur);
-      master.connect(ctx.destination);
-
-      const osc1 = ctx.createOscillator();
-      osc1.type = "sine";
-      osc1.frequency.setValueAtTime(n.f, st);
-      osc1.connect(master);
-      osc1.start(st);
-      osc1.stop(st + n.dur + 0.02);
-
-      // Bell shimmer harmonic (2.0x + 3.0x fast-decaying overtone)
-      const shimmerGain = ctx.createGain();
-      shimmerGain.gain.setValueAtTime(n.gain * 0.35, st);
-      shimmerGain.gain.exponentialRampToValueAtTime(0.0005, st + n.dur * 0.48);
-      shimmerGain.connect(ctx.destination);
-      const osc2 = ctx.createOscillator();
-      osc2.type = "triangle";
-      osc2.frequency.setValueAtTime(n.f * 2.0, st);
-      osc2.connect(shimmerGain);
-      osc2.start(st);
-      osc2.stop(st + n.dur * 0.52);
-    }
-    return;
-  }
-
-  if (kind === "wrong") {
-    // Classic TV game-show / Jeopardy-style dissonant brassy "BZZT-ERRR!" wrong-answer buzzer
-    const pulses = [
-      { start: 0.0, dur: 0.095, peak: 0.18 },
-      { start: 0.115, dur: 0.32, peak: 0.22, sagHz: 7.0 },
-    ];
-    const baseFreqs = [
-      { f: 110.00, type: "sawtooth", w: 0.46 }, // A2
-      { f: 116.54, type: "sawtooth", w: 0.44 }, // Bb2 (minor-2nd buzz beat)
-      { f: 155.56, type: "square",   w: 0.28 }, // Eb3 (tritone game-show bite)
-    ];
-    for (const p of pulses) {
-      const st = t0 + p.start;
-      const filt = ctx.createBiquadFilter();
-      filt.type = "lowpass";
-      filt.frequency.setValueAtTime(940, st);
-      filt.frequency.exponentialRampToValueAtTime(620, st + p.dur);
-      filt.Q.setValueAtTime(2.4, st);
-
-      const env = ctx.createGain();
-      env.gain.setValueAtTime(0.0001, st);
-      env.gain.linearRampToValueAtTime(p.peak, st + 0.010);
-      env.gain.setValueAtTime(p.peak * 0.90, st + Math.max(0.02, p.dur - 0.055));
-      env.gain.exponentialRampToValueAtTime(0.0008, st + p.dur);
-
-      filt.connect(env);
-      env.connect(ctx.destination);
-
-      for (const bf of baseFreqs) {
-        const osc = ctx.createOscillator();
-        const og = ctx.createGain();
-        osc.type = bf.type;
-        osc.frequency.setValueAtTime(bf.f, st);
-        if (p.sagHz) {
-          osc.frequency.linearRampToValueAtTime(bf.f - p.sagHz, st + p.dur);
-        }
-        og.gain.setValueAtTime(bf.w, st);
-        osc.connect(og);
-        og.connect(filt);
-        osc.start(st);
-        osc.stop(st + p.dur + 0.02);
-      }
-    }
-  }
-}
-
-let sfxArenaGameKey = "";
-let sfxArenaLastSig = "";
-let sfxZorkLastTurn = -1;
-let sfxBootSettledAt = Date.now() + 900;
-
-function maybePlayArenaOutcomeSfx(st, gk) {
-  const tr = Array.isArray(st.transcript) ? st.transcript : [];
-  let lastLilyIdx = -1;
-  for (let i = tr.length - 1; i >= 0; i--) {
-    if (tr[i] && tr[i].speaker === "lily") { lastLilyIdx = i; break; }
-  }
-  if (lastLilyIdx < 0) {
-    if (sfxArenaGameKey !== gk) { sfxArenaGameKey = gk; sfxArenaLastSig = ""; }
-    return;
-  }
-  const lilyTurn = tr[lastLilyIdx];
-  let refTurn = null;
-  for (let j = tr.length - 1; j > lastLilyIdx; j--) {
-    if (tr[j] && tr[j].speaker !== "lily" && tr[j].name !== "Round Divider") { refTurn = tr[j]; break; }
-  }
-  const sig = `${gk}|${st.stats?.episodes_zipped ?? 0}|${lastLilyIdx}|${lilyTurn.text || ""}|${refTurn ? refTurn.text : ""}|${refTurn?.delta ?? lilyTurn.delta ?? 0}`;
-  if (sfxArenaGameKey !== gk) {
-    sfxArenaGameKey = gk;
-    sfxArenaLastSig = sig;
-    return;
-  }
-  if (sig === sfxArenaLastSig) return;
-  sfxArenaLastSig = sig;
-  if (Date.now() < sfxBootSettledAt || st.zipping || activeZipUI || trainAllActive) return;
-
-  const dNum = Number((refTurn && typeof refTurn.delta === "number" ? refTurn.delta : lilyTurn.delta) ?? 0);
-  const fNum = Number((refTurn && typeof refTurn.factor === "number" ? refTurn.factor : lilyTurn.factor) ?? (dNum > 0 ? 1.25 : dNum < 0 ? 0.80 : 1.0));
-  const refTxt = String(refTurn?.text || "");
-  if (dNum >= 8 || fNum >= 1.15) {
-    playGameShowSfx("correct");
-  } else if (dNum > 0 || fNum > 1.005) {
-    playGameShowSfx("partial");
-  } else if (
-    dNum < 0 ||
-    fNum < 0.995 ||
-    (refTurn && /\b(miss|wrong|off-target|forgotten|foul|deduction|silent|empty turn|penalty waived|no-penalty|not in dictionary|failed|lost|incorrect)\b/i.test(refTxt))
-  ) {
-    playGameShowSfx("wrong");
-  }
-}
 async function initKokoro() {
   if (kokoroState !== "off") return;
   kokoroState = "loading";
@@ -4396,11 +4257,7 @@ function renderChatState(st) {
     btn.addEventListener("click", () => sendGameAction("send", btn.getAttribute("data-chat-msg"), "chat"));
   }
   for (const btn of zCands.querySelectorAll("[data-chat-rew]")) {
-    btn.addEventListener("click", () => {
-      const rew = Number(btn.getAttribute("data-chat-rew"));
-      playGameShowSfx(rew >= 0 ? "correct" : "wrong");
-      sendGameAction("feedback", undefined, "chat", undefined, rew);
-    });
+    btn.addEventListener("click", () => sendGameAction("feedback", undefined, "chat", undefined, Number(btn.getAttribute("data-chat-rew"))));
   }
 }
 
@@ -4522,7 +4379,6 @@ function renderArenaState(st) {
   zStep.disabled = !!st.thinking;
 
   const turns = st.historyTranscript || st.transcript || [];
-  maybePlayArenaOutcomeSfx(st, gk);
   const arenaHtml = turns.map((t) => {
     if (t.name === "Round Divider") {
       return `<div class="z-round-div">${escapeHtml(t.text)}</div>`;
@@ -4619,19 +4475,6 @@ function renderGameState(st) {
   zStep.disabled = !!st.thinking;
 
   const entries = st.entries || [];
-  if (entries.length) {
-    const latestEn = entries[entries.length - 1];
-    const tIdx = Number(latestEn?.turn ?? -1);
-    if (sfxZorkLastTurn < 0) {
-      sfxZorkLastTurn = tIdx;
-    } else if (tIdx > sfxZorkLastTurn) {
-      sfxZorkLastTurn = tIdx;
-      if (!st.zipping && !activeZipUI && Date.now() >= sfxBootSettledAt) {
-        if (Number(latestEn.scoreDelta || 0) > 0) playGameShowSfx("correct");
-        else if (Number(latestEn.penaltyDelta || 0) < 0) playGameShowSfx("wrong");
-      }
-    }
-  }
   const zorkHtml = entries.map((en) => {
     const lilyHtml = en.lilySpeech
       ? `<div class="z-lily">🔊 <b>Lily:</b> "${escapeHtml(en.lilySpeech)}"</div>`
