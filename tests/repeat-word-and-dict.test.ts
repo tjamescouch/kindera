@@ -56,20 +56,19 @@ spec.loader.exec_module(mod)
 
 sess = mod.LiveArenaSession()
 
-# 0. Beginner Elo (< 950, default 800) waives negative penalties on spoken guesses (0 pts / ×1.00) while STILL enforcing -45 / ×0.25 on silence!
+# 0. Beginner Elo (<= 1050, default 800) waives negative penalties and awards +4 consolation prize on single valid English word ("pebble" = right count +2, right kind +2) while STILL enforcing -45 / ×0.25 on silence!
 sess.start_match("repeat_any_word")
 sess.step_match(user_hint="Bright lanterns guided our boat.")
 beg_miss = sess.step_match(lily_utterance="pebble")
-assert beg_miss["score_delta"] == 0 and beg_miss["score_factor"] == 1.0, f"expected 0 penalty below 950 Elo, got {beg_miss}"
-assert beg_miss.get("target_text"), f"expected positive teacher target_text on beginner miss, got {beg_miss}"
-assert beg_miss["stats"]["score_points"] == 100.0, f"expected zero scoreboard drop at Beginner Elo, got {beg_miss['stats']}"
+assert beg_miss["score_delta"] == 4 and beg_miss["score_factor"] > 1.0, f"expected +4 single-word consolation prize below 1050 Elo, got {beg_miss}"
+assert beg_miss.get("target_text"), f"expected positive teacher target_text on consolation turn, got {beg_miss}"
 
 sess.start_match("repeat_any_word")
 sess.step_match(user_hint="Bright lanterns guided our boat.")
 beg_sil = sess.step_match(lily_utterance="")
 assert beg_sil["score_delta"] == -45 and abs(beg_sil["score_factor"] - 0.25) < 1e-4, f"expected -45 / ×0.25 silence foul even at Beginner Elo, got {beg_sil}"
 
-# Raise Elo to Mastery (>= 1250) to verify progressive graduation turns full strict penalties back on
+# Raise Elo to Mastery (>= 1250) to verify progressive graduation turns full strict penalties back on (with +4 consolation cushioning on single valid English words!)
 for gk_m in ("repeat_first_word", "repeat_last_word", "repeat_any_word"):
     mod.set_game_skill_elo(gk_m, 1300)
 
@@ -82,7 +81,7 @@ assert w_ok["done"] is True and w_ok["score_delta"] == 12, f"expected +12 on exa
 sess.start_match("repeat_first_word")
 sess.step_match(user_hint="Goodbye quiet little harbor.")
 w_pos = sess.step_match(lily_utterance="harbor")
-assert w_pos["score_delta"] == -8, f"expected -8 wrong position at Mastery Elo, got {w_pos}"
+assert w_pos["score_delta"] == -4, f"expected -4 (-8 cushioned by +4 single-word consolation) wrong position at Mastery Elo, got {w_pos}"
 
 sess.start_match("repeat_first_word")
 sess.step_match(user_hint="Goodbye quiet little harbor.")
@@ -98,7 +97,7 @@ assert l_ok["done"] is True and l_ok["score_delta"] == 12, f"expected +12 on exa
 sess.start_match("repeat_last_word")
 sess.step_match(user_hint="Two brave owls said goodbye.")
 l_wrong = sess.step_match(lily_utterance="Two")
-assert l_wrong["score_delta"] == -8, f"expected -8 wrong position on last word at Mastery Elo, got {l_wrong}"
+assert l_wrong["score_delta"] == -4, f"expected -4 (-8 cushioned by +4 single-word consolation) wrong position on last word at Mastery Elo, got {l_wrong}"
 
 # 3. Repeat Any Word (at Mastery 1300 Elo)
 sess.start_match("repeat_any_word")
@@ -109,7 +108,7 @@ assert a_ok["done"] is True and a_ok["score_delta"] == 12, f"expected +12 on val
 sess.start_match("repeat_any_word")
 sess.step_match(user_hint="Bright lanterns guided our boat.")
 a_miss = sess.step_match(lily_utterance="compass")
-assert a_miss["score_delta"] == -12, f"expected -12 outside sentence at Mastery Elo, got {a_miss}"
+assert a_miss["score_delta"] == -8, f"expected -8 (-12 cushioned by +4 single-word consolation) outside sentence at Mastery Elo, got {a_miss}"
 
 # 4. Turbo Zip across all 3 new simple games
 for gk in ("repeat_first_word", "repeat_last_word", "repeat_any_word"):

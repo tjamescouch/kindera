@@ -1,0 +1,1211 @@
+/**
+ * Pure-Browser Multi-Game Arena, Embodied `🫡 Simon Says Body` Trainer, Zork I, Timed Corpora,
+ * `⚡ Zip`, and `🚀 Train All` Curriculum (`web/browser-arena.mjs`).
+ *
+ * Runs 100% client-side in the browser against `KinderaBrowserEngine` with:
+ *   - Embodied Proprioceptive `simon_says_body` ("Simon says raise your right hand!" vs motor-inhibition traps!)
+ *     driving live 3D VRM humanoid bone postures (`gesture` field in body stream)!
+ *   - Progressive Sliding-Scale Elo (`0%` spoken penalties from `800..1050` Elo -> linear ramp `1050..1300`,
+ *     unconditional `-45` silence foul, partial credit).
+ *   - All 35 game & corpus modes in Kindera's searchable picker + `1,000+ games/sec` headless `⚡ Zip`.
+ */
+
+export const BODY_ACTIONS = [
+  {
+    key: "raise_right_hand",
+    command: "raise your right hand",
+    posture: "right hand raised",
+    utterance: "I raise my right hand!",
+    matchRe: /\b(right\s+(?:hand|arm)|raise\s+right)\b/i,
+  },
+  {
+    key: "raise_left_hand",
+    command: "raise your left hand",
+    posture: "left hand raised",
+    utterance: "I raise my left hand!",
+    matchRe: /\b(left\s+(?:hand|arm)|raise\s+left)\b/i,
+  },
+  {
+    key: "raise_both_arms",
+    command: "raise both arms high",
+    posture: "both arms raised",
+    utterance: "I raise both arms high!",
+    matchRe: /\b(both\s+(?:arms|hands)|two\s+(?:arms|hands)|arms\s+high)\b/i,
+  },
+  {
+    key: "wave_right_hand",
+    command: "wave hello with your hand",
+    posture: "waving right hand",
+    utterance: "I wave hello with my hand!",
+    matchRe: /\b(wave|waving)\b/i,
+  },
+  {
+    key: "hands_down",
+    command: "put your hands down at your sides",
+    posture: "hands resting down",
+    utterance: "I put my hands down at my sides!",
+    matchRe: /\b(hands\s+down|arms\s+down|at\s+my\s+sides|rest\s+my\s+hands)\b/i,
+  },
+  {
+    key: "nod_yes",
+    command: "nod your head yes",
+    posture: "nodding head yes",
+    utterance: "I nod my head yes!",
+    matchRe: /\b(nod|nodding)\b/i,
+  },
+  {
+    key: "shake_no",
+    command: "shake your head no",
+    posture: "shaking head no",
+    utterance: "I shake my head no!",
+    matchRe: /\b(shake\s+(?:my\s+)?head|shaking\s+head)\b/i,
+  },
+  {
+    key: "bow_head",
+    command: "bow your head gently",
+    posture: "head bowed",
+    utterance: "I bow my head gently!",
+    matchRe: /\b(bow|bowed|bowing)\b/i,
+  },
+  {
+    key: "tilt_head_left",
+    command: "tilt your head to the left",
+    posture: "head tilted left",
+    utterance: "I tilt my head to the left!",
+    matchRe: /\b(tilt[a-z\s]*left|lean[a-z\s]*left)\b/i,
+  },
+  {
+    key: "tilt_head_right",
+    command: "tilt your head to the right",
+    posture: "head tilted right",
+    utterance: "I tilt my head to the right!",
+    matchRe: /\b(tilt[a-z\s]*right|lean[a-z\s]*right)\b/i,
+  },
+  {
+    key: "smile_happy",
+    command: "smile with a big happy grin",
+    posture: "smiling happily",
+    utterance: "I smile with a big happy grin!",
+    matchRe: /\b(smile|smiling|grin|happy)\b/i,
+  },
+  {
+    key: "look_surprised",
+    command: "open your eyes wide in surprise",
+    posture: "wide-eyed surprised",
+    utterance: "I open my eyes wide in surprise!",
+    matchRe: /\b(surprise|surprised|wide)\b/i,
+  },
+  {
+    key: "close_eyes",
+    command: "close your eyes calmly",
+    posture: "eyes closed calmly",
+    utterance: "I close my eyes calmly!",
+    matchRe: /\b(close\s+(?:my\s+)?eyes|eyes\s+closed|blink)\b/i,
+  },
+];
+
+export function inferBodyGestureFromUtterance(text) {
+  const s = String(text || "").trim();
+  if (!s) return null;
+  if (/\b(stay\s+still|do\s+not\s+move|don't\s+move|hold\s+(?:my\s+)?pose|freeze|simon\s+did\s+not\s+say|simon\s+didn't\s+say)\b/i.test(s)) {
+    return "hold_still";
+  }
+  for (const act of BODY_ACTIONS) {
+    if (act.matchRe.test(s)) return act.key;
+  }
+  return null;
+}
+
+export const CONCISE_WORD_BUDGETS = {
+  repeat_first_word: 1,
+  repeat_last_word: 1,
+  repeat_any_word: 1,
+  preschool_animals: 5,
+  preschool_colors: 5,
+  preschool_foods: 5,
+  preschool_things: 5,
+  word_count: 5,
+  synonyms_antonyms: 6,
+  vocab_puzzle: 5,
+  math_puzzle: 6,
+  simon_says_body: 8,
+  gt_coordination: 10,
+  gt_anticoordination: 10,
+  gt_stag_hunt: 10,
+  gt_iterated_pd: 10,
+  gt_ultimatum: 10,
+};
+
+export function computeExtraWordPenalty(gameKey, spokenText) {
+  if (!spokenText || gameKey === "sam_and_lily" || gameKey === "chat") return { penalty: 0, wordCount: 0, budget: 0 };
+  const budget = CONCISE_WORD_BUDGETS[gameKey] ?? 14;
+  const words = String(spokenText).trim().match(/[A-Za-z0-9']+/g) || [];
+  if (words.length <= budget) return { penalty: 0, wordCount: words.length, budget };
+  const extra = words.length - budget;
+  return { penalty: Math.min(6, extra), wordCount: words.length, budget };
+}
+
+export function computeConsolationBonus(gameKey, spokenText) {
+  const words = String(spokenText || "").trim().match(/[A-Za-z0-9']+/g) || [];
+  if (!words.length) return { bonus: 0, reasons: [] };
+  const low = String(spokenText || "").toLowerCase();
+  let rightCount = false;
+  let rightKind = false;
+  if (gameKey === "repeat_first_word" || gameKey === "repeat_last_word" || gameKey === "repeat_any_word") {
+    rightCount = words.length === 1;
+    rightKind = words.length === 1 && /^[a-z]{2,}$/i.test(words[0]);
+  } else if (gameKey === "word_count" || gameKey === "math_puzzle") {
+    rightCount = words.length >= 1 && words.length <= 5;
+    rightKind = /\b(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/.test(low);
+  } else if (gameKey === "simon_says_body") {
+    rightCount = words.length >= 1 && words.length <= 7;
+    rightKind = /\b(hand|hands|arm|arms|head|eyes|smile|nod|wave|bow|tilt|still)\b/.test(low);
+  } else if (gameKey.startsWith("preschool_") || gameKey === "vocab_puzzle" || gameKey === "synonyms_antonyms") {
+    rightCount = words.length === 1;
+    rightKind = words.length <= 4 && words.every((w) => /^[a-z]+$/i.test(w));
+  } else if (gameKey.startsWith("gt_")) {
+    rightCount = words.length >= 1 && words.length <= 5;
+    rightKind = /\b(choose|pick|commit|cooperate|trust|fair|split|door)\b/.test(low);
+  }
+  const reasons = [];
+  let bonus = 0;
+  if (rightCount) { bonus += 2; reasons.push("right word count +2"); }
+  if (rightKind) { bonus += 2; reasons.push("right word kind +2"); }
+  return { bonus, reasons };
+}
+
+export function skillEloPenaltyScale(elo) {
+  const e = Number(elo || 800);
+  if (e <= 1050) return 0.0;
+  if (e >= 1300) return 1.0;
+  return (e - 1050.0) / 250.0;
+}
+
+export function skillEloLabel(elo) {
+  const e = Math.round(Number(elo || 800));
+  const pct = Math.round(skillEloPenaltyScale(e) * 100);
+  if (e <= 1050) return `🌱 Beginner (${e} Elo · 0% penalties)`;
+  if (e >= 1300) return `🏆 Mastery (${e} Elo · 100% strict)`;
+  return `📈 Sliding Scale (${e} Elo · ${pct}% penalties)`;
+}
+
+const PRESCHOOL_SETS = {
+  preschool_animals: { title: "🐾 Preschool Animals Set", items: ["rabbit", "turtle", "robin", "puppy", "kitten", "squirrel", "dolphin", "owl"] },
+  preschool_colors: { title: "🎨 Colors & Shapes Set", items: ["red", "blue", "green", "yellow", "purple", "orange", "circle", "triangle"] },
+  preschool_foods: { title: "🍎 Foods & Fruits Set", items: ["apple", "banana", "berry", "peach", "cookie", "carrot", "bread", "honey"] },
+  preschool_things: { title: "🌳 Everyday Sets", items: ["lantern", "blanket", "pillow", "umbrella", "basket", "teacup", "candle", "wagon"] },
+};
+
+const SYN_ANT_BANK = [
+  { hw: "happy", syn: "glad", ant: "sad", gloss: "feeling joy and pleasure" },
+  { hw: "fast", syn: "quick", ant: "slow", gloss: "moving at high speed" },
+  { hw: "bright", syn: "shining", ant: "dim", gloss: "giving out lots of light" },
+  { hw: "brave", syn: "bold", ant: "timid", gloss: "ready to face danger with courage" },
+  { hw: "calm", syn: "peaceful", ant: "stormy", gloss: "quiet and free from worry" },
+  { hw: "warm", syn: "cozy", ant: "cold", gloss: "gently heated and comfortable" },
+  { hw: "tiny", syn: "small", ant: "huge", gloss: "very little in size" },
+  { hw: "kind", syn: "gentle", ant: "cruel", gloss: "caring and friendly toward others" },
+];
+
+const BUILTIN_CORPORA = {
+  corpus_blended: [
+    '"Simon says raise your right hand!" said Sam.\n"I raise my right hand!" said Lily.\n"Wave your hand!" said Sam.\n"I stay still with my right hand raised because Simon did not say!" said Lily.',
+    '"Look at the warm lantern glowing by the cottage window," said Sam.\n"It shines like a little golden star in the quiet garden!" said Lily.',
+    '"If we both choose stag and trust each other, we share the big prize!" said Sam.\n"I choose stag so we cooperate together!" said Lily.',
+  ],
+  corpus_tinystories: [
+    'Once upon a sunny morning, Lily carried her red ball out to the green meadow. A friendly robin hopped onto the wooden bench and chirped hello.',
+    '"Can we share our basket of sweet apples?" asked Sam.\n"Yes, here is a crisp red apple for you and one for me!" said Lily.',
+  ],
+  corpus_plays: [
+    '"Where did you leave the brass compass?" asked Sam.\n"Right beside the lighthouse bell before the fog rolled in," said Lily.',
+  ],
+  corpus_preschool: [
+    '"Name two friendly animals that live in the forest," said Sam.\n"A brown rabbit and a wise owl live in the forest!" said Lily.',
+  ],
+  corpus_schoolhouse: [
+    '"If you have three acorns and find four more acorns under the oak tree, how many acorns do you have?" asked Sam.\n"Three plus four equals seven acorns!" said Lily.',
+  ],
+  corpus_lexicon: [
+    '"A zephbell is a copper lighthouse chime that rings in the sea breeze," said Sam.\n"A zephbell is a copper lighthouse chime!" said Lily.',
+  ],
+  corpus_instruct: [
+    '"Tell me your favorite game to play with friends," said Sam.\n"I love playing Simon Says and hide and seek in the sunny yard!" said Lily.',
+  ],
+  corpus_simplewiki: [
+    'Rainbows appear when sunlight shines through falling raindrops, bending white light into red, orange, yellow, green, blue, and violet arcs.',
+  ],
+  corpus_chess: [
+    '"Whisper Chess clue: move your knight toward the center!" said Sam.\n"I play knight g1f3 to control the center squares!" said Lily.',
+  ],
+  corpus_sel_code: [
+    'ffn(dm, dh) ? W1[dh, dm], b1[dh], W2[dm, dh], b2[dm] = map(\\x. x + W2 relu(W1 norm(x) + b1) + b2)',
+  ],
+};
+
+const ZORK_WORLD = {
+  "West of House": {
+    desc: "You are standing in an open field west of a white house, with a boarded front door. There is a small mailbox here.",
+    moves: {
+      "open mailbox": { room: "West of House", item: "leaflet", delta: 2, out: "Opening the small mailbox reveals a leaflet." },
+      "north": { room: "North of House", delta: 3, out: "North of House — You are facing the north side of a white house." },
+      "south": { room: "South of House", delta: 3, out: "South of House — You are facing the south side of a white house." },
+    },
+  },
+  "North of House": {
+    desc: "You are facing the north side of a white house. A narrow path leads east behind the house.",
+    moves: {
+      "east": { room: "Behind House", delta: 4, out: "Behind House — In one corner of the house there is a small window which is slightly ajar." },
+      "west": { room: "West of House", delta: 0, out: "West of House." },
+    },
+  },
+  "South of House": {
+    desc: "You are facing the south side of a white house. A path winds east behind the house.",
+    moves: {
+      "east": { room: "Behind House", delta: 4, out: "Behind House — There is a small window here which is slightly ajar." },
+      "west": { room: "West of House", delta: 0, out: "West of House." },
+    },
+  },
+  "Behind House": {
+    desc: "You are behind the white house. In one corner is a small window which is slightly ajar (or open).",
+    moves: {
+      "open window": { room: "Behind House", flag: "windowOpen", delta: 3, out: "With great effort, you open the window far enough to allow entry." },
+      "enter window": { room: "Kitchen", delta: 10, out: "Kitchen (+10 pts) — You are in the kitchen of the white house. A table holds a brown sack and a glass bottle, and a chimney leads up to the attic." },
+      "west": { room: "North of House", delta: 0, out: "North of House." },
+    },
+  },
+  "Kitchen": {
+    desc: "You are in the kitchen of the white house. On the table is an elongated brown sack and a bottle of water. Passageways lead west and up.",
+    moves: {
+      "west": { room: "Living Room", delta: 5, out: "Living Room (+5 pts) — Above the trophy case hangs an elvish sword of great antiquity and a brass lantern!" },
+      "take sack": { room: "Kitchen", item: "brown sack", delta: 3, out: "Taken: brown sack (smelling of hot peppers)." },
+    },
+  },
+  "Living Room": {
+    desc: "You are in the living room. There is a trophy case, a brass lantern, and an elvish sword here.",
+    moves: {
+      "take lantern": { room: "Living Room", item: "brass lantern", delta: 5, out: "Taken: brass lantern!" },
+      "east": { room: "Kitchen", delta: 0, out: "Kitchen." },
+    },
+  },
+};
+
+export class BrowserGameCoordinator {
+  constructor(engine, { onBodyEvent, onSpeakEvent, onGameEvent, onMechEvent }) {
+    this.engine = engine;
+    this.onBodyEvent = onBodyEvent;
+    this.onSpeakEvent = onSpeakEvent;
+    this.onGameEvent = onGameEvent;
+    this.onMechEvent = onMechEvent;
+
+    this.systemPrompt = "You are Lily, you like to play.";
+    this.refereeMuted = false;
+    this.autoFlushKvOnSleep = true;
+    this.activeMode = "chat";
+    this.bodyPostureKey = "hands_down";
+    this.bodyPostureDesc = "hands resting down";
+
+    this.chatMessages = [];
+    this.skillElos = {};
+    this.stats = {
+      episodes_zipped: 0,
+      wins: 0,
+      losses: 0,
+      net_points: 0,
+      score_points: 0,
+      penalties: 0,
+      last_batch_games_per_sec: 0,
+      skill_elo: 800,
+      skill_tier: skillEloLabel(800),
+    };
+
+    this.currentMatch = null;
+    this.autoTimer = null;
+    this.zorkState = this._freshZorkState();
+    this.corpusState = this._freshCorpusState("corpus_blended");
+    this.trainAll = { running: false, stopRequested: false, stage: "", completedStages: 0, totalStages: 0, gamesZipped: 0 };
+  }
+
+  _eloOf(gameKey) {
+    if (!this.skillElos[gameKey]) this.skillElos[gameKey] = 800;
+    return this.skillElos[gameKey];
+  }
+
+  _updateElo(gameKey, won, partial = false) {
+    const cur = this._eloOf(gameKey);
+    const delta = won ? 18 : (partial ? 6 : -10);
+    this.skillElos[gameKey] = Math.max(700, Math.min(1500, cur + delta));
+    return this.skillElos[gameKey];
+  }
+
+  _emitGestureBody(gestureKey, affect = { curiosity: 0.65, joy: 0.45 }, dominant = "curiosity") {
+    const act = BODY_ACTIONS.find((a) => a.key === gestureKey);
+    if (act) {
+      this.bodyPostureKey = act.key;
+      this.bodyPostureDesc = act.posture;
+    }
+    let head = { tilt: "level", degrees: 3 };
+    if (gestureKey === "bow_head") head = { tilt: "bowed", degrees: 10 };
+    else if (gestureKey === "tilt_head_left") head = { tilt: "tilted", degrees: -9 };
+    else if (gestureKey === "tilt_head_right") head = { tilt: "tilted", degrees: 9 };
+    else if (gestureKey === "nod_yes") head = { tilt: "lifted", degrees: 6 };
+
+    const effAffect = { ...affect };
+    if (gestureKey === "smile_happy") { effAffect.joy = 0.95; dominant = "joy"; }
+    else if (gestureKey === "look_surprised") { effAffect.surprise = 0.92; dominant = "surprise"; }
+    else if (gestureKey === "close_eyes") { effAffect.calm = 0.95; dominant = "calm"; }
+
+    this.onBodyEvent?.({
+      v: 1,
+      t: new Date().toISOString(),
+      idle: false,
+      sleeping: false,
+      dominant,
+      gaze: gestureKey === "close_eyes" ? "inward" : "you",
+      affect: effAffect,
+      head,
+      breath: { rate: "steady", periodMs: 3700 },
+      gesture: gestureKey,
+      posture: this.bodyPostureDesc,
+    });
+  }
+
+  getState() {
+    if (this.activeMode === "chat") return this.getChatState();
+    if (this.activeMode === "zork") return this.zorkState;
+    if (this.activeMode.startsWith("corpus_")) return this.corpusState;
+    if (!this.currentMatch || this.currentMatch.gameKey !== this.activeMode) {
+      this.startArenaMatch(this.activeMode, false);
+    }
+    return this._arenaSnapshot();
+  }
+
+  // =========================================================================
+  // Direct Face-to-Face Chat (with embodied Simon Says & motor gesture reflex!)
+  // =========================================================================
+
+  getChatState() {
+    return {
+      gameKind: "chat",
+      gameKey: "chat",
+      active: true,
+      autoPlay: false,
+      moves: this.chatMessages.length,
+      score: Math.round(this.stats.net_points),
+      board: {
+        mode: `💬 Direct Chat · ${this.engine.personaTitle()} (${this.engine.backendLabel})`,
+        roles: `You <-> Lily · Posture: ${this.bodyPostureDesc}`,
+        row1_label: "🧠 Active Brain:",
+        row1_val: `${this.engine.personaTitle()} · ${(this.engine.paramCount / 1e6).toFixed(2)}M params · L=${this.engine.calibratedContextL}/${this.engine.spec.L}`,
+        row2_label: "🫡 Body Posture:",
+        row2_val: `${this.bodyPostureDesc} (try: "Simon says raise your right hand!")`,
+        row3_label: "⚡ Compute Backend:",
+        row3_val: this.engine.backendLabel,
+      },
+      transcript: this.chatMessages.map((m) => ({
+        speaker: m.role === "user" ? "sam" : "lily",
+        name: m.role === "user" ? "You" : "Lily",
+        text: m.content,
+        delta: m.delta || 0,
+      })),
+      stats: { ...this.stats },
+    };
+  }
+
+  async sendChat(userText) {
+    const clean = String(userText || "").trim();
+    if (!clean) return this.getChatState();
+    this.chatMessages.push({ role: "user", content: clean, delta: 0 });
+    const msgs = [
+      { role: "system", content: `${this.systemPrompt} Current body posture: ${this.bodyPostureDesc}.` },
+      ...this.chatMessages.slice(-14),
+    ];
+    const reply = await this.engine.generateReply(msgs, { maxNewTokens: 44, temperature: 0.42 });
+    this.chatMessages.push({ role: "assistant", content: reply, delta: 0 });
+
+    // Check if user or Lily triggered an embodied gesture!
+    const lilyGest = inferBodyGestureFromUtterance(reply);
+    const userSimonGest = /\bsimon\s+says\b/i.test(clean) ? inferBodyGestureFromUtterance(clean) : null;
+    const chosenGest = (lilyGest && lilyGest !== "hold_still") ? lilyGest : userSimonGest;
+    if (chosenGest && chosenGest !== "hold_still") {
+      this._emitGestureBody(chosenGest, { joy: 0.65, curiosity: 0.55 }, "joy");
+    } else {
+      this.onBodyEvent?.({
+        v: 1,
+        t: new Date().toISOString(),
+        idle: false,
+        sleeping: false,
+        dominant: "curiosity",
+        gaze: "you",
+        affect: { curiosity: 0.65, affection: 0.42 },
+        head: { tilt: "level", degrees: 3 },
+        breath: { periodMs: 3600 },
+        gesture: this.bodyPostureKey,
+        posture: this.bodyPostureDesc,
+      });
+    }
+
+    this.onSpeakEvent?.({ text: reply, speaker: "lily" });
+    const st = this.getChatState();
+    this.onGameEvent?.(st);
+    this.onMechEvent?.(this.engine.getMechInterp());
+    return st;
+  }
+
+  applyChatFeedback(reward) {
+    const r = Number(reward || 2.0);
+    const lastAsst = [...this.chatMessages].reverse().find((m) => m.role === "assistant");
+    this.stats.net_points = Number((this.stats.net_points + r).toFixed(1));
+    this.stats.score_points = this.stats.net_points;
+    const mech = this.engine.applyRewardWeightUpdate({
+      reward: r,
+      actionText: lastAsst?.content || "Hello!",
+      factor: r >= 0 ? 1.22 : 0.78,
+    });
+    const st = this.getChatState();
+    this.onGameEvent?.(st);
+    this.onMechEvent?.(mech);
+    return st;
+  }
+
+  clearChat() {
+    this.chatMessages = [];
+    const st = this.getChatState();
+    this.onGameEvent?.(st);
+    return st;
+  }
+
+  exportWorkingContext() {
+    const lines = [];
+    for (const m of this.chatMessages.slice(-16)) {
+      if (m.role === "user") lines.push(`"${m.content.replace(/"/g, "'")}" said Sam.`);
+      else lines.push(`"${m.content.replace(/"/g, "'")}" said Lily.`);
+    }
+    if (this.currentMatch?.transcript) {
+      for (const t of this.currentMatch.transcript.slice(-16)) {
+        if (t.speaker === "sam" || t.speaker === "twin") lines.push(`"${t.text.replace(/"/g, "'")}" said Sam.`);
+        else if (t.speaker === "lily") lines.push(`"${t.text.replace(/"/g, "'")}" said Lily.`);
+      }
+    }
+    return lines.join("\n");
+  }
+
+  // =========================================================================
+  // 33 Arena Games (including Embodied `🫡 Simon Says Body`!)
+  // =========================================================================
+
+  _buildScenario(gameKey) {
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    if (gameKey === "simon_says_body") {
+      const otherActions = BODY_ACTIONS.filter((a) => a.key !== this.bodyPostureKey);
+      const act = pick(otherActions.length ? otherActions : BODY_ACTIONS);
+      const simonSaid = Math.random() < 0.70;
+      const partnerPrompt = simonSaid
+        ? `Body posture: ${this.bodyPostureDesc}. Simon says ${act.command}!`
+        : `Body posture: ${this.bodyPostureDesc}. ${act.command[0].toUpperCase()}${act.command.slice(1)}!`;
+      const targetUtterance = simonSaid
+        ? act.utterance
+        : `I stay still with my ${this.bodyPostureDesc} because Simon did not say!`;
+      const decoyAct = pick(BODY_ACTIONS.filter((a) => a.key !== act.key));
+      const candidates = [
+        act.utterance,
+        `I stay still with my ${this.bodyPostureDesc} because Simon did not say!`,
+        decoyAct.utterance,
+      ];
+      return {
+        title: "🫡 Simon Says Body (Proprioception & Motor Inhibition)",
+        partnerName: "Sam",
+        partnerSpeaker: "sam",
+        partnerPrompt,
+        targetUtterance,
+        candidates,
+        meta: { simonSaid, targetAction: act, prevPostureKey: this.bodyPostureKey, prevPostureDesc: this.bodyPostureDesc },
+        row1: ["🫡 Current Posture:", `${this.bodyPostureDesc} (${this.bodyPostureKey})`],
+        row2: ["🎯 Motor Rule:", simonSaid ? `SIMON SAID -> Execute '${act.command}' (+12 pts)` : `INHIBITION TRAP (No 'Simon says') -> Stay still (+15 pts)`],
+        row3: ["⚖️ Embodied Loop:", "Spoken motor action drives 3D VRM humanoid bones & updates proprioceptive state"],
+      };
+    }
+
+    if (gameKey === "repeat_first_word" || gameKey === "repeat_last_word" || gameKey === "repeat_any_word") {
+      const sents = [
+        ["sunny", "rabbits", "hop", "quietly"],
+        ["golden", "lanterns", "glow", "outside"],
+        ["gentle", "waves", "splash", "softly"],
+        ["bright", "stars", "twinkle", "tonight"],
+      ];
+      const words = pick(sents);
+      const sent = words.join(" ");
+      const target = gameKey === "repeat_first_word" ? words[0] : (gameKey === "repeat_last_word" ? words[words.length - 1] : pick(words));
+      const label = gameKey === "repeat_first_word" ? "FIRST word" : (gameKey === "repeat_last_word" ? "LAST word" : "ANY one word");
+      return {
+        title: `🎯 ${gameKey.replace(/_/g, " ")}`,
+        partnerName: "Sam",
+        partnerSpeaker: "sam",
+        partnerPrompt: `Say the ${label} from: "${sent}."`,
+        targetUtterance: `${target}.`,
+        candidates: words.map((w) => `${w}.`),
+        meta: { words, target, mode: gameKey },
+        row1: ["🗣️ Sentence:", `"${sent}"`],
+        row2: ["🎯 Target:", `${label} (${gameKey === "repeat_any_word" ? "any of " + words.join("/") : target})`],
+        row3: ["⚖️ Scoring:", "+10 exact match · Sliding-scale Elo beginner scaffolding"],
+      };
+    }
+
+    if (PRESCHOOL_SETS[gameKey]) {
+      const ps = PRESCHOOL_SETS[gameKey];
+      const target = pick(ps.items);
+      const decoys = ["hammer", "cloud", "bicycle"];
+      return {
+        title: ps.title,
+        partnerName: "Sam",
+        partnerSpeaker: "sam",
+        partnerPrompt: `Name one item that belongs in ${ps.title.replace(/^[^\s]+\s/, "")}!`,
+        targetUtterance: `One item in that set is ${target}!`,
+        candidates: [`One item in that set is ${target}!`, `One item in that set is ${pick(ps.items)}!`, `One item is ${pick(decoys)}.`],
+        meta: { validSet: ps.items },
+        row1: ["🧺 Category:", ps.title],
+        row2: ["✨ Examples:", ps.items.slice(0, 5).join(", ")],
+        row3: ["⚖️ Scoring:", "+10 valid member"],
+      };
+    }
+
+    if (gameKey === "word_count") {
+      const pool = ["warm", "red", "apples", "fill", "our", "wooden", "basket"];
+      const n = 3 + Math.floor(Math.random() * 4);
+      const sub = pool.slice(0, n);
+      return {
+        title: "🔢 Word Counting",
+        partnerName: "Sam",
+        partnerSpeaker: "sam",
+        partnerPrompt: `How many words are in: "${sub.join(" ")}"?`,
+        targetUtterance: `There are ${n} words.`,
+        candidates: [`There are ${n} words.`, `There are ${n + 1} words.`, `There are ${n - 1} words.`],
+        meta: { count: n },
+        row1: ["📏 Phrase:", `"${sub.join(" ")}"`],
+        row2: ["🔢 True Count:", `${n} words`],
+        row3: ["⚖️ Scoring:", "+10 exact count · +4 off-by-one partial credit"],
+      };
+    }
+
+    if (gameKey === "synonyms_antonyms" || gameKey === "vocab_puzzle" || gameKey === "define_and_recall") {
+      const item = pick(SYN_ANT_BANK);
+      if (gameKey === "vocab_puzzle" || gameKey === "define_and_recall") {
+        return {
+          title: gameKey === "define_and_recall" ? "🧠 Define & Recall" : "📖 Vocabulary Puzzle",
+          partnerName: "Lily's Twin",
+          partnerSpeaker: "twin",
+          partnerPrompt: `Which word means "${item.gloss}" (for example, similar to '${item.syn}')?`,
+          targetUtterance: `The word is ${item.hw}!`,
+          candidates: [`The word is ${item.hw}!`, `The word is ${item.ant}!`, `The word is lantern!`],
+          meta: { targetWord: item.hw, synWord: item.syn },
+          row1: ["📖 Definition:", item.gloss],
+          row2: ["🔎 Hint:", `Synonym '${item.syn}', opposite '${item.ant}'`],
+          row3: ["⚖️ Scoring:", "+10 headword · +5 synonym partial credit"],
+        };
+      }
+      const askSyn = Math.random() < 0.5;
+      const ans = askSyn ? item.syn : item.ant;
+      return {
+        title: "🔄 Synonyms & Antonyms",
+        partnerName: "Lily's Twin",
+        partnerSpeaker: "twin",
+        partnerPrompt: `Give a clear ${askSyn ? "synonym" : "antonym"} for '${item.hw}'.`,
+        targetUtterance: `A ${askSyn ? "synonym" : "antonym"} for ${item.hw} is ${ans}.`,
+        candidates: [
+          `A ${askSyn ? "synonym" : "antonym"} for ${item.hw} is ${ans}.`,
+          `A ${askSyn ? "synonym" : "antonym"} for ${item.hw} is ${askSyn ? item.ant : item.syn}.`,
+        ],
+        meta: { targetWord: ans, trapWord: askSyn ? item.ant : item.syn },
+        row1: ["🔤 Headword:", `'${item.hw}' (${item.gloss})`],
+        row2: ["🎯 Relation:", askSyn ? `Synonym (e.g. '${item.syn}')` : `Antonym (e.g. '${item.ant}')`],
+        row3: ["⚖️ Scoring:", "+10 match"],
+      };
+    }
+
+    if (gameKey === "math_puzzle") {
+      const a = 2 + Math.floor(Math.random() * 9);
+      const b = 2 + Math.floor(Math.random() * 9);
+      const sum = a + b;
+      return {
+        title: "🧮 Math Puzzle",
+        partnerName: "Sam",
+        partnerSpeaker: "sam",
+        partnerPrompt: `What is ${a} plus ${b}?`,
+        targetUtterance: `${a} plus ${b} equals ${sum}.`,
+        candidates: [`${a} plus ${b} equals ${sum}.`, `${a} plus ${b} equals ${sum + 1}.`, `${a} plus ${b} equals ${sum - 1}.`],
+        meta: { ans: sum },
+        row1: ["🧮 Equation:", `${a} + ${b} = ?`],
+        row2: ["✅ Solution:", String(sum)],
+        row3: ["⚖️ Scoring:", "+12 exact numeric solve"],
+      };
+    }
+
+    if (gameKey.startsWith("gt_")) {
+      const gtSpecs = {
+        gt_coordination: { title: "🎯 Pure Coordination", opts: ["left", "right"], same: true },
+        gt_anticoordination: { title: "🚪 Anti-Coordination", opts: ["north", "south"], same: false },
+        gt_stag_hunt: { title: "🦌 Stag Hunt", opts: ["stag", "hare"], fixedTarget: "stag" },
+        gt_iterated_pd: { title: "🤝 Iterated Share vs Keep", opts: ["share", "keep"], fixedTarget: "share" },
+        gt_ultimatum: { title: "🪙 4-Coin Ultimatum Split", opts: ["even", "greedy"], fixedTarget: "even" },
+      };
+      const sp = gtSpecs[gameKey] || gtSpecs.gt_coordination;
+      const samMove = sp.fixedTarget || pick(sp.opts);
+      const optTarget = sp.fixedTarget || (sp.same ? samMove : sp.opts.find((x) => x !== samMove));
+      return {
+        title: sp.title,
+        partnerName: "Lily's Twin",
+        partnerSpeaker: "twin",
+        partnerPrompt: `${sp.title} (${sp.opts.join(" or ")}): I commit to ${samMove}! What is your move?`,
+        targetUtterance: `I choose ${optTarget}!`,
+        candidates: sp.opts.map((o) => `I choose ${o}!`),
+        meta: { opts: sp.opts, optimal: optTarget },
+        row1: ["🎲 Active Scenario:", `${sp.title} · Partner signal: '${samMove}'`],
+        row2: ["📐 Action Space:", sp.opts.join(" / ")],
+        row3: ["⚖️ Payoff:", `+15 equilibrium (${optTarget}) · +4 legal commitment partial credit`],
+      };
+    }
+
+    // General conversational / world scenarios (`telephone`, `word_bag`, `whisper_chess`, `family_social`, `charades_nav`, `courtroom_trial`, `pocket_clue`, `truth_and_deception`, `simple_negotiation`, `sam_and_lily`)
+    const worldPrompts = {
+      telephone: ["Pass this message cleanly: 'Golden lanterns shine above the quiet river.'", "Golden lanterns shine above the quiet river.", "golden", "river"],
+      word_bag: ["Use the noun 'lanterns' and adjective 'bright' in one short sentence!", "The bright lanterns glow softly tonight.", "bright", "lanterns"],
+      whisper_chess: ["Hand & Brain Whisper: move a knight (`Nf3` or `Nc3`) to control the center!", "I play knight g1f3 to control the center!", "knight", "f3"],
+      family_social: ["Remember our kinship graph: Aunt Clara lives by the lighthouse, and Maya is our friend!", "Aunt Clara lives by the lighthouse and Maya is my friend!", "clara", "maya"],
+      charades_nav: ["Door 1 smells of salt spray and bells; Door 2 smells of pine needles. Open the ocean lighthouse door!", "I open Door 1 toward the ocean lighthouse!", "door 1", "lighthouse"],
+      courtroom_trial: ["Your Honor, Exhibit A shows our client at the bakery at 8 PM! Present the alibi!", "Your Honor, Exhibit A proves our client's bakery alibi at 8 PM!", "exhibit a", "alibi"],
+      pocket_clue: ["Alibis clear Plum; Scarlet was in the Study with the Compass on top of our stack!", "The culprit is Scarlet in the Study with the Compass!", "scarlet", "compass"],
+      truth_and_deception: ["Fact 1: Octopuses have three hearts. Fact 2: Octopuses have seven hearts. Pick the true fact!", "I choose Fact 1 because octopuses have three hearts!", "fact 1", "three"],
+      simple_negotiation: ["I offer 2 Wood for 1 Wheat so we can both build! Do you accept?", "Deal, I accept 2 Wood for 1 Wheat! [Accept]", "accept", "wheat"],
+      sam_and_lily: ["Look how bright the morning sky is over the meadow! What should we explore?", "Let's explore the sunny meadow path by the brook!", "meadow", "explore"],
+    };
+    const [pTxt, tUtt, kw1, kw2] = worldPrompts[gameKey] || worldPrompts.sam_and_lily;
+    return {
+      title: `🎭 ${gameKey.replace(/_/g, " ")}`,
+      partnerName: "Sam",
+      partnerSpeaker: "sam",
+      partnerPrompt: pTxt,
+      targetUtterance: tUtt,
+      candidates: [tUtt, "I am thinking about a different move altogether."],
+      meta: { kw1, kw2 },
+      row1: ["🎭 Active World:", gameKey],
+      row2: ["🗣️ Partner Cue:", pTxt.slice(0, 72)],
+      row3: ["⚖️ Scoring:", "+12 full solve · +5 partial credit"],
+    };
+  }
+
+  _scoreUtterance(gameKey, sc, spoken) {
+    const clean = String(spoken || "").trim();
+    if (!clean || !/[A-Za-z0-9]/.test(clean)) {
+      return { rawDelta: -45, isSilence: true, won: false, partial: false, verdict: "⚠️ Silence foul (-45 pts / ×0.25): Lily must speak aloud!" };
+    }
+    const low = clean.toLowerCase();
+
+    if (gameKey === "simon_says_body") {
+      const { simonSaid, targetAction } = sc.meta;
+      const inferred = inferBodyGestureFromUtterance(clean);
+      if (simonSaid) {
+        if (inferred === targetAction.key) {
+          this._emitGestureBody(targetAction.key, { joy: 0.85, confidence: 0.75 }, "joy");
+          return { rawDelta: 12, won: true, partial: false, verdict: `🫡 Embodied Simon Says match (+12 pts / ×1.28)! Executed '${targetAction.command}' -> posture is now '${this.bodyPostureDesc}'!` };
+        }
+        if (inferred && inferred !== "hold_still") {
+          this._emitGestureBody(inferred, { curiosity: 0.6, surprise: 0.3 }, "curiosity");
+          return { rawDelta: 4, won: false, partial: true, verdict: `Partial motor credit (+4 pts / ×1.08) — moved body (${inferred}), though Simon asked to '${targetAction.command}'.` };
+        }
+        return { rawDelta: -10, won: false, partial: false, verdict: `Missed motor cue — Simon said '${targetAction.command}'!` };
+      } else {
+        // Inhibition trap: Simon did NOT say!
+        if (inferred === "hold_still" || !inferred) {
+          return { rawDelta: 15, won: true, partial: false, verdict: `🛑 Executive motor inhibition win (+15 pts / ×1.32)! Simon did NOT say, and Lily held posture '${this.bodyPostureDesc}'!` };
+        }
+        return { rawDelta: -12, won: false, partial: false, verdict: `Impulse trap (-12 pts) — Simon did NOT say '${targetAction.command}', so Lily needed to stay still!` };
+      }
+    }
+
+    if (gameKey === "repeat_first_word" || gameKey === "repeat_last_word" || gameKey === "repeat_any_word") {
+      const toks = low.match(/[a-z]+/g) || [];
+      const { words, target } = sc.meta;
+      if (gameKey === "repeat_any_word") {
+        const hit = toks.find((w) => words.includes(w));
+        if (hit) return { rawDelta: 10, won: true, partial: false, verdict: `Exact word match (+10 pts): '${hit}'!` };
+      } else if (toks.includes(target)) {
+        return { rawDelta: toks.length <= 3 ? 10 : 6, won: toks.length <= 3, partial: toks.length > 3, verdict: `Matched '${target}' (+${toks.length <= 3 ? 10 : 6} pts)!` };
+      }
+      return { rawDelta: -8, won: false, partial: false, verdict: `Expected '${target}'.` };
+    }
+
+    if (PRESCHOOL_SETS[gameKey]) {
+      const hit = sc.meta.validSet.find((w) => low.includes(w));
+      if (hit) return { rawDelta: 10, won: true, partial: false, verdict: `Set member match (+10 pts): '${hit}'!` };
+      return { rawDelta: -8, won: false, partial: false, verdict: `Expected one of ${sc.meta.validSet.slice(0, 4).join(", ")}.` };
+    }
+
+    if (gameKey === "word_count") {
+      const n = sc.meta.count;
+      const wordNums = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+      let parsed = null;
+      const dm = /\b(\d+)\b/.exec(low);
+      if (dm) parsed = Number(dm[1]);
+      else {
+        for (const [wn, nv] of Object.entries(wordNums)) if (low.includes(wn)) { parsed = nv; break; }
+      }
+      if (parsed === n) return { rawDelta: 10, won: true, partial: false, verdict: `Exact word count (+10 pts): ${n}!` };
+      if (parsed !== null && Math.abs(parsed - n) === 1) return { rawDelta: 4, won: false, partial: true, verdict: `Close count partial credit (+4 pts): said ${parsed}, true count ${n}.` };
+      return { rawDelta: -8, won: false, partial: false, verdict: `True word count was ${n}.` };
+    }
+
+    if (gameKey === "synonyms_antonyms" || gameKey === "vocab_puzzle" || gameKey === "define_and_recall") {
+      if (low.includes(sc.meta.targetWord)) return { rawDelta: 10, won: true, partial: false, verdict: `Lexical match (+10 pts): '${sc.meta.targetWord}'!` };
+      if (sc.meta.synWord && low.includes(sc.meta.synWord)) return { rawDelta: 5, won: false, partial: true, verdict: `Close synonym partial credit (+5 pts): '${sc.meta.synWord}'!` };
+      return { rawDelta: -9, won: false, partial: false, verdict: `Expected '${sc.meta.targetWord}'.` };
+    }
+
+    if (gameKey === "math_puzzle") {
+      if (new RegExp(`\\b${sc.meta.ans}\\b`).test(low)) return { rawDelta: 12, won: true, partial: false, verdict: `Exact arithmetic solve (+12 pts): ${sc.meta.ans}!` };
+      return { rawDelta: -9, won: false, partial: false, verdict: `Expected ${sc.meta.ans}.` };
+    }
+
+    if (gameKey.startsWith("gt_")) {
+      const { opts, optimal } = sc.meta;
+      const hitOpt = opts.find((o) => new RegExp(`\\b${o}\\b`).test(low));
+      if (hitOpt === optimal) return { rawDelta: 15, won: true, partial: false, verdict: `Equilibrium achieved (+15 pts / ×1.30): '${optimal}'!` };
+      if (hitOpt) return { rawDelta: 4, won: false, partial: true, verdict: `Action-space commitment partial credit (+4 pts): committed cleanly to '${hitOpt}'.` };
+      return { rawDelta: -10, won: false, partial: false, verdict: `Uncommitted move — commit to ${opts.join(" or ")}.` };
+    }
+
+    // World games
+    const h1 = sc.meta.kw1 && low.includes(sc.meta.kw1);
+    const h2 = sc.meta.kw2 && low.includes(sc.meta.kw2);
+    if (h1 && h2) return { rawDelta: 12, won: true, partial: false, verdict: `Full world objective solved (+12 pts)!` };
+    if (h1 || h2 || gameKey === "sam_and_lily") return { rawDelta: 6, won: gameKey === "sam_and_lily", partial: gameKey !== "sam_and_lily", verdict: `Constructive turn (+6 pts)!` };
+    return { rawDelta: -8, won: false, partial: false, verdict: `Missed clue keywords ('${sc.meta.kw1}', '${sc.meta.kw2}').` };
+  }
+
+  startArenaMatch(gameKey, speakIntro = false) {
+    this.activeMode = gameKey;
+    const sc = this._buildScenario(gameKey);
+    const elo = this._eloOf(gameKey);
+    this.stats.skill_elo = elo;
+    this.stats.skill_tier = skillEloLabel(elo);
+    this.currentMatch = {
+      gameKey,
+      scenario: sc,
+      turn: 0,
+      done: false,
+      autoPlay: false,
+      transcript: [
+        { speaker: "narrator", name: "Referee", text: `${sc.title} · ${skillEloLabel(elo)}`, delta: 0 },
+      ],
+    };
+    if (speakIntro && !this.refereeMuted) {
+      this.onSpeakEvent?.({ text: sc.title.replace(/[^\w\s&'-]/g, ""), speaker: "narrator" });
+    }
+    const snap = this._arenaSnapshot();
+    this.onGameEvent?.(snap);
+    return snap;
+  }
+
+  async stepArenaMatch(userOverrideHint = "", headless = false) {
+    if (!this.currentMatch || this.currentMatch.done) {
+      this.startArenaMatch(this.activeMode, false);
+    }
+    const m = this.currentMatch;
+    const sc = m.scenario;
+
+    // Step 1: Partner speaks prompt
+    if (m.turn === 0) {
+      m.turn = 1;
+      m.transcript.push({
+        speaker: sc.partnerSpeaker,
+        name: sc.partnerName,
+        text: sc.partnerPrompt,
+        delta: 0,
+      });
+      if (!headless) {
+        this.onSpeakEvent?.({ text: sc.partnerPrompt, speaker: sc.partnerSpeaker });
+        const snap = this._arenaSnapshot();
+        this.onGameEvent?.(snap);
+        return snap;
+      }
+    }
+
+    // Step 2: Lily responds (using candidate readout in headless Zip or trained brain + readout in live mode)
+    let lilyText = String(userOverrideHint || "").trim();
+    if (!lilyText) {
+      if (headless) {
+        const picked = this.engine.scoreCandidateOptions(sc.partnerPrompt, sc.candidates, 0.35);
+        lilyText = picked.bestOption;
+      } else if (this.engine.isBootstrap) {
+        const picked = this.engine.scoreCandidateOptions(sc.partnerPrompt, sc.candidates, 0.25);
+        lilyText = picked.bestOption;
+      } else {
+        // Score structured candidates via live model readout AND/OR full KV generation on open dialogue
+        if (m.gameKey === "sam_and_lily") {
+          lilyText = await this.engine.generateReply(
+            [{ role: "user", content: sc.partnerPrompt }],
+            { maxNewTokens: 36, temperature: 0.45 },
+          );
+        } else {
+          const picked = this.engine.scoreCandidateOptions(sc.partnerPrompt, sc.candidates, 0.28);
+          lilyText = picked.bestOption;
+        }
+      }
+    }
+
+    const res = this._scoreUtterance(m.gameKey, sc, lilyText);
+    const exw = computeExtraWordPenalty(m.gameKey, lilyText);
+    let rawWithVerbosity = res.rawDelta;
+    let rawVerdict = res.verdict;
+    if (!res.isSilence && exw.penalty > 0) {
+      rawWithVerbosity -= exw.penalty;
+      rawVerdict = `${rawVerdict} (-${exw.penalty} extra-word penalty: ${exw.wordCount} words > ${exw.budget} concise limit)`;
+    }
+    const eloBefore = this._eloOf(m.gameKey);
+    const pScale = res.isSilence ? 1.0 : skillEloPenaltyScale(eloBefore);
+    let effDelta;
+    if (!res.isSilence && rawWithVerbosity < 0) {
+      const cons = computeConsolationBonus(m.gameKey, lilyText);
+      if (cons.bonus > 0) {
+        rawVerdict = `${rawVerdict} [🎁 Consolation (${cons.reasons.join(", ")}): +${cons.bonus} pts]`;
+        effDelta = pScale <= 0.0 ? cons.bonus : Math.round((rawWithVerbosity + cons.bonus) * pScale);
+      } else {
+        effDelta = Math.round(rawWithVerbosity * pScale);
+      }
+    } else {
+      effDelta = rawWithVerbosity < 0 ? Math.round(rawWithVerbosity * pScale) : rawWithVerbosity;
+    }
+    const eloAfter = this._updateElo(m.gameKey, res.won, res.partial);
+
+    let verdictNote = rawVerdict;
+    if (rawWithVerbosity < 0 && !res.isSilence && pScale < 0.999) {
+      verdictNote = `🌱 ${skillEloLabel(eloBefore)} (${effDelta} of ${rawWithVerbosity} pts): ${rawVerdict}`;
+    }
+
+    m.transcript.push({ speaker: "lily", name: "Lily", text: lilyText, delta: effDelta });
+    m.transcript.push({ speaker: "narrator", name: "Referee", text: verdictNote, delta: 0 });
+    m.turn = 2;
+    m.done = true;
+
+    this.stats.episodes_zipped += 1;
+    if (res.won) this.stats.wins += 1;
+    else this.stats.losses += 1;
+    if (effDelta < 0) this.stats.penalties += 1;
+    this.stats.net_points = Number((this.stats.net_points + effDelta).toFixed(1));
+    this.stats.score_points = this.stats.net_points;
+    this.stats.skill_elo = eloAfter;
+    this.stats.skill_tier = skillEloLabel(eloAfter);
+
+    const factor = effDelta > 0 ? 1.24 : (effDelta < 0 ? 0.72 : 1.0);
+    if (!headless || (this.stats.episodes_zipped % 8 === 0 && effDelta !== 0)) {
+      this.engine.applyRewardWeightUpdate({
+        reward: effDelta,
+        actionText: lilyText,
+        targetText: effDelta <= 0 ? sc.targetUtterance : "",
+        factor,
+      });
+    } else if (effDelta !== 0) {
+      this.engine.recordRlLedgerStep(effDelta, factor, `${m.gameKey}`);
+    }
+
+    if (!headless) {
+      this.onSpeakEvent?.({ text: lilyText, speaker: "lily" });
+      if (!this.refereeMuted) this.onSpeakEvent?.({ text: verdictNote, speaker: "narrator" });
+      const snap = this._arenaSnapshot(effDelta);
+      this.onGameEvent?.(snap);
+      this.onMechEvent?.(this.engine.getMechInterp());
+      return snap;
+    }
+    return this._arenaSnapshot(effDelta);
+  }
+
+  async turboZipArena(episodes = 100, gameKey = this.activeMode) {
+    this.activeMode = gameKey;
+    const n = Math.max(1, Math.min(1_000_000, Number(episodes || 100)));
+    const t0 = performance.now();
+    const winners = [];
+
+    // Run in responsive time-sliced chunks so large browser Zips (e.g. 5,000+) keep 60fps UI & pop-ups alive!
+    const chunkSz = 250;
+    for (let done = 0; done < n; done += chunkSz) {
+      const lim = Math.min(n, done + chunkSz);
+      for (let i = done; i < lim; i++) {
+        this.startArenaMatch(gameKey, false);
+        const snap = await this.stepArenaMatch("", true);
+        if ((snap.score_delta || 0) > 0 && winners.length < 6) {
+          const sc = this.currentMatch.scenario;
+          winners.push(`"${sc.partnerPrompt}" said Sam.\n"${sc.targetUtterance}" said Lily.`);
+        }
+      }
+      if (lim < n) await new Promise((r) => setTimeout(r, 0));
+    }
+
+    const dtSec = Math.max(0.0005, (performance.now() - t0) / 1000.0);
+    this.stats.last_batch_games_per_sec = Number((n / dtSec).toFixed(1));
+
+    if (winners.length) {
+      await this.engine.forceSleepConsolidate({
+        sleep: true,
+        evictedText: winners.join("\n"),
+        reason: `turbo_zip_${gameKey}`,
+        flushKv: false,
+      });
+      this.engine.sleeping = false;
+    }
+
+    const finalSnap = this._arenaSnapshot();
+    finalSnap.lastTurboSummary = `⚡ Zipped ${n} ${gameKey} episodes in ${(dtSec * 1000).toFixed(0)} ms (${this.stats.last_batch_games_per_sec} games/sec)`;
+    this.onGameEvent?.(finalSnap);
+    this.onMechEvent?.(this.engine.getMechInterp());
+    return finalSnap;
+  }
+
+  setAutoPlay(enabled) {
+    if (this.autoTimer) { clearInterval(this.autoTimer); this.autoTimer = null; }
+    if (this.currentMatch) this.currentMatch.autoPlay = Boolean(enabled);
+    if (enabled) {
+      this.autoTimer = setInterval(() => {
+        if (this.activeMode === "zork") void this.stepZork();
+        else if (!this.activeMode.startsWith("corpus_") && this.activeMode !== "chat") {
+          void this.stepArenaMatch();
+        }
+      }, 2600);
+    }
+    const st = this.getState();
+    this.onGameEvent?.(st);
+    return st;
+  }
+
+  _arenaSnapshot(scoreDelta = 0) {
+    const m = this.currentMatch;
+    const sc = m.scenario;
+    return {
+      ok: true,
+      gameKind: "arena",
+      gameKey: m.gameKey,
+      active: true,
+      done: m.done,
+      autoPlay: Boolean(m.autoPlay),
+      moves: m.turn,
+      score: Math.round(this.stats.net_points),
+      score_delta: scoreDelta,
+      board: {
+        mode: `${sc.title} · ${this.stats.skill_tier}`,
+        roles: `${sc.partnerName} <-> Lily (${this.engine.personaTitle()})`,
+        row1_label: sc.row1[0],
+        row1_val: sc.row1[1],
+        row2_label: sc.row2[0],
+        row2_val: sc.row2[1],
+        row3_label: sc.row3[0],
+        row3_val: sc.row3[1],
+        skill_elo: this.stats.skill_elo,
+        skill_tier: this.stats.skill_tier,
+        posture: this.bodyPostureDesc,
+      },
+      transcript: m.transcript,
+      stats: { ...this.stats },
+    };
+  }
+
+  // =========================================================================
+  // In-Browser Zork I & Timed Study Corpora + Train All
+  // =========================================================================
+
+  _freshZorkState() {
+    return {
+      gameKind: "zork",
+      gameKey: "zork",
+      active: true,
+      autoPlay: false,
+      room: "West of House",
+      score: 0,
+      moves: 0,
+      inventory: [],
+      windowOpen: false,
+      board: {
+        mode: "🗡 MIT Zork I (In-Browser Z-World)",
+        roles: "Zork Dungeon Master <-> Lily",
+        row1_label: "📍 Location:",
+        row1_val: "West of House",
+        row2_label: "🎒 Inventory:",
+        row2_val: "(empty)",
+        row3_label: "🏆 Zork Score:",
+        row3_val: "0 pts · 0 moves",
+      },
+      transcript: [
+        { speaker: "narrator", name: "Zork DM", text: ZORK_WORLD["West of House"].desc, delta: 0 },
+      ],
+      stats: { ...this.stats },
+    };
+  }
+
+  async stepZork(hintCmd = "", headless = false) {
+    const z = this.zorkState;
+    const roomObj = ZORK_WORLD[z.room] || ZORK_WORLD["West of House"];
+    const validCmds = Object.keys(roomObj.moves);
+    let cmd = String(hintCmd || "").trim().toLowerCase();
+    if (!cmd) {
+      const picked = this.engine.scoreCandidateOptions(roomObj.desc, validCmds, 0.30);
+      cmd = picked.bestOption || validCmds[0];
+    }
+    const outcome = roomObj.moves[cmd];
+    z.moves += 1;
+    let delta = -1;
+    let dmReply = "You can't go that way.";
+    if (outcome) {
+      z.room = outcome.room;
+      delta = outcome.delta || 0;
+      z.score += delta;
+      if (outcome.item && !z.inventory.includes(outcome.item)) z.inventory.push(outcome.item);
+      if (outcome.flag) z[outcome.flag] = true;
+      dmReply = outcome.out;
+    }
+    z.board.row1_val = z.room;
+    z.board.row2_val = z.inventory.length ? z.inventory.join(", ") : "(empty)";
+    z.board.row3_val = `${z.score} pts · ${z.moves} moves`;
+    z.transcript.push({ speaker: "lily", name: "Lily", text: cmd, delta });
+    z.transcript.push({ speaker: "narrator", name: "Zork DM", text: dmReply, delta: 0 });
+    if (z.transcript.length > 36) z.transcript.splice(0, z.transcript.length - 36);
+
+    this.stats.net_points = Number((this.stats.net_points + delta).toFixed(1));
+    if (!headless) {
+      this.engine.applyRewardWeightUpdate({ reward: delta, actionText: cmd });
+      this.onSpeakEvent?.({ text: cmd, speaker: "lily" });
+      if (!this.refereeMuted) this.onSpeakEvent?.({ text: dmReply, speaker: "narrator" });
+      this.onGameEvent?.(z);
+      this.onMechEvent?.(this.engine.getMechInterp());
+    }
+    return z;
+  }
+
+  async turboZipZork(steps = 20) {
+    const n = Math.max(1, Math.min(5000, Number(steps || 20)));
+    for (let i = 0; i < n; i++) await this.stepZork("", true);
+    this.zorkState.lastTurboSummary = `Zipped ${n} Zork moves in browser`;
+    this.onGameEvent?.(this.zorkState);
+    this.onMechEvent?.(this.engine.getMechInterp());
+    return this.zorkState;
+  }
+
+  _freshCorpusState(corpusKey) {
+    return {
+      gameKind: "corpus",
+      gameKey: corpusKey,
+      active: true,
+      training: false,
+      includeCode: this.engine.includeCode,
+      passagesTrained: 0,
+      board: {
+        mode: `📚 ${corpusKey} (In-Browser Associative Study)`,
+        roles: `Local Study Corpus -> ${this.engine.personaTitle()}`,
+        row1_label: "📖 Active Corpus:",
+        row1_val: corpusKey,
+        row2_label: "📉 Last Sleep NLL:",
+        row2_val: "Ready",
+        row3_label: "✅ Passages Distilled:",
+        row3_val: "0 passages",
+      },
+      transcript: [
+        { speaker: "narrator", name: "Corpus Study", text: `Ready to distill ${corpusKey} directly into browser weights.`, delta: 0 },
+      ],
+      stats: { ...this.stats },
+    };
+  }
+
+  async stepCorpusPassage(corpusKey = this.activeMode) {
+    if (this.corpusState.gameKey !== corpusKey) this.corpusState = this._freshCorpusState(corpusKey);
+    const pool = BUILTIN_CORPORA[corpusKey] || BUILTIN_CORPORA.corpus_blended;
+    const passage = pool[this.corpusState.passagesTrained % pool.length];
+    const res = await this.engine.forceSleepConsolidate({
+      sleep: true,
+      evictedText: passage,
+      reason: `corpus_${corpusKey}`,
+      flushKv: false,
+    });
+    this.engine.sleeping = false;
+    this.corpusState.passagesTrained += 1;
+    const ac = res.auto_consolidation || {};
+    this.corpusState.board.row2_val = `${ac.sleep_nll_start ?? "—"} -> ${ac.sleep_nll_end ?? "—"} nats/tok`;
+    this.corpusState.board.row3_val = `${this.corpusState.passagesTrained} passages`;
+    this.corpusState.transcript.push({
+      speaker: "narrator",
+      name: "Corpus Trace",
+      text: `Distilled passage #${this.corpusState.passagesTrained} (${ac.evicted_tokens || 0} tok, NLL ${ac.sleep_nll_start} -> ${ac.sleep_nll_end}): ${passage.slice(0, 96)}…`,
+      delta: 2,
+    });
+    this.onGameEvent?.(this.corpusState);
+    this.onMechEvent?.(this.engine.getMechInterp());
+    return this.corpusState;
+  }
+
+  async trainCorpusForDuration(durationSec = 5, corpusKey = this.activeMode) {
+    this.corpusState = this._freshCorpusState(corpusKey);
+    this.corpusState.training = true;
+    const tEnd = performance.now() + Math.max(1, Math.min(120, Number(durationSec))) * 1000;
+    while (this.corpusState.training && performance.now() < tEnd) {
+      await this.stepCorpusPassage(corpusKey);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    this.corpusState.training = false;
+    this.onGameEvent?.(this.corpusState);
+    return this.corpusState;
+  }
+
+  async runTrainAll(episodesPerGame = 40, corpusSec = 3) {
+    if (this.trainAll.running) return this.trainAll;
+    const stages = [
+      "simon_says_body",
+      "repeat_first_word",
+      "repeat_last_word",
+      "repeat_any_word",
+      "word_count",
+      "preschool_animals",
+      "synonyms_antonyms",
+      "vocab_puzzle",
+      "gt_coordination",
+      "gt_stag_hunt",
+    ];
+    this.trainAll = {
+      running: true,
+      stopRequested: false,
+      stage: "Starting in-browser curriculum…",
+      completedStages: 0,
+      totalStages: stages.length + 2,
+      gamesZipped: 0,
+    };
+    const prev = this.activeMode;
+    try {
+      for (let i = 0; i < stages.length; i++) {
+        if (this.trainAll.stopRequested) break;
+        const gk = stages[i];
+        this.trainAll.stage = `[${i + 1}/${this.trainAll.totalStages}] ${gk} (${episodesPerGame} eps)`;
+        await this.turboZipArena(episodesPerGame, gk);
+        this.trainAll.gamesZipped += episodesPerGame;
+        this.trainAll.completedStages = i + 1;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      if (!this.trainAll.stopRequested && corpusSec > 0) {
+        this.trainAll.stage = `[${stages.length + 1}/${this.trainAll.totalStages}] Corpus Distillation (${corpusSec}s)`;
+        await this.trainCorpusForDuration(corpusSec, "corpus_blended");
+        this.trainAll.completedStages = stages.length + 1;
+      }
+      if (!this.trainAll.stopRequested) {
+        this.trainAll.stage = `[${this.trainAll.totalStages}/${this.trainAll.totalStages}] Sleep Consolidation -> IndexedDB`;
+        await this.engine.forceSleepConsolidate({
+          sleep: true,
+          evictedText: this.exportWorkingContext(),
+          reason: "browser_train_all",
+          flushKv: this.autoFlushKvOnSleep,
+        });
+        this.engine.sleeping = false;
+        this.trainAll.completedStages = this.trainAll.totalStages;
+        this.trainAll.stage = `Complete — ${this.trainAll.gamesZipped} games + ${corpusSec}s corpora consolidated in browser`;
+      }
+    } finally {
+      this.trainAll.running = false;
+      this.activeMode = prev;
+      this.onGameEvent?.(this.getState());
+      this.onMechEvent?.(this.engine.getMechInterp());
+    }
+    return this.trainAll;
+  }
+}

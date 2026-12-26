@@ -1,0 +1,15 @@
+-- web/sel/bpe_step.sel: Single-token KV-cached Selection Calculus BPE transformer
+-- step graphs compiled directly to WebGPU WGSL by `sel2metal emit --target wgsl`.
+--
+-- Mirrors `bigbabytalk/src/models/bpe.sel`:
+--   q, k, v = Wq norm(x), Wk norm(x), Wv norm(x)
+--   y_attn  = x + sum_h Wo[h] attn_ctx[h]
+--   ffn_act = relu(W1 norm(y_attn) + b1)
+--   y_ffn   = y_attn + W2 ffn_act + b2
+--   logits  = Wo_out norm(h_final)
+
+qkv_proj   = Wqkv norm(h_in)
+attn_resid = h_in + Wo_flat attn_ctx
+ffn_out    = relu(W1 norm(h_in) + b1)
+ffn_resid  = h_in + W2 ffn_act + b2
+logits_out = Wo_out norm(h_in)

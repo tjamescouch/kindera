@@ -41,6 +41,7 @@ const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const SERVER_BOOT_ID = String(Date.now());
 const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   "sam_and_lily",
+  "simon_says_body",
   "repeat_first_word",
   "repeat_last_word",
   "repeat_any_word",
@@ -80,6 +81,7 @@ let trainAllTotalStages = 0;
 let trainAllGamesZipped = 0;
 
 const TRAIN_ALL_ARENA_CURRICULUM: ReadonlyArray<{ key: ArenaGameKey; episodes: number; label: string }> = [
+  { key: "simon_says_body", episodes: 100, label: "Simon Says Body Proprioception" },
   { key: "repeat_first_word", episodes: 100, label: "Repeat First Word" },
   { key: "repeat_last_word", episodes: 100, label: "Repeat Last Word" },
   { key: "repeat_any_word", episodes: 100, label: "Repeat Any Word" },
@@ -329,6 +331,59 @@ export function startBodyServer(port: number): void {
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const url = (req.url || "/").split("?")[0];
+
+    if (url === "/web") {
+      res.writeHead(302, { Location: "/web/" });
+      res.end();
+      return;
+    }
+
+    if (url.startsWith("/web/")) {
+      const rel = url.slice("/web/".length) || "index.html";
+      if (rel.includes("..") || !/^[A-Za-z0-9._/-]+$/.test(rel)) {
+        res.writeHead(400, { "Content-Type": "text/plain" });
+        res.end("bad path");
+        return;
+      }
+      const candidates = [
+        join(__dirname_resolved, "..", "web", rel),
+        join(process.cwd(), "web", rel),
+      ];
+      let foundPath = "";
+      for (const p of candidates) {
+        if (existsSync(p)) { foundPath = p; break; }
+      }
+      if (!foundPath && rel.startsWith("models/")) {
+        const mBuf = avatarModel(rel.slice("models/".length));
+        if (mBuf) {
+          res.writeHead(200, { "Content-Type": "model/gltf-binary", "Cache-Control": "public, max-age=3600" });
+          res.end(mBuf);
+          return;
+        }
+      }
+      if (!foundPath) {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("web asset not found");
+        return;
+      }
+      const ext = foundPath.split(".").pop()?.toLowerCase() || "";
+      const mimeMap: Record<string, string> = {
+        html: "text/html; charset=utf-8",
+        mjs: "text/javascript; charset=utf-8",
+        js: "text/javascript; charset=utf-8",
+        json: "application/json; charset=utf-8",
+        svg: "image/svg+xml",
+        ico: "image/x-icon",
+        vrm: "model/gltf-binary",
+        glb: "model/gltf-binary",
+        wgsl: "text/plain; charset=utf-8",
+        sel: "text/plain; charset=utf-8",
+        npz: "application/octet-stream",
+      };
+      res.writeHead(200, { "Content-Type": mimeMap[ext] || "application/octet-stream", "Cache-Control": "no-store" });
+      res.end(readFileSync(foundPath));
+      return;
+    }
 
     if (url === "/" || url === "/index.html") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });

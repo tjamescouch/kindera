@@ -30,6 +30,7 @@ const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
 export type ArenaGameKey =
   | "sam_and_lily"
+  | "simon_says_body"
   | "repeat_first_word"
   | "repeat_last_word"
   | "repeat_any_word"
