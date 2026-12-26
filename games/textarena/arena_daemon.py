@@ -4136,14 +4136,16 @@ class LiveArenaSession:
         try:
             last_line = self.transcript[-1]["text"][:110] if self.transcript else self.game_key
             q_probe = urllib.parse.quote(f'"{last_line}" said Sam.\nLily said, "')
-            raw = json.loads(urllib.request.urlopen(f"{base}/fast_readout?probe={q_probe}", timeout=1.5).read().decode("utf-8"))
+            raw = json.loads(urllib.request.urlopen(f"{base}/fast_readout?probe={q_probe}", timeout=0.45).read().decode("utf-8"))
             if raw.get("ok"):
                 self._cached_fast_readout = raw
                 self._cached_fast_readout_ts = now_t
                 return raw
         except Exception:
-            pass
-        return cached or {"word_logp": {}, "word_dw": {}, "update_count": 0}
+            if cached is None:
+                self._cached_fast_readout = {"word_logp": {}, "word_dw": {}, "update_count": 0}
+                self._cached_fast_readout_ts = now_t
+        return self._cached_fast_readout or {"word_logp": {}, "word_dw": {}, "update_count": 0}
 
     def _fast_readout_sample_option(self, prompt_cue: str, opts: List[str], readout: Dict[str, Any]) -> str:
         """Score competing options using Lily's live :8421 BPE readout log-probs + ΔW shifts + prompt lexical resonance (zero oracle peeking!)."""

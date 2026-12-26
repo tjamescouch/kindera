@@ -827,7 +827,7 @@ class ArenaGameController {
     };
     this.emitState();
 
-    void (async () => {
+    await (async () => {
       const waitStart = Date.now();
       while (this.stepping && Date.now() - waitStart < 4500) {
         await new Promise((r) => setTimeout(r, 35));
@@ -872,6 +872,9 @@ class ArenaGameController {
           this.state.zipTotal = total;
           this.state.zipRemaining = this.state.zipping ? remaining : 0;
           this.emitState();
+          if (remaining > 0 && !this.zipCancelRequested) {
+            await new Promise((r) => setImmediate(r));
+          }
 
           lastLilyMove = [...(snap.transcript || [])].reverse().find((t) => t.speaker === "lily")?.text || lastLilyMove;
           if (snap.target_text) lastTargetText = snap.target_text;

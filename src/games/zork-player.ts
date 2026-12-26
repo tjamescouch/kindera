@@ -745,7 +745,7 @@ class ZorkGameController {
     };
     this.emitState();
 
-    void (async () => {
+    await (async () => {
       const waitStart = Date.now();
       while (this.stepping && Date.now() - waitStart < 4500) {
         await new Promise((r) => setTimeout(r, 35));
@@ -819,7 +819,11 @@ class ZorkGameController {
           };
           this.emitState();
           if (remaining > 0 && !this.zipCancelRequested) {
-            await new Promise((r) => setTimeout(r, 35));
+            if (voiceSummary && process.env.KINDERA_MUTE !== "1") {
+              await new Promise((r) => setTimeout(r, 25));
+            } else {
+              await new Promise((r) => setImmediate(r));
+            }
           }
         }
 
