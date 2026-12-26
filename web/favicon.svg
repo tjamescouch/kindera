@@ -1,29 +1,42 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="42%" r="62%">
-      <stop offset="0%" stop-color="#0d2629" />
-      <stop offset="100%" stop-color="#05090e" />
+    <radialGradient id="h-bg" cx="46%" cy="38%" r="70%">
+      <stop offset="0%" stop-color="#0d2430" />
+      <stop offset="60%" stop-color="#061118" />
+      <stop offset="100%" stop-color="#03070b" />
     </radialGradient>
-    <linearGradient id="petal" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#7fffe8" />
-      <stop offset="55%" stop-color="#2dd4bf" />
-      <stop offset="100%" stop-color="#0e7c7b" />
+    <linearGradient id="h-bdr" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5eead4" stop-opacity="0.85" />
+      <stop offset="50%" stop-color="#fde68a" stop-opacity="0.55" />
+      <stop offset="100%" stop-color="#2dd4bf" stop-opacity="0.8" />
     </linearGradient>
-    <linearGradient id="wing" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#14b8a6" stop-opacity="0.85" />
-      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.95" />
+    <linearGradient id="h-line" x1="15%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#fef3c7" />
+      <stop offset="60%" stop-color="#e2d5b5" />
+      <stop offset="100%" stop-color="#94a3b8" />
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="#1b4d48" stroke-width="2.2" />
-  <!-- Subtle causal attention diagonal motif -->
-  <path d="M13 15 L49 51 H13 Z" fill="#38bdf8" fill-opacity="0.11" />
-  <!-- Left & right lily petals -->
-  <path d="M31 48 C17 44 12 31 15 20 C24 22 30 31 31 48 Z" fill="url(#wing)" />
-  <path d="M33 48 C47 44 52 31 49 20 C40 22 34 31 33 48 Z" fill="url(#wing)" />
-  <!-- Center crown petal -->
-  <path d="M32 10 C39 20 41 34 32 49 C23 34 25 20 32 10 Z" fill="url(#petal)" />
-  <!-- Golden neural core + base stem -->
-  <circle cx="32" cy="33" r="4.3" fill="#fbbf24" />
-  <circle cx="32" cy="33" r="2.0" fill="#fef3c7" />
-  <rect x="22" y="51" width="20" height="2.6" rx="1.3" fill="#6fdccb" opacity="0.85" />
+  <rect x="2.5" y="2.5" width="59" height="59" rx="14" fill="url(#h-bg)" stroke="url(#h-bdr)" stroke-width="2" />
+  <!-- Human Side-Profile Silhouette (serene young woman facing right) -->
+  <path d="M18 54 C19 47 22 44 24 41 C18 39 15 33 16 24 C17 15 24 10 33 10.5 C40 11 44.5 15 45.5 21 C45.8 23 46.8 25.2 49.2 28.4 C50 29.4 49.5 30.5 47.8 31.1 C48.2 32.6 48.6 33.8 47.6 34.8 C48.2 35.8 47.5 36.9 46.5 37.3 C46.8 39.8 45.6 41.6 42.6 42 C39.4 42.3 36.8 41.3 35.4 43.2 C34.2 45 35.6 49.5 38.2 54"
+        fill="none" stroke="url(#h-line)" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Hair flow & ear contour -->
+  <path d="M25 14 C19.5 18 18 27 20 36 C21 40.5 18.5 44.5 16.5 48" fill="none" stroke="#cbd5e1" stroke-opacity="0.55" stroke-width="1.35" stroke-linecap="round" />
+  <path d="M30.5 28.5 C28.6 28.5 28.2 32.8 30.6 33.4" fill="none" stroke="#e2d5b5" stroke-opacity="0.7" stroke-width="1.3" stroke-linecap="round" />
+  <!-- Eye -->
+  <path d="M42.2 24.4 Q44 23.6 45.1 24.5" fill="none" stroke="#fef3c7" stroke-width="1.35" stroke-linecap="round" />
+  <circle cx="43.9" cy="24.6" r="0.85" fill="#fef3c7" />
+  <!-- Living Bioluminescent Synaptic Constellation inside Mind -->
+  <g stroke-width="1.25" stroke-linecap="round" fill="none">
+    <path d="M22 25 C25 19 31 17 37 20" stroke="#2dd4bf" stroke-opacity="0.88" />
+    <path d="M23 30 C28 27 32 21 39 18" stroke="#fde047" stroke-opacity="0.9" />
+    <path d="M25 21 C29 25 34 25 38 22" stroke="#38bdf8" stroke-opacity="0.82" />
+    <path d="M21 28 C25 32 30 28 33 23" stroke="#5eead4" stroke-opacity="0.75" />
+  </g>
+  <circle cx="31.2" cy="22.8" r="2.2" fill="#fde047" />
+  <circle cx="31.2" cy="22.8" r="4.2" fill="#fbbf24" fill-opacity="0.24" />
+  <circle cx="24.2" cy="23.5" r="1.45" fill="#5eead4" />
+  <circle cx="37.4" cy="19.6" r="1.45" fill="#7dd3fc" />
+  <circle cx="23.0" cy="29.6" r="1.3" fill="#fde68a" />
+  <circle cx="35.8" cy="24.4" r="1.2" fill="#5eead4" />
 </svg>

@@ -1,9 +1,16 @@
+<p align="left">
+  <a href="https://tjamescouch.github.io/kindera/">
+    <img src="docs/images/kindera-human-mark.png" alt="Kindera Human Synaptic Emblem" width="84" align="left" style="margin-right: 16px; border-radius: 14px;" />
+  </a>
+</p>
+
 # Kindera
 
 Kindera runs and trains a BPE transformer inside a single static browser tab on WebGPU, with no backend server and no Python runtime. Its forward and weight-update kernels are compiled ahead-of-time from `.sel` (**Selection Calculus**, a declarative tensor index notation) to WebGPU WGSL compute shaders via `sel2metal`.
 
 > **Live Browser App:** **[https://tjamescouch.github.io/kindera/](https://tjamescouch.github.io/kindera/)** — opens directly in the browser with no download, setup, or API keys (or open **[`?model=84m`](https://tjamescouch.github.io/kindera/?model=84m)** to run a `< 8 GB` pre-download memory guard and stream the `84.29M` checkpoint directly).
 > **Pretrained Weights (Hugging Face):** **[`tjamescouch/kindera-lily-84m`](https://huggingface.co/tjamescouch/kindera-lily-84m)** — click **`🤗 Load 84M`** in the browser top bar to stream the `84,288,768`-parameter checkpoint (`337 MB` `float32` `.npz`) directly into WebGPU and IndexedDB, or drag in any local `.npz`.
+> **Mechanistic Interpretability Results:** **[`RESULTS.md`](RESULTS.md)** — controlled causal decomposition of sparse FFN column steering vs. random-neuron null controls (`84.29M` and `381.52M` Round 80), `3 × 3` cross-concept double dissociation, and norm-preserving weight-filter / magnitude-pruning sweeps.
 
 [![Launch Kindera in your browser](docs/images/kindera-dashboard.png)](https://tjamescouch.github.io/kindera/)
 
