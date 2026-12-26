@@ -28,6 +28,7 @@ import {
   detectMacVoice,
   resetBrowserVoiceClaimsIfNoClients,
   setBrowserVoiceClaimed,
+  stopHostSpeech,
   synthesizeLocalWav,
 } from "./local-voice.js";
 import { EyeStore } from "./vision/eye.js";
@@ -39,6 +40,7 @@ const SERVER_BOOT_ID = String(Date.now());
 const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   "telephone",
   "word_bag",
+  "synonyms_antonyms",
   "math_puzzle",
   "whisper_chess",
   "family_social",
@@ -271,6 +273,7 @@ export function startBodyServer(port: number): void {
         heartbeat: heartbeat.status(),
         localTtsAvailable: !!detectMacVoice(),
         voiceName: detectMacVoice() || null,
+        refereeMuted: bodyStream.isRefereeMuted(),
         activeGameMode,
         game: currentGameState(),
         mech: bodyStream.latestMech(),
@@ -386,6 +389,28 @@ export function startBodyServer(port: number): void {
       return;
     }
 
+    if (url === "/voice/referee" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 2048) req.destroy(); });
+      req.on("end", () => {
+        try {
+          const { muted } = JSON.parse(body || "{}");
+          bodyStream.setRefereeMuted(!!muted);
+          if (muted) {
+            stopHostSpeech();
+            arenaPlayer.nudgeAutoStepIfRefereeMuted();
+            zorkPlayer.nudgeAutoStepIfRefereeMuted();
+          }
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: true, refereeMuted: bodyStream.isRefereeMuted() }));
+        } catch {
+          res.writeHead(400, { "Content-Type": "text/plain" });
+          res.end("bad request");
+        }
+      });
+      return;
+    }
+
     // Live Mechanistic Interpretability endpoints (`W`, `A`, `Attn`, `ΔW` & Anchor Reset)
     if (url === "/mech/state" && req.method === "GET") {
       void (async () => {
@@ -475,14 +500,15 @@ export function startBodyServer(port: number): void {
             } else if (action === "switch") {
               st = await arenaPlayer.start(arenaKey, false);
             } else if (action === "auto") {
-              let firstDelay = 500;
+              const refMuted = bodyStream.isRefereeMuted();
+              let firstDelay = refMuted ? 60 : 500;
               const cur = arenaPlayer.getState();
               if (!cur.active || cur.gameKey !== arenaKey || cur.done) {
-                const booted = await arenaPlayer.start(arenaKey, true, false);
-                firstDelay = Math.max(3000, (booted.transcript[0]?.text?.length || 60) * 52);
-              } else if (cur.moves === 0 && cur.transcript[0]?.text) {
+                const booted = await arenaPlayer.start(arenaKey, !refMuted, false);
+                firstDelay = refMuted ? 60 : Math.max(2400, (booted.transcript[0]?.text?.length || 60) * 42);
+              } else if (cur.moves === 0 && cur.transcript[0]?.text && !refMuted) {
                 bodyStream.publishSpeech(cur.transcript[0].text, "narrator");
-                firstDelay = Math.max(3000, cur.transcript[0].text.length * 52);
+                firstDelay = Math.max(2400, cur.transcript[0].text.length * 42);
               }
               st = arenaPlayer.setAutoPlay(true, firstDelay);
             } else if (action === "pause") {

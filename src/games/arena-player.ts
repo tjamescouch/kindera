@@ -30,6 +30,7 @@ const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 export type ArenaGameKey =
   | "telephone"
   | "word_bag"
+  | "synonyms_antonyms"
   | "math_puzzle"
   | "whisper_chess"
   | "family_social"
@@ -145,6 +146,8 @@ function gameTitle(key: ArenaGameKey): string {
       return "TELEPHONE: REPEAT AFTER ME";
     case "word_bag":
       return "WORD BAG: ORDERED PARTS OF SPEECH";
+    case "synonyms_antonyms":
+      return "SYNONYMS & ANTONYMS: LEXICAL PAIRS";
     case "math_puzzle":
       return "MATH EQUATIONS & SYMBOLIC PUZZLES";
     case "whisper_chess":
@@ -182,6 +185,17 @@ function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Reco
       "adverbs: The warm bakers gladly gathered apples and neatly packed baskets.",
       "verbs: The quiet owls softly observed the meadows and safely landed.",
       "!rung+ (Graduate Rung)",
+    ];
+  }
+  if (key === "synonyms_antonyms") {
+    return [
+      "Answer word!",
+      "synonym: brave",
+      "antonym: ancient",
+      "both: gentle",
+      "!rung+ (Graduate Lexical Rung)",
+      "!rung4 (3D Twin Dual Pair)",
+      "!rung0 (Reset to Rung 0)",
     ];
   }
   if (key === "math_puzzle") {
@@ -246,6 +260,7 @@ class ArenaGameController {
   private zipCancelRequested = false;
   private stepStartedAt = 0;
   private stepAbort: AbortController | null = null;
+  private matchGeneration = 0;
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
   private watchdogTimer: ReturnType<typeof setInterval> | null = null;
   private lastStepFinishedAt = 0;
@@ -397,6 +412,11 @@ class ArenaGameController {
     voiceIntro = false,
     preserveAuto = false,
   ): Promise<ArenaGameState> {
+    this.matchGeneration += 1;
+    if (this.stepAbort) {
+      try { this.stepAbort.abort(); } catch { /* ignore */ }
+      this.stepAbort = null;
+    }
     if (this.zipping) {
       this.zipCancelRequested = true;
       const tWait = Date.now();
@@ -464,6 +484,13 @@ class ArenaGameController {
     }, delayMs);
   }
 
+  /** Immediately bypass any pending Referee wait timer the moment Referee is silenced! */
+  public nudgeAutoStepIfRefereeMuted(): void {
+    if (this.state.autoPlaying && !this.stepping && !this.zipping && bodyStream.isRefereeMuted()) {
+      this.scheduleNextAutoStep(35);
+    }
+  }
+
   /** Query local Biggest-Lily (`127.0.0.1:8421`) for her live conversational line grounded in Sam/Twin + visible board! */
   private async generateBiggerLilyLine(userHint?: string): Promise<string> {
     const baseUrl = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
@@ -507,6 +534,8 @@ class ArenaGameController {
       ? `Repeat after me: ${telTarget}`
       : this.state.gameKey === "word_bag"
       ? `Word Bag — pick up all the ${wbPos} in exact order from this sentence: "${wbSent}".${refNotice}`
+      : this.state.gameKey === "synonyms_antonyms"
+      ? `Synonyms & Antonyms (${String(board.headword || "")} -> ${String(board.relation || "synonym")}): ${cleanSam}.${refNotice} Reply in one short clear sentence naming the exact ${String(board.relation || "synonym")}.`
       : this.state.gameKey === "math_puzzle"
       ? `Math Puzzle (${String(board.equation || cleanSam)}): ${cleanSam}.${refNotice} State the exact numeric answer clearly in one short sentence.`
       : this.state.gameKey === "whisper_chess"
@@ -593,6 +622,16 @@ class ArenaGameController {
                 { role: "assistant", content: "golden, mossy" },
                 { role: "user", content: prompt },
               ]
+            : this.state.gameKey === "synonyms_antonyms"
+            ? [
+                ...sysPrefix,
+                { role: "user", content: "Synonyms & Antonyms (brave -> synonym): What is a synonym (same meaning) for 'brave'? Choices: bold, timid, clean, quiet.. Reply in one short clear sentence naming the exact synonym." },
+                { role: "assistant", content: "A synonym for brave is bold!" },
+                { role: "user", content: "Synonyms & Antonyms (ancient -> antonym): What is an antonym (opposite meaning) for 'ancient'? Choices: modern, old, quiet, warm.. Reply in one short clear sentence naming the exact antonym." },
+                { role: "assistant", content: "An antonym for ancient is modern!" },
+                ...threadedDialogue,
+                { role: "user", content: prompt },
+              ]
             : this.state.gameKey === "math_puzzle"
             ? [
                 ...sysPrefix,
@@ -648,14 +687,21 @@ class ArenaGameController {
       }
       if (this.state.done) {
         const keepAuto = this.state.autoPlaying;
-        const restarted = await this.start(this.state.gameKey, true, keepAuto);
-        if (keepAuto) {
-          const introText = restarted.transcript[0]?.text || "";
-          this.scheduleNextAutoStep(Math.max(3200, estimateSpeechDurationMs(introText) + 700));
+        if (bodyStream.isRefereeMuted()) {
+          // Zero wait on silenced Referee match-intro: start new round AND step Turn 1 immediately!
+          await this.start(this.state.gameKey, false, keepAuto);
+        } else {
+          const restarted = await this.start(this.state.gameKey, true, keepAuto);
+          if (keepAuto) {
+            const introText = restarted.transcript[0]?.text || "";
+            this.scheduleNextAutoStep(Math.max(2600, estimateSpeechDurationMs(introText) + 450));
+          }
+          return restarted;
         }
-        return restarted;
       }
 
+      const stepGen = this.matchGeneration;
+      const stepKey = this.state.gameKey;
       this.state.thinking = true;
       this.emitState();
 
@@ -664,40 +710,50 @@ class ArenaGameController {
         publishAvatarMood({ curiosity: 0.72, calm: 0.35 }, "curiosity", "inward", "tilted", 8);
         lilyUtterance = await this.generateBiggerLilyLine(userHint);
       }
+      if (this.matchGeneration !== stepGen || this.state.gameKey !== stepKey) {
+        return this.state;
+      }
 
       const snap = await this.sendReq({
         op: "step_match",
         lily_utterance: lilyUtterance,
         user_hint: userHint || "",
       });
-      this.applyDaemonSnapshot(snap, this.state.gameKey);
+      if (this.matchGeneration !== stepGen || this.state.gameKey !== stepKey) {
+        return this.state;
+      }
+      this.applyDaemonSnapshot(snap, stepKey);
       this.emitState();
 
       const spk = snap.last_speaker || "narrator";
       const speech = snap.last_speech || "";
-      let totalWaitMs = 1800;
+      const refMuted = bodyStream.isRefereeMuted();
+      let totalWaitMs = refMuted ? 45 : 1600;
 
       if (speech) {
         if (spk === "lily") {
           const aff = await inferAffect(speech);
           publishAvatarMood(aff, "confidence", "you", "lifted", 9);
           bodyStream.publishSpeech(speech, "lily");
+          totalWaitMs = estimateSpeechDurationMs(speech) + (refMuted ? 120 : 380);
         } else if (spk === "twin") {
           // Lily's 3D Twin speaks her neural chess hint while Lily listens!
           publishAvatarMood({ curiosity: 0.72, affection: 0.45 }, "curiosity", "inward", "tilted", 6);
           bodyStream.publishSpeech(speech, "twin");
+          totalWaitMs = estimateSpeechDurationMs(speech) + (refMuted ? 120 : 380);
         } else if (spk === "sam") {
           publishAvatarMood({ curiosity: 0.7, uncertainty: 0.25 }, "curiosity", "inward", "tilted", 7);
           bodyStream.publishSpeech(speech, "sam");
-        } else {
+          totalWaitMs = estimateSpeechDurationMs(speech) + (refMuted ? 120 : 380);
+        } else if (!refMuted) {
           bodyStream.publishSpeech(speech, "narrator");
+          totalWaitMs = estimateSpeechDurationMs(speech) + 380;
         }
-        totalWaitMs = estimateSpeechDurationMs(speech) + 450;
       }
 
-      if (snap.action_note) {
+      if (snap.action_note && !refMuted) {
         bodyStream.publishSpeech(snap.action_note, "narrator");
-        totalWaitMs += estimateSpeechDurationMs(snap.action_note) + 350;
+        totalWaitMs += estimateSpeechDurationMs(snap.action_note) + 300;
       }
 
       const turnDelta = Number(snap.score_delta ?? 0);
@@ -713,14 +769,16 @@ class ArenaGameController {
         } else {
           publishAvatarMood({ uncertainty: 0.65, sadness: 0.35 }, "uncertainty", "inward", "bowed", 8);
         }
-        bodyStream.publishSpeech(snap.verdict_speech, "narrator");
-        totalWaitMs += estimateSpeechDurationMs(snap.verdict_speech) + 500;
+        if (!refMuted) {
+          bodyStream.publishSpeech(snap.verdict_speech, "narrator");
+          totalWaitMs += estimateSpeechDurationMs(snap.verdict_speech) + 400;
+        }
       } else if (turnDelta <= -10) {
         publishAvatarMood({ uncertainty: 0.78, sadness: 0.48 }, "uncertainty", "inward", "bowed", 9);
       }
 
       if (this.state.autoPlaying) {
-        this.scheduleNextAutoStep(Math.max(2600, totalWaitMs));
+        this.scheduleNextAutoStep(refMuted ? Math.max(50, totalWaitMs) : Math.max(2200, totalWaitMs));
       }
       return this.state;
     } catch (err: unknown) {
@@ -728,14 +786,14 @@ class ArenaGameController {
       this.state.error = err instanceof Error ? err.message : String(err);
       this.emitState();
       if (this.state.autoPlaying) {
-        this.scheduleNextAutoStep(2000);
+        this.scheduleNextAutoStep(bodyStream.isRefereeMuted() ? 400 : 2000);
       }
       return this.state;
     } finally {
       this.stepping = false;
       this.lastStepFinishedAt = Date.now();
       if (this.state.autoPlaying && !this.autoTimer) {
-        this.scheduleNextAutoStep(2200);
+        this.scheduleNextAutoStep(bodyStream.isRefereeMuted() ? 80 : 2200);
       }
     }
   }
@@ -769,7 +827,7 @@ class ArenaGameController {
     };
     this.emitState();
 
-    void (async () => {
+    await (async () => {
       const waitStart = Date.now();
       while (this.stepping && Date.now() - waitStart < 4500) {
         await new Promise((r) => setTimeout(r, 35));
@@ -814,6 +872,9 @@ class ArenaGameController {
           this.state.zipTotal = total;
           this.state.zipRemaining = this.state.zipping ? remaining : 0;
           this.emitState();
+          if (remaining > 0 && !this.zipCancelRequested) {
+            await new Promise((r) => setImmediate(r));
+          }
 
           lastLilyMove = [...(snap.transcript || [])].reverse().find((t) => t.speaker === "lily")?.text || lastLilyMove;
           if (snap.target_text) lastTargetText = snap.target_text;

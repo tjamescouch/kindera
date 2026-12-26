@@ -21,8 +21,16 @@ const mechListeners = new Set<MechListener>();
 let last: unknown = null;
 let lastGame: unknown = null;
 let lastMech: unknown = null;
+let refereeMuted = false;
 
 export const bodyStream = {
+  isRefereeMuted(): boolean {
+    return refereeMuted;
+  },
+
+  setRefereeMuted(muted: boolean): void {
+    refereeMuted = !!muted;
+  },
   /** Publish a new body state to all subscribers. */
   publish(state: unknown): void {
     last = state;
@@ -51,6 +59,7 @@ export const bodyStream = {
    * `speaker: "narrator"` voices the Zork Dungeon Master in `Daniel` while Lily listens!).
    */
   publishSpeech(text: string, speaker: VoiceSpeaker = "lily"): void {
+    if (speaker === "narrator" && refereeMuted) return;
     const payload: SpeechEventPayload = { text, speaker };
     for (const l of speechListeners) {
       try { l(payload); } catch { /* a bad listener shouldn't break the body */ }

@@ -142,12 +142,12 @@ export function stopHostSpeech(): void {
   }
 }
 
-/** Estimate spoken duration in milliseconds so Zork turns pace naturally with her voice. */
+/** Estimate spoken duration in milliseconds (~192 WPM local TTS rate, zero trailing dead air). */
 export function estimateSpeechDurationMs(rawText: string): number {
   const clean = cleanSpeechText(rawText);
-  if (!clean) return 400;
+  if (!clean) return 250;
   const words = clean.split(/\s+/).filter(Boolean).length;
-  return Math.min(8000, Math.max(1800, words * 410 + 750));
+  return Math.min(6200, Math.max(1050, words * 295 + 280));
 }
 
 export function enqueueHostSpeechIfUnclaimed(rawText: string): void {

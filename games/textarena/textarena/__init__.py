@@ -22,6 +22,9 @@ from textarena.state import (
     TeamMultiPlayerState,
     TwoPlayerState,
 )
-from textarena import wrappers
+try:
+    from textarena import wrappers
+except Exception:  # optional rich CLI renderers not required by arena_daemon
+    wrappers = None  # type: ignore[assignment]
 
 __version__ = "0.7.3-kindera-offline"

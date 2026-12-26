@@ -632,20 +632,23 @@ class ZorkGameController {
       }
 
       // 3. Zork Dungeon Master (`Daniel` narrator voice) reads Zork's response out loud while Lily listens!
+      const refMuted = bodyStream.isRefereeMuted();
       const penaltySuffix = penalty < 0 ? ` Penalty: ${absPen} points lost (point deduction) for ${penaltyReason}.` : "";
       const narratorLine = formatZorkForNarratorSpeech(res.text, command) + penaltySuffix;
-      if (narratorLine.trim()) {
+      if (narratorLine.trim() && !refMuted) {
         bodyStream.publishSpeech(narratorLine, "narrator");
       }
-      const narrDurMs = estimateSpeechDurationMs(narratorLine);
+      const narrDurMs = refMuted ? 0 : estimateSpeechDurationMs(narratorLine);
 
       const fullLilySpeech = lilySpeech;
       let cheerDurMs = 0;
       if (res.score_delta > 0) {
         const scoreNote = `Scored ${res.score_delta} points in ${res.room}!`;
         publishAvatarMood({ joy: 0.95, excitement: 0.85 }, "joy", "you", "lifted", 13);
-        bodyStream.publishSpeech(scoreNote, "narrator");
-        cheerDurMs = estimateSpeechDurationMs(scoreNote);
+        if (!refMuted) {
+          bodyStream.publishSpeech(scoreNote, "narrator");
+          cheerDurMs = estimateSpeechDurationMs(scoreNote);
+        }
       } else if (penalty < 0) {
         publishAvatarMood({ uncertainty: 0.65, sadness: 0.35, surprise: 0.25 }, "uncertainty", "inward", "bowed", 8);
       } else if (/troll|grue|cyclops|thief|sword glows/i.test(res.text)) {
@@ -693,22 +696,32 @@ class ZorkGameController {
       this.emitState();
 
       if (this.state.autoPlaying && !res.halted) {
-        // Wait for both Lily's sentence AND the Dungeon Master's Zork narration to finish voicing!
-        const totalTurnAudioMs = Math.round(lilyDurMs * 0.65) + narrDurMs + cheerDurMs + 700;
-        this.scheduleNextAutoStep(Math.max(3200, totalTurnAudioMs));
+        if (refMuted) {
+          this.scheduleNextAutoStep(Math.max(300, lilyDurMs + 120));
+        } else {
+          // Wait for both Lily's sentence AND the Dungeon Master's Zork narration to finish voicing!
+          const totalTurnAudioMs = Math.round(lilyDurMs * 0.65) + narrDurMs + cheerDurMs + 700;
+          this.scheduleNextAutoStep(Math.max(2600, totalTurnAudioMs));
+        }
       }
       return this.state;
     } catch (err: unknown) {
       this.state.thinking = false;
       this.state.error = err instanceof Error ? err.message : String(err);
       this.emitState();
-      if (this.state.autoPlaying) this.scheduleNextAutoStep(2000);
+      if (this.state.autoPlaying) this.scheduleNextAutoStep(bodyStream.isRefereeMuted() ? 400 : 2000);
       return this.state;
     } finally {
       this.stepping = false;
       if (this.state.autoPlaying && !this.autoTimer) {
-        this.scheduleNextAutoStep(2500);
+        this.scheduleNextAutoStep(bodyStream.isRefereeMuted() ? 100 : 2500);
       }
+    }
+  }
+
+  public nudgeAutoStepIfRefereeMuted(): void {
+    if (this.state.autoPlaying && !this.stepping && !this.zipping && bodyStream.isRefereeMuted()) {
+      this.scheduleNextAutoStep(35);
     }
   }
 
@@ -732,7 +745,7 @@ class ZorkGameController {
     };
     this.emitState();
 
-    void (async () => {
+    await (async () => {
       const waitStart = Date.now();
       while (this.stepping && Date.now() - waitStart < 4500) {
         await new Promise((r) => setTimeout(r, 35));
@@ -806,7 +819,11 @@ class ZorkGameController {
           };
           this.emitState();
           if (remaining > 0 && !this.zipCancelRequested) {
-            await new Promise((r) => setTimeout(r, 35));
+            if (voiceSummary && process.env.KINDERA_MUTE !== "1") {
+              await new Promise((r) => setTimeout(r, 25));
+            } else {
+              await new Promise((r) => setImmediate(r));
+            }
           }
         }
 

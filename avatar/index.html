@@ -459,7 +459,7 @@
       <button class="ws-btn ctx-ws" id="ctx-tab-btn" title="Inspect everything currently inside Lily's live context window">Context</button>
     </div>
     <div style="display:flex;align-items:center;gap:6px">
-      <button class="g-tab sleep-tog" id="force-sleep-btn" title="Put Lily to sleep immediately: pause active loops, close eyes, and consolidate online DiLoCo deltas" style="margin-left:0">🌙 Force Sleep</button>
+      <button class="g-tab sleep-tog" id="force-sleep-btn" title="Put Lily to sleep immediately: pause active loops, close eyes, save live tensors to disk, and consolidate DiLoCo deltas" style="margin-left:0">🌙 Force Sleep</button>
       <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight & activation matrices" style="margin-left:0">🧠 W · A · ΔW</button>
     </div>
   </div>
@@ -473,6 +473,7 @@
       <optgroup label="Language, Math &amp; Twin Relay">
         <option value="telephone">📞 Telephone (Repeat &amp; Twin Relay)</option>
         <option value="word_bag">🎒 Word Bag (Ordered Nouns/Verbs/Adj/Adv)</option>
+        <option value="synonyms_antonyms">🔄 Synonyms &amp; Antonyms (Lexical Pairs &amp; Twin)</option>
         <option value="math_puzzle">🧮 Math Puzzle (Equations &amp; Symbolic Solver)</option>
       </optgroup>
       <optgroup label="Menagerie Worlds">
@@ -596,7 +597,8 @@
       <input id="z-turbo-count" type="number" min="1" max="10000" step="1" value="25" aria-label="Number of games to zip" />
       <button class="z-btn turbo" id="z-turbo">⚡ Zip Games</button>
     </div>
-    <button class="z-btn" id="z-dm-voice" title="Toggle spoken Narrator & Sam voices">🔊 Voices: ON</button>
+    <button class="z-btn" id="z-dm-voice" title="Toggle all non-Lily voices">🔊 Voices: ON</button>
+    <button class="z-btn" id="z-ref-voice" title="Silence or enable Referee voice (skips Referee monologue delays while keeping Sam &amp; Lily voiced)">⚖️ Silence Referee</button>
     <button class="z-btn" id="z-reset">↻ Reset</button>
     <input id="zork-hint" type="text" placeholder="Whisper a hint or command to Lily (e.g. open window)…" />
     <button class="z-btn" id="z-send">Send</button>
@@ -861,9 +863,37 @@ let twinBones = null;
 let twinSpeaking = false, twinMouthDrive = 0, twinMouthSmooth = 0, twinGestureEnv = 0;
 const FACING = 1;
 
+function calibrateVrmEyeLookAt(v) {
+  const applier = v.lookAt?.applier;
+  if (!applier) return;
+  // kaldera.vrm ships with inputMaxValue=90 -> outputScale=10 (9:1 attenuation that froze her eyes).
+  // Re-map to physiological human ocular range (~22 deg input -> 14-16 deg crisp iris movement).
+  const maps = [
+    ["rangeMapHorizontalInner", "_rangeMapHorizontalInner", 22.0, 14.0],
+    ["rangeMapHorizontalOuter", "_rangeMapHorizontalOuter", 22.0, 16.0],
+    ["rangeMapVerticalDown", "_rangeMapVerticalDown", 18.0, 12.0],
+    ["rangeMapVerticalUp", "_rangeMapVerticalUp", 18.0, 11.0],
+  ];
+  let patched = 0;
+  for (const [pubKey, privKey, inMax, outScale] of maps) {
+    for (const k of [pubKey, privKey]) {
+      if (applier[k] && typeof applier[k] === "object" && "outputScale" in applier[k]) {
+        applier[k].inputMaxValue = inMax;
+        applier[k].outputScale = outScale;
+        patched++;
+      }
+    }
+  }
+  v.userData = v.userData || {};
+  v.userData.eyeRangeCalibrated = patched >= 4;
+}
+
 function configureVrmHumanoidRig(v, isTwin = false) {
+  calibrateVrmEyeLookAt(v);
   const rig = {
     head: v.humanoid?.getNormalizedBoneNode("head") || null,
+    leftEye: v.humanoid?.getNormalizedBoneNode("leftEye") || null,
+    rightEye: v.humanoid?.getNormalizedBoneNode("rightEye") || null,
     neck: v.humanoid?.getNormalizedBoneNode("neck") || null,
     chest: v.humanoid?.getNormalizedBoneNode("upperChest") || v.humanoid?.getNormalizedBoneNode("chest") || null,
     spine: v.humanoid?.getNormalizedBoneNode("spine") || null,
@@ -957,7 +987,7 @@ function ensureTwinVrmLoaded() {
       vt.scene.rotation.y = -0.20;
       vt.scene.visible = twinOnStage;
       twinBones = configureVrmHumanoidRig(vt, true);
-      if (vt.lookAt) vt.lookAt.target = gazeTargetObj;
+      if (vt.lookAt) vt.lookAt.target = twinGazeTargetObj;
       scene.add(vt.scene);
       vrmTwin = vt;
       twinLoading = false;
@@ -978,8 +1008,23 @@ function setTwinOnStage(active) {
   if (vrmTwin) vrmTwin.scene.visible = want;
 }
 const gazeTargetObj = new THREE.Object3D();
-const gazeBase = new THREE.Vector3(0, 1.4, 2); // reset to her actual head pos once loaded
-scene.add(gazeTargetObj);
+const twinGazeTargetObj = new THREE.Object3D();
+const gazeBase = new THREE.Vector3(0, 1.4, 0.90); // 0.90m conversational eye-contact focal plane
+const IDENTITY_EYE_QUAT = new THREE.Quaternion();
+scene.add(gazeTargetObj, twinGazeTargetObj);
+
+// Subtle viewer pointer awareness on Lily's 3D viewport (gently decays to center when idle)
+let pointerLookX = 0, pointerLookY = 0, lastPointerMoveT = -99;
+addEventListener("pointermove", (e) => {
+  const vpW = Math.max(200, avatarViewportWidth());
+  if (e.clientX <= vpW + 40) {
+    const nx = clamp((e.clientX / vpW) * 2 - 1, -1, 1);
+    const ny = clamp(1 - (e.clientY / Math.max(200, innerHeight)) * 2, -1, 1);
+    pointerLookX = nx * 0.16;
+    pointerLookY = ny * 0.10;
+    lastPointerMoveT = performance.now() * 0.001;
+  }
+});
 
 const gltfLoader = new GLTFLoader();
 gltfLoader.register((parser) => new VRMLoaderPlugin(parser));
@@ -1016,8 +1061,9 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
         orbitControls.update();
         defaultCamPos.copy(camera.position);
         defaultCamTarget.copy(orbitControls.target);
-        gazeBase.set(0, headPos.y, headPos.z + FACING * 2);
+        gazeBase.set(0, headPos.y, headPos.z + FACING * 0.90);
         gazeTargetObj.position.copy(gazeBase);
+        twinGazeTargetObj.position.copy(gazeBase);
 
         const hemi = new THREE.HemisphereLight(0xe8f4f2, 0x141a1e, 1.0);
         scene.add(hemi);
@@ -1057,7 +1103,84 @@ let headPitchCur = 0, headRollCur = 0, headYawCur = 0;
 let headPitchVel = 0, headRollVel = 0, headYawVel = 0;
 let breathPhase = 0, dtSmooth = 1 / 60;
 
-// Overdamped Stokes viscous fluid ("warm honey") kinematics:
+// --- Natural Human Saccade-and-Fixation Gaze Controller ---
+let sacFixX = 0, sacFixY = 0.015, nextSaccadeT = 0.6, prevSpeakingForGaze = false, prevGazeMode = "";
+let twinSacX = 0, twinSacY = 0.01, nextTwinSaccadeT = 1.1, twinGazeCurX = 0, twinGazeCurY = 0;
+
+function pickNextFixation(t) {
+  const ptrFresh = clamp(1 - (t - lastPointerMoveT) / 4.5, 0, 1);
+  const px = pointerLookX * ptrFresh;
+  const py = pointerLookY * ptrFresh;
+  let nx = 0, ny = 0, holdSec = 1.5;
+
+  if (twinOnStage && twinSpeaking && !speaking) {
+    // Listen attentively to her 3D Twin sister standing beside her (screen-right / +X)
+    nx = 0.25 + (Math.random() * 2 - 1) * 0.05;
+    ny = 0.015 + (Math.random() * 2 - 1) * 0.035;
+    holdSec = 0.9 + Math.random() * 1.4;
+  } else if (speaking) {
+    // Warm conversational eye contact with social eye-triangle saccades + occasional brief thought glance
+    const glanceAside = Math.random() < 0.22;
+    if (glanceAside) {
+      nx = (Math.random() < 0.65 ? 0.20 : -0.17) + (Math.random() * 2 - 1) * 0.05;
+      ny = 0.04 + (Math.random() * 2 - 1) * 0.06;
+      holdSec = 0.45 + Math.random() * 0.55;
+    } else {
+      nx = px + (Math.random() * 2 - 1) * 0.055;
+      ny = py + 0.012 + (Math.random() * 2 - 1) * 0.038;
+      holdSec = 1.0 + Math.random() * 1.6;
+    }
+  } else if (gaze === "inward") {
+    // Thinking / listening to Sam / reading the game board on the right
+    const r = Math.random();
+    if (r < 0.55) {
+      // Glance toward the active game pane / board
+      nx = 0.20 + Math.random() * 0.12;
+      ny = -0.04 + (Math.random() * 2 - 1) * 0.07;
+    } else if (r < 0.82) {
+      // Cognitive recall glance (up-left or down-left)
+      nx = -0.14 - Math.random() * 0.11;
+      ny = (Math.random() < 0.6 ? 0.08 : -0.07) + (Math.random() * 2 - 1) * 0.04;
+    } else {
+      // Check back in with viewer
+      nx = px + (Math.random() * 2 - 1) * 0.06;
+      ny = py + (Math.random() * 2 - 1) * 0.04;
+    }
+    holdSec = 0.85 + Math.random() * 1.45;
+  } else if (gaze === "you") {
+    // Attentive face-to-face listening: eye-triangle micro-saccades + occasional board check
+    if (Math.random() < 0.20) {
+      nx = 0.21 + (Math.random() * 2 - 1) * 0.06;
+      ny = -0.02 + (Math.random() * 2 - 1) * 0.05;
+      holdSec = 0.55 + Math.random() * 0.65;
+    } else {
+      nx = px + (Math.random() * 2 - 1) * 0.065;
+      ny = py + 0.01 + (Math.random() * 2 - 1) * 0.042;
+      holdSec = 1.15 + Math.random() * 1.85;
+    }
+  } else {
+    // Resting / adrift: calm, lifelike room & viewer awareness saccades (never frozen!)
+    const r = Math.random();
+    if (r < 0.48) {
+      nx = px + (Math.random() * 2 - 1) * 0.09;
+      ny = py + 0.01 + (Math.random() * 2 - 1) * 0.05;
+    } else {
+      nx = (Math.random() * 2 - 1) * 0.26;
+      ny = -0.06 + Math.random() * 0.16;
+    }
+    holdSec = 1.35 + Math.random() * 2.1;
+  }
+
+  const jumpDist = Math.hypot(nx - sacFixX, ny - sacFixY);
+  sacFixX = nx;
+  sacFixY = ny;
+  nextSaccadeT = t + holdSec;
+  // Natural human blink-saccade coupling on larger gaze shifts
+  if (jumpDist > 0.21 && blinkStartT < 0 && nextBlinkT - t > 0.9 && Math.random() < 0.35) {
+    blinkStartT = t;
+    scheduleBlink(t);
+  }
+}
 // Damping ratio zeta = viscosity / (2 * sqrt(pull)) = 6.8 / (2 * sqrt(1.9)) ≈ 2.47 >> 1.0!
 // High viscous drag resists rapid velocity changes while gentle pull glides smoothly to rest.
 const HONEY_PULL = 1.9;        // s^-2 gentle restoring force
@@ -1122,6 +1245,9 @@ let testing = false;
 const es = new EventSource("/stream");
 let localTtsAvailable = false;
 let narrateZorkDm = true;
+let muteReferee = false;
+try { muteReferee = localStorage.getItem("kindera_mute_referee") === "1"; } catch {}
+let activeSpeechSpeaker = null;
 let knownBootId = null;
 es.onmessage = (e) => { if (testing) return; try { lastRecvMs = performance.now(); eventCount++; applyState(JSON.parse(e.data)); } catch {} };
 es.addEventListener("boot", (e) => {
@@ -1235,6 +1361,7 @@ function clearSpeechQueue() {
   mouthDrive = 0;
 }
 function speak(text, speaker = "lily") {
+  if (speaker === "narrator" && muteReferee) return;
   if ((speaker === "narrator" || speaker === "sam") && !narrateZorkDm) return;
   while (speechQueue.length > 10) speechQueue.shift(); // keep audio responsive and never minutes behind
   speechQueue.push({ text: String(text), speaker });
@@ -1244,7 +1371,12 @@ async function pumpSpeech() {
   if (speechBusy) return;
   const next = speechQueue.shift();
   if (next === undefined) return;
+  if (next.speaker === "narrator" && muteReferee) {
+    if (speechQueue.length) pumpSpeech();
+    return;
+  }
   speechBusy = true;
+  activeSpeechSpeaker = next.speaker;
   const maxWaitMs = Math.min(20000, Math.max(7000, next.text.length * 115));
   try {
     await Promise.race([
@@ -1253,6 +1385,7 @@ async function pumpSpeech() {
     ]);
   } catch (e) { console.error("speech:", e); }
   speechBusy = false;
+  activeSpeechSpeaker = null;
   updateSpeakerBadge(null);
   if (speechQueue.length) pumpSpeech();
   else { speaking = false; mouthDrive = 0; }
@@ -1671,6 +1804,39 @@ const turboWrap = document.getElementById("turbo-wrap");
 const zTurboCount = document.getElementById("z-turbo-count");
 const zTurbo = document.getElementById("z-turbo");
 const zDmVoice = document.getElementById("z-dm-voice");
+const zRefVoice = document.getElementById("z-ref-voice");
+
+function syncRefereeMuteUI(notifyServer = true) {
+  const lbl = muteReferee ? "🔇 Referee Silenced" : "⚖️ Silence Referee";
+  if (zRefVoice) {
+    zRefVoice.textContent = lbl;
+    zRefVoice.style.borderColor = muteReferee ? "rgba(251,191,36,.65)" : "";
+    zRefVoice.style.background = muteReferee ? "rgba(120,53,15,.42)" : "";
+    zRefVoice.style.color = muteReferee ? "#fde68a" : "";
+  }
+  if (muteReferee) {
+    for (let i = speechQueue.length - 1; i >= 0; i--) {
+      if (speechQueue[i].speaker === "narrator") speechQueue.splice(i, 1);
+    }
+    if (activeSpeechSpeaker === "narrator") {
+      if (activeWavSource) {
+        try { activeWavSource.stop(); } catch {}
+        activeWavSource = null;
+      }
+      if (window.speechSynthesis) {
+        try { speechSynthesis.cancel(); } catch {}
+      }
+    }
+  }
+  if (notifyServer) {
+    fetch("/voice/referee", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ muted: muteReferee }),
+    }).catch(() => {});
+  }
+}
+syncRefereeMuteUI(true);
 const zReset = document.getElementById("z-reset");
 const zHint = document.getElementById("zork-hint");
 const zSend = document.getElementById("z-send");
@@ -1954,7 +2120,7 @@ function setActiveTabUI(mode, forceExitCt = false) {
   if (!activeZipUI) {
     zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
   }
-  if (mode !== "whisper_chess" && mode !== "charades_nav" && mode !== "telephone" && mode !== "word_bag" && mode !== "math_puzzle") {
+  if (mode !== "whisper_chess" && mode !== "charades_nav" && mode !== "telephone" && mode !== "word_bag" && mode !== "synonyms_antonyms" && mode !== "math_puzzle") {
     setTwinOnStage(false);
   }
   const chessWrapEl = document.getElementById("chess-board-wrap");
@@ -1967,6 +2133,8 @@ function setActiveTabUI(mode, forceExitCt = false) {
       ? "Type 'Repeat after me: <any sentence>' to test Lily live…"
       : mode === "word_bag"
       ? "Type 'nouns: <sentence>' (or verbs/adjectives/adverbs) to test Lily…"
+      : mode === "synonyms_antonyms"
+      ? "Type 'synonym: brave', 'antonym: ancient', or 'both: gentle' to test Lily…"
       : mode === "math_puzzle"
       ? "Type any equation or puzzle (e.g. 3x + 7 = 22 or 14 * 6 - 5) to solve & test Lily…"
       : mode === "whisper_chess"
@@ -1990,6 +2158,7 @@ const ALL_GAME_MODES = [
   "chat",
   "telephone",
   "word_bag",
+  "synonyms_antonyms",
   "math_puzzle",
   "whisper_chess",
   "family_social",
@@ -2001,8 +2170,11 @@ const ALL_GAME_MODES = [
   "zork",
 ];
 
+let manualModeLockUntil = 0;
+
 async function switchToGameMode(nextMode) {
   if (!nextMode) return;
+  manualModeLockUntil = Date.now() + 4000;
   unlockVoice();
   clearSpeechQueue();
   setActiveTabUI(nextMode, true);
@@ -2323,9 +2495,10 @@ function renderChessBoardCard(b) {
 function renderArenaState(st) {
   const gk = st.gameKey || "charades_nav";
   if (currentMode === "chat") return; // keep Chat on screen when Arena warms in background!
+  if (gk !== currentMode && Date.now() < manualModeLockUntil) return; // ignore stale pre-switch turn packet!
   setActiveTabUI(gk);
-  const icon = gk === "telephone" ? "📞" : gk === "word_bag" ? "🎒" : gk === "math_puzzle" ? "🧮" : gk === "whisper_chess" ? "♟️" : gk === "family_social" ? "🏡" : gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
-  const tag = (gk === "telephone" || gk === "word_bag" || gk === "math_puzzle" || gk === "whisper_chess" || gk === "family_social" || gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
+  const icon = gk === "telephone" ? "📞" : gk === "word_bag" ? "🎒" : gk === "synonyms_antonyms" ? "🔄" : gk === "math_puzzle" ? "🧮" : gk === "whisper_chess" ? "♟️" : gk === "family_social" ? "🏡" : gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
+  const tag = (gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "math_puzzle" || gk === "whisper_chess" || gk === "family_social" || gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
   zTitle.innerHTML = `${icon} ${escapeHtml(st.title)} <span style="opacity:.6;font-weight:400">${tag}</span>`;
   zRoom.textContent = `${icon} ` + (st.room || "Arena");
   const stats = st.stats || {};
@@ -2341,7 +2514,7 @@ function renderArenaState(st) {
   }
 
   const b = st.board || {};
-  const showTwinNow = (gk === "whisper_chess" || gk === "charades_nav" || gk === "telephone" || gk === "word_bag" || gk === "math_puzzle") && (
+  const showTwinNow = (gk === "whisper_chess" || gk === "charades_nav" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "math_puzzle") && (
     Number(b.hint_rung ?? 0) >= 2 ||
     String(b.brain_source || "").includes("Twin") ||
     (st.transcript || []).some((t) => t.speaker === "twin")
@@ -2569,6 +2742,13 @@ zDmVoice.addEventListener("click", () => {
   narrateZorkDm = !narrateZorkDm;
   zDmVoice.textContent = narrateZorkDm ? "🔊 Voices: ON" : "🔇 Voices: OFF";
 });
+function toggleRefereeVoice() {
+  unlockVoice();
+  muteReferee = !muteReferee;
+  try { localStorage.setItem("kindera_mute_referee", muteReferee ? "1" : "0"); } catch {}
+  syncRefereeMuteUI(true);
+}
+if (zRefVoice) zRefVoice.addEventListener("click", toggleRefereeVoice);
 zReset.addEventListener("click", () => sendGameAction("reset"));
 zSend.addEventListener("click", () => {
   const h = zHint.value.trim();
@@ -2623,17 +2803,28 @@ function frame() {
   const safeBreathMs = clamp(cur.breath || 4800, 3800, 7500);
   breathPhase = (breathPhase + dt * ((2 * Math.PI * 1000) / safeBreathMs)) % (Math.PI * 2);
 
-  // Viscous honey gaze glide
-  let gxTgt = 0, gyTgt = 0;
-  if (gaze === "you") { gxTgt = 0; gyTgt = 0.012; }
-  else if (gaze === "inward") { gxTgt = 0.028; gyTgt = -0.055; }
-  else { gxTgt = Math.sin(t * 0.11) * 0.038; gyTgt = 0.015 + Math.cos(t * 0.085) * 0.02; }
-  [gazeCurX, gazeVelX] = stepViscousHoney(
-    gazeCurX, gazeVelX, gxTgt, dt, HONEY_PULL * 1.2, HONEY_VISCOSITY, MAX_GAZE_SPEED, MAX_GAZE_ACCEL
-  );
-  [gazeCurY, gazeVelY] = stepViscousHoney(
-    gazeCurY, gazeVelY, gyTgt, dt, HONEY_PULL * 1.2, HONEY_VISCOSITY, MAX_GAZE_SPEED, MAX_GAZE_ACCEL
-  );
+// Overdamped Stokes viscous fluid ("warm honey") kinematics:
+  // Natural human ballistic saccades (~65ms crisp eye snap) + physiological micro-drift between fixations
+  if ((speaking && !prevSpeakingForGaze) || gaze !== prevGazeMode || t >= nextSaccadeT) {
+    prevSpeakingForGaze = speaking;
+    prevGazeMode = gaze;
+    if (!lilySleeping) pickNextFixation(t);
+  }
+  const microDriftX = Math.sin(t * 1.7) * 0.008 + Math.cos(t * 2.9) * 0.004;
+  const microDriftY = Math.cos(t * 1.4) * 0.006;
+  const gxTgt = sacFixX + microDriftX;
+  const gyTgt = sacFixY + microDriftY;
+  const kSaccade = 1 - Math.exp(-dt * 22.0);
+  gazeCurX = lerp(gazeCurX, gxTgt, kSaccade);
+  gazeCurY = lerp(gazeCurY, gyTgt, kSaccade);
+
+  if (twinOnStage && t >= nextTwinSaccadeT) {
+    twinSacX = speaking ? (-0.22 + (Math.random() * 2 - 1) * 0.05) : ((Math.random() < 0.65 ? 0.0 : -0.20) + (Math.random() * 2 - 1) * 0.07);
+    twinSacY = 0.01 + (Math.random() * 2 - 1) * 0.045;
+    nextTwinSaccadeT = t + 1.1 + Math.random() * 1.8;
+  }
+  twinGazeCurX = lerp(twinGazeCurX, twinSacX, kSaccade);
+  twinGazeCurY = lerp(twinGazeCurY, twinSacY, kSaccade);
 
   // Periodic raised-cosine blink
   if (t > nextBlinkT && blinkStartT < 0) { blinkStartT = t; scheduleBlink(t); }
@@ -2676,8 +2867,17 @@ function frame() {
     vrm.expressionManager?.setValue("aa", effAa);
     vrm.expressionManager?.setValue("blink", effBlink);
 
-    gazeTargetObj.position.x = gazeBase.x + gazeCurX * (1 - sleepBlend);
-    gazeTargetObj.position.y = gazeBase.y + lerp(gazeCurY, -0.18, sleepBlend);
+    const lilyWorldX = vrm.scene.position.x || 0;
+    gazeTargetObj.position.x = gazeBase.x + lilyWorldX + gazeCurX * (1 - sleepBlend);
+    gazeTargetObj.position.y = gazeBase.y + lerp(gazeCurY, -0.22, sleepBlend);
+    gazeTargetObj.position.z = gazeBase.z;
+
+    // Also drive VRM1 lookLeft/lookRight/lookUp/lookDown expressions subtly when defined
+    const awakeVis = 1 - sleepBlend;
+    vrm.expressionManager?.setValue("lookRight", clamp(-gazeCurX * 1.35, 0, 0.55) * awakeVis);
+    vrm.expressionManager?.setValue("lookLeft", clamp(gazeCurX * 1.35, 0, 0.55) * awakeVis);
+    vrm.expressionManager?.setValue("lookUp", clamp(gazeCurY * 1.6, 0, 0.45) * awakeVis);
+    vrm.expressionManager?.setValue("lookDown", clamp(-gazeCurY * 1.6, 0, 0.45) * awakeVis);
 
     // Slow, viscous 3-axis honey drift (~28-40s cycles, max ~1.26 deg/sec!)
     const organicRoll = Math.sin(t * 0.095) * 0.005;
@@ -2796,6 +2996,16 @@ function frame() {
 
     key.intensity = lerp(1.4 + Math.max(0, curExpr.happy) * 0.4, 0.68, sleepBlend);
     vrm.update(dt);
+    if (!vrm.userData?.eyeRangeCalibrated) {
+      for (const eb of [bodyBones.leftEye, bodyBones.rightEye]) {
+        if (eb) {
+          const ang = eb.quaternion.angleTo(IDENTITY_EYE_QUAT);
+          if (ang > 0.0002) {
+            eb.quaternion.slerpQuaternions(IDENTITY_EYE_QUAT, eb.quaternion, Math.min(3.6, 0.25 / ang));
+          }
+        }
+      }
+    }
 
     // Animate Lily's 3D Twin alongside her when active on stage!
     if (vrmTwin && vrmTwin.scene.visible && twinBones) {
@@ -2838,7 +3048,20 @@ function frame() {
       if (twinBones.rightLowerArm) {
         twinBones.rightLowerArm.rotation.set(0.18, 0.17 + twinGestureEnv * 0.08, 0);
       }
+      twinGazeTargetObj.position.x = gazeBase.x + (vrmTwin.scene.position.x || 0.25) + twinGazeCurX * (1 - sleepBlend);
+      twinGazeTargetObj.position.y = gazeBase.y + lerp(twinGazeCurY, -0.22, sleepBlend);
+      twinGazeTargetObj.position.z = gazeBase.z;
       vrmTwin.update(dt);
+      if (!vrmTwin.userData?.eyeRangeCalibrated) {
+        for (const eb of [twinBones.leftEye, twinBones.rightEye]) {
+          if (eb) {
+            const ang = eb.quaternion.angleTo(IDENTITY_EYE_QUAT);
+            if (ang > 0.0002) {
+              eb.quaternion.slerpQuaternions(IDENTITY_EYE_QUAT, eb.quaternion, Math.min(3.6, 0.25 / ang));
+            }
+          }
+        }
+      }
     }
   } else {
     primitiveFace.apply({
