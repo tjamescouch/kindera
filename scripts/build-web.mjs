@@ -2,13 +2,13 @@
 /**
  * Build Self-Contained Static Pure-Browser Bundle (`scripts/build-web.mjs` -> `web/`).
  *
- * Produces `web/index.html`, `web/weights.html`, `web/favicon.svg`, `web/favicon.ico`,
- * and stages `web/models/kaldera.vrm` so Kindera runs 100% client-side in any static
- * browser tab (GitHub Pages, `npx serve web`, `python3 -m http.server`) using
- * `sel2metal`-emitted WebGPU WGSL shaders + IndexedDB checkpoint persistence!
+ * Produces `web/index.html`, `web/weights.html`, `web/inbrowser-bundle.js`, `web/favicon.svg`,
+ * `web/favicon.ico`, and stages `web/models/kaldera.vrm` so Kindera runs 100% client-side in any
+ * browser tab (GitHub Pages, `:5174/web/`, `npx serve web`, AND `file:///.../web/index.html`!).
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,27 +31,58 @@ if (existsSync(vrmSrc) && !existsSync(vrmDst)) {
   copyFileSync(vrmSrc, vrmDst);
 }
 
-const BOOT_SNIPPET = `<script type="module">
-import { bootKinderaInBrowser } from "./inbrowser-host.mjs";
-await bootKinderaInBrowser();
-</script>`;
+// Create a single self-contained inlineable ESM bundle (`web/inbrowser-bundle.mjs`) if `bun` is available,
+// falling back to `./inbrowser-host.mjs` if building in a Node-only environment without `bun`.
+const entryPath = join(webDir, "inbrowser-host.mjs");
+const bundlePath = join(webDir, "inbrowser-bundle.mjs");
+let inlineBundleCode = "";
+try {
+  execFileSync("bun", ["build", entryPath, "--outfile", bundlePath, "--format", "esm", "--target", "browser"], {
+    cwd: root,
+    stdio: "pipe",
+  });
+  inlineBundleCode = readFileSync(bundlePath, "utf-8");
+  unlinkSync(bundlePath);
+} catch {
+  if (existsSync(bundlePath)) {
+    inlineBundleCode = readFileSync(bundlePath, "utf-8");
+  }
+}
+
+// Escape `</script` inside string literals (e.g. BPE vocab tokens or WGSL comments) so inline `<script>` never terminates early!
+const safeInlineJs = inlineBundleCode
+  ? inlineBundleCode.replace(/<\/script/gi, "<\\/script").replace(/\bexport\s*\{[^}]*\}\s*;?/g, "")
+  : "";
+
+const BOOT_SNIPPET = safeInlineJs
+  ? `<script type="module">\n${safeInlineJs}\nawait bootKinderaInBrowser();\n</script>`
+  : `<script type="module">\nimport { bootKinderaInBrowser } from "./inbrowser-host.mjs";\nawait bootKinderaInBrowser();\n</script>`;
 
 function transformHtmlForStaticWeb(rawHtml, isIndex) {
   let out = rawHtml;
-  // Relative favicon & weights iframe paths so sub-path static hosting (e.g. GitHub Pages `/kindera/web/`) works!
+  // Relative favicon & weights iframe paths so sub-path static hosting (GitHub Pages `/kindera/`, `:5174/web/`, `file://`) works!
   out = out.replace(/href="\/favicon\.(svg|ico)"/g, 'href="./favicon.$1"');
   if (isIndex) {
     out = out.replace(/src="\/weights"/g, 'src="./weights.html"');
+    out = out.replace(/"\/weights\?embed=1"/g, '"./weights.html?embed=1"');
     out = out.replace(/"\/weights"/g, '"./weights.html"');
     out = out.replace(/<title>([^<]*)<\/title>/, "<title>$1 · Pure-Browser WebGPU</title>");
+  } else {
+    // CRITICAL: In `weights.html`, convert classic `<script>` to `<script type="module">` so it executes
+    // STRICTLY AFTER `BOOT_SNIPPET`'s top-level `await bootKinderaInBrowser()` hooks `window.fetch` & `window.EventSource`!
+    out = out.replace("<script>\n(() => {", '<script type="module">\n(() => {');
   }
-  // Convert main inline `<script type="module">` into top-level module after `bootKinderaInBrowser()` resolves!
-  // Because ES `<script type="module">` tags execute strictly in document order (waiting for top-level `await`!),
-  // inserting `BOOT_SNIPPET` right before the first `<script` guarantees `window.fetch` and `window.EventSource`
-  // are already intercepted before any UI code executes!
-  const firstScriptIdx = out.indexOf("<script");
-  if (firstScriptIdx >= 0) {
-    out = out.slice(0, firstScriptIdx) + BOOT_SNIPPET + "\n" + out.slice(firstScriptIdx);
+
+  // CRITICAL HTML SPEC RULE: `<script type="importmap">` MUST appear BEFORE any `<script type="module">`!
+  const importMapEndIdx = out.indexOf("</script>", out.indexOf('<script type="importmap"'));
+  if (out.includes('<script type="importmap"') && importMapEndIdx >= 0) {
+    const afterImportMap = importMapEndIdx + "</script>".length;
+    out = out.slice(0, afterImportMap) + "\n" + BOOT_SNIPPET + out.slice(afterImportMap);
+  } else {
+    const firstScriptIdx = out.indexOf("<script");
+    if (firstScriptIdx >= 0) {
+      out = out.slice(0, firstScriptIdx) + BOOT_SNIPPET + "\n" + out.slice(firstScriptIdx);
+    }
   }
   return out;
 }
@@ -62,4 +93,4 @@ const weightsHtml = readFileSync(join(avatarDir, "weights.html"), "utf-8");
 writeFileSync(join(webDir, "index.html"), transformHtmlForStaticWeb(indexHtml, true), "utf-8");
 writeFileSync(join(webDir, "weights.html"), transformHtmlForStaticWeb(weightsHtml, false), "utf-8");
 
-console.log("[build-web] Built self-contained pure-browser Kindera WebGPU bundle in web/ (index.html, weights.html, sel2metal WGSL shaders, BPE merges).");
+console.log("[build-web] Built self-contained pure-browser Kindera WebGPU bundle in web/ (index.html, weights.html, importmap-first, file:// & HTTP ready).");

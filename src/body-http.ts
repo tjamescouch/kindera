@@ -356,8 +356,12 @@ export function startBodyServer(port: number): void {
       if (!foundPath && rel.startsWith("models/")) {
         const mBuf = avatarModel(rel.slice("models/".length));
         if (mBuf) {
-          res.writeHead(200, { "Content-Type": "model/gltf-binary", "Cache-Control": "public, max-age=3600" });
-          res.end(mBuf);
+          res.writeHead(200, {
+            "Content-Type": "model/gltf-binary",
+            "Content-Length": String(mBuf.byteLength),
+            "Cache-Control": "public, max-age=3600",
+          });
+          res.end(req.method === "HEAD" ? undefined : mBuf);
           return;
         }
       }
@@ -380,6 +384,11 @@ export function startBodyServer(port: number): void {
         sel: "text/plain; charset=utf-8",
         npz: "application/octet-stream",
       };
+      if (req.method === "HEAD") {
+        res.writeHead(200, { "Content-Type": mimeMap[ext] || "application/octet-stream", "Cache-Control": "no-store" });
+        res.end();
+        return;
+      }
       res.writeHead(200, { "Content-Type": mimeMap[ext] || "application/octet-stream", "Cache-Control": "no-store" });
       res.end(readFileSync(foundPath));
       return;
