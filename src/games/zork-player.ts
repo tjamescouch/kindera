@@ -38,6 +38,7 @@ export interface ZorkTurnEntry {
 }
 
 export interface ZorkGameState {
+  gameKind?: "zork";
   active: boolean;
   title: string;
   license: string;
@@ -202,7 +203,55 @@ class ZorkGameController {
   private roomHistory: string[] = [];
   private lastPenaltyNote = "";
 
+  private async autoSleepBeforeEviction(evictedEntries: ZorkTurnEntry[], reason: string): Promise<void> {
+    if (!evictedEntries.length) return;
+    const evictedText = evictedEntries
+      .map((e) => {
+        const parts = [`[Zork Room: ${e.room}] ${e.zorkText || ""}`];
+        if (e.command) parts.push(`> ${e.command}`);
+        if (e.lilySpeech) parts.push(`Lily: ${e.lilySpeech}`);
+        return parts.join("\n");
+      })
+      .join("\n")
+      .trim();
+    if (!evictedText) return;
+    const baseUrl = (process.env.KINDERA_LLM_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+    bodyStream.publish({
+      type: "sleep",
+      sleeping: true,
+      auto: true,
+      reason,
+      ts: new Date().toISOString(),
+    } as any);
+    try {
+      await fetch(`${baseUrl}/sleep`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sleep: true,
+          auto: true,
+          reason,
+          evicted_text: evictedText,
+        }),
+        signal: AbortSignal.timeout(1800),
+      });
+    } catch {
+      // Non-fatal during unit tests or offline daemon
+    } finally {
+      setTimeout(() => {
+        bodyStream.publish({
+          type: "sleep",
+          sleeping: false,
+          auto: true,
+          reason: `${reason}_consolidated`,
+          ts: new Date().toISOString(),
+        } as any);
+      }, 650);
+    }
+  }
+
   private state: ZorkGameState = {
+    gameKind: "zork",
     active: false,
     title: "ZORK I: The Great Underground Empire",
     license: "MIT License (Infocom / Microsoft + xyppy)",
@@ -333,6 +382,9 @@ class ZorkGameController {
 
   async reset(): Promise<ZorkGameState> {
     this.setAutoPlay(false);
+    if (this.state.entries.length > 1) {
+      await this.autoSleepBeforeEviction(this.state.entries, "zork_reset_eviction");
+    }
     await this.ensureDaemon();
     const boot = await this.sendDaemonReq({ op: "reset" });
     this.recentCommands = [];
@@ -376,7 +428,7 @@ class ZorkGameController {
     return this.state;
   }
 
-  setAutoPlay(enabled: boolean): ZorkGameState {
+  setAutoPlay(enabled: boolean, emit = true): ZorkGameState {
     if (!enabled && this.zipping) {
       this.zipCancelRequested = true;
     }
@@ -385,7 +437,9 @@ class ZorkGameController {
       clearTimeout(this.autoTimer);
       this.autoTimer = null;
     }
-    this.emitState();
+    if (emit) {
+      this.emitState();
+    }
     if (enabled) {
       this.scheduleNextAutoStep(400);
     }
@@ -661,6 +715,10 @@ class ZorkGameController {
       }
 
       const nextTurn = (lastEntry?.turn ?? 0) + 1;
+      if (this.state.entries.length >= 24) {
+        const evictedZork = this.state.entries.slice(0, this.state.entries.length - 23);
+        await this.autoSleepBeforeEviction(evictedZork, "zork_window_slide_eviction");
+      }
       this.state = {
         ...this.state,
         active: true,

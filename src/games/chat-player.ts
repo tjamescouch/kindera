@@ -125,10 +125,16 @@ class DirectChatController {
   }
 
   public clear(_speakGreeting = false): DirectChatState {
+    // Automatically Force Sleep & consolidate active chat turns to weights & disk before clearing context!
+    const liveTurns = this.turns.filter((t) => t.speaker === "user" || t.speaker === "lily");
+    if (liveTurns.length > 0) {
+      const evictedText = liveTurns.map((t) => `${t.speaker === "lily" ? "Lily" : "James"}: ${t.text}`).join("\n");
+      this.autoSleepBeforeEviction(evictedText, "chat_clear");
+    }
     this.turns = [
       {
         speaker: "system",
-        text: "Connected directly to Biggest-Lily 943.41M — every reply and spoken word comes 100% from her live neural weights.",
+        text: "Connected directly to Biggest-Lily 943.41M — every reply and spoken word comes 100% from her live neural weights (auto-sleep consolidation saved prior context to disk).",
         ts: Date.now(),
       },
     ];
@@ -278,12 +284,59 @@ class DirectChatController {
     }
   }
 
+  private autoSleepBeforeEviction(evictedText: string, reason: string): void {
+    const clean = evictedText.trim();
+    if (!clean || process.env.NODE_ENV === "test") return;
+    // Brief consolidation micro-sleep (eyes close smoothly while weights & disk snapshot persist, then reopen)
+    bodyStream.publish({
+      t: Date.now(),
+      idle: false,
+      sleeping: true,
+      dominant: "calm",
+      gaze: "inward",
+      affect: { calm: 0.92 },
+      head: { tilt: "bowed", degrees: 9 },
+      breath: { periodMs: 5600 },
+    });
+    const reopenTimer = setTimeout(() => {
+      bodyStream.publish({
+        t: Date.now(),
+        idle: false,
+        sleeping: false,
+        dominant: "curiosity",
+        gaze: "you",
+        affect: { calm: 0.65, curiosity: 0.50 },
+        head: { tilt: "level", degrees: 3 },
+        breath: { periodMs: 3800 },
+      });
+    }, 2400);
+    reopenTimer.unref?.();
+    void fetch(`${bbtBaseUrl()}/sleep`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sleep: true, evicted_text: clean, reason }),
+    }).catch(() => {});
+  }
+
   private trimWindow(): void {
+    const evicted: DirectChatTurn[] = [];
     while (
       this.turns.length > 4 &&
       this.turns.reduce((acc, t) => acc + t.text.length, 0) > MAX_CHAT_WINDOW_CHARS
     ) {
-      this.turns.shift();
+      const shifted = this.turns.shift();
+      if (shifted && (shifted.speaker === "user" || shifted.speaker === "lily")) {
+        evicted.push(shifted);
+      }
+    }
+    if (evicted.length > 0) {
+      const evictedText = evicted.map((t) => `${t.speaker === "lily" ? "Lily" : "James"}: ${t.text}`).join("\n");
+      this.autoSleepBeforeEviction(evictedText, "chat_sliding_window");
+      this.turns.unshift({
+        speaker: "system",
+        text: `🌙 Auto-Sleep consolidated ${evicted.length} sliding turn(s) into Lily's weights & disk before shifting context.`,
+        ts: Date.now(),
+      });
     }
   }
 }
