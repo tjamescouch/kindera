@@ -113,6 +113,26 @@ test("Pure-Browser Direct Chat, Loaded .npz Free-Form Arena, Weight Filter Lab (
     preserveNorm: true,
   });
   assert.equal(dull.ok, true);
+
+  // Verify classic photo-editing filters (Sobel edge detect, Laplacian, Emboss, Posterize, Median denoise, Exposure, Invert)
+  for (const fx of ["edge_sobel", "edge_laplacian", "emboss", "posterize", "median_denoise", "exposure", "invert"]) {
+    const resFx = engine.applyWeightFilter({
+      name: engine.w2Key,
+      filter: fx,
+      strength: 0.55,
+      scope: "tensor",
+      preserveNorm: true,
+    });
+    assert.equal(resFx.ok, true, `filter ${fx} should succeed`);
+    assert.ok(resFx.delta_norm > 0, `filter ${fx} should mutate weights`);
+  }
+  engine.revertEditedWeights({ all: true });
+
+  // Verify cross-layer Sparse Subnetwork Extractor decodes BPE tokens & downstream links
+  const sparseNet = engine.extractSparseSubnetwork({ name: "ffn0.W1", r: 2, c: 3, minSigma: 1.5 });
+  assert.equal(sparseNet.ok, true);
+  assert.equal(sparseNet.tensor, "ffn0.W1");
+  assert.ok(Array.isArray(sparseNet.inputTokens) && Array.isArray(sparseNet.outputTokens));
   assert.ok(Math.abs(dull.metrics.frob_after - dull.metrics.frob_before) < 1e-3);
   assert.ok(dull.metrics.kurtosis_after < dull.metrics.kurtosis_before);
   engine.revertEditedWeights({ all: true });

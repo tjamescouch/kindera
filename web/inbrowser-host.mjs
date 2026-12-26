@@ -364,6 +364,13 @@ export async function bootKinderaInBrowser() {
     }
 
     if (route === "/weights/catalog") return jsonResponse(engine.getWeightsCatalog());
+    if (route === "/weights/sparse_network") {
+      const name = parsed.searchParams.get("name") || "";
+      const r = Number(parsed.searchParams.get("r") ?? 0);
+      const c = Number(parsed.searchParams.get("c") ?? 0);
+      const minSigma = Number(parsed.searchParams.get("sigma") ?? 2.0);
+      return jsonResponse(engine.extractSparseSubnetwork({ name, r, c, minSigma }));
+    }
     if (route === "/weights/slice") {
       try {
         const name = parsed.searchParams.get("name") || "embed0.Em";
