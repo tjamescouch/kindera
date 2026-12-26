@@ -32,6 +32,12 @@ test("Dashboard preserves large Zip counts (up to 1,000,000), allows T=0.00 gree
   assert.ok(html.includes('localStorage.getItem("kindera_auto_flush_kv_on_sleep")'));
   assert.ok(html.includes('fetch("/sleep/settings"'));
   assert.ok(html.includes("flushKv: shouldFlushKv"));
+
+  // 5. Dominant +RL / -RL indicator visually pops via .dominant / .recessive classes and strip state
+  assert.ok(html.includes(".rl-chip.pos.dominant"));
+  assert.ok(html.includes(".rl-chip.neg.dominant"));
+  assert.ok(html.includes('stripEl.classList.toggle("pos-dominant", posDominant)'));
+  assert.ok(html.includes('stripEl.classList.toggle("neg-dominant", negDominant)'));
 });
 
 test("DirectChatController avoids overflowing L=128 KV window with static family primer on non-family turns", () => {

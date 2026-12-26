@@ -401,35 +401,85 @@
     background: linear-gradient(180deg, rgba(6, 13, 20, 0.96), rgba(4, 9, 15, 0.98));
     border-bottom: 1px solid rgba(45, 212, 191, 0.24);
     display: flex; flex-direction: column; gap: 5px;
+    transition: border-color 0.22s ease, background 0.22s ease;
+  }
+  #rl-eval-strip.pos-dominant {
+    border-bottom-color: rgba(52, 211, 153, 0.58);
+    background: linear-gradient(180deg, rgba(5, 24, 21, 0.97), rgba(4, 11, 16, 0.98));
+  }
+  #rl-eval-strip.neg-dominant {
+    border-bottom-color: rgba(248, 113, 113, 0.62);
+    background: linear-gradient(180deg, rgba(28, 9, 14, 0.97), rgba(6, 9, 15, 0.98));
   }
   #rl-eval-hdr {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
     font: 600 10.8px/1.2 ui-monospace, Menlo, monospace; color: #cbd5e1;
   }
   .rl-tally {
-    display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap;
   }
   .rl-chip {
-    padding: 1.5px 7px; border-radius: 999px; font-size: 10.5px; border: 1px solid rgba(148,163,184,.28);
+    padding: 2px 8px; border-radius: 999px; font-size: 10.5px; border: 1px solid rgba(148,163,184,.28);
     background: rgba(15, 23, 42, 0.72);
+    transition: transform 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease, background 0.18s ease, border-color 0.18s ease;
   }
   .rl-chip.pos { color: #86efac; border-color: rgba(52, 211, 153, 0.45); background: rgba(6, 62, 46, 0.45); }
   .rl-chip.neg { color: #fca5a5; border-color: rgba(248, 113, 113, 0.45); background: rgba(88, 18, 28, 0.45); }
+  .rl-chip.recessive {
+    opacity: 0.48; filter: saturate(0.75);
+  }
+  .rl-chip.pos.dominant {
+    color: #ecfdf5; font-weight: 800; font-size: 11.5px; padding: 2.5px 10px;
+    border: 1.5px solid #34d399;
+    background: linear-gradient(180deg, rgba(16, 185, 129, 0.56), rgba(5, 150, 105, 0.46));
+    box-shadow: 0 0 14px rgba(16, 185, 129, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    transform: scale(1.06);
+  }
+  .rl-chip.neg.dominant {
+    color: #fff1f2; font-weight: 800; font-size: 11.5px; padding: 2.5px 10px;
+    border: 1.5px solid #f87171;
+    background: linear-gradient(180deg, rgba(239, 68, 68, 0.60), rgba(185, 28, 28, 0.50));
+    box-shadow: 0 0 14px rgba(239, 68, 68, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+    transform: scale(1.06);
+  }
   .rl-chip.net { color: #f8fafc; font-weight: 700; border-color: rgba(125, 211, 252, 0.45); }
+  .rl-chip.net.pos-lead {
+    color: #d1fae5; border-color: #34d399; background: rgba(6, 78, 59, 0.65);
+  }
+  .rl-chip.net.neg-lead {
+    color: #ffe4e6; border-color: #f87171; background: rgba(127, 29, 29, 0.68);
+  }
   .rl-move-grade {
     padding: 1.5px 7px; border-radius: 5px; font-weight: 700; font-size: 10.5px;
     background: rgba(30, 41, 59, 0.8); color: #94a3b8; border: 1px solid rgba(148,163,184,.25);
   }
   #rl-chess-bar {
-    position: relative; height: 15px; width: 100%; border-radius: 4px; overflow: hidden;
-    background: linear-gradient(90deg, #1e2430 0%, #2b1620 100%);
+    position: relative; height: 16px; width: 100%; border-radius: 4px; overflow: hidden;
+    background: linear-gradient(90deg, #1e2430 0%, #3b1420 100%);
     border: 1px solid rgba(148, 163, 184, 0.36);
     box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65);
+    transition: border-color 0.22s ease, box-shadow 0.22s ease;
+  }
+  #rl-eval-strip.pos-dominant #rl-chess-bar {
+    border-color: rgba(52, 211, 153, 0.82);
+    box-shadow: 0 0 12px rgba(16, 185, 129, 0.32), inset 0 1px 3px rgba(0, 0, 0, 0.55);
+  }
+  #rl-eval-strip.neg-dominant #rl-chess-bar {
+    background: linear-gradient(90deg, #450a0a 0%, #b91c1c 55%, #ef4444 100%);
+    border-color: rgba(248, 113, 113, 0.85);
+    box-shadow: 0 0 12px rgba(239, 68, 68, 0.36), inset 0 1px 3px rgba(0, 0, 0, 0.45);
   }
   #rl-chess-white-fill {
     height: 100%; width: 50%;
     background: linear-gradient(90deg, #e2e8f0 0%, #f8fafc 65%, #a7f3d0 100%);
-    transition: width 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: width 0.26s cubic-bezier(0.22, 1, 0.36, 1), background 0.22s ease;
+  }
+  #rl-eval-strip.pos-dominant #rl-chess-white-fill {
+    background: linear-gradient(90deg, #ecfdf5 0%, #a7f3d0 52%, #34d399 100%);
+  }
+  #rl-eval-strip.neg-dominant #rl-chess-white-fill {
+    background: linear-gradient(90deg, #64748b 0%, #94a3b8 100%);
+    opacity: 0.72;
   }
   #rl-chess-midtick {
     position: absolute; top: 0; bottom: 0; left: 50%; width: 1.5px;
@@ -437,11 +487,11 @@
   }
   #rl-chess-score-lbl {
     position: absolute; top: 50%; left: 7px; transform: translateY(-50%);
-    font: 800 10.5px/1 ui-monospace, Menlo, monospace; color: #0f172a;
+    font: 800 10.5px/1 ui-monospace, Menlo, monospace; color: #062c1e;
     z-index: 3; pointer-events: none; letter-spacing: .02em;
   }
   #rl-chess-score-lbl.neg-lead {
-    left: auto; right: 7px; color: #fecaca;
+    left: auto; right: 7px; color: #fff1f2; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
   }
   #rl-eval-line-wrap {
     position: relative; width: 100%; height: 42px;
@@ -3671,9 +3721,13 @@ function drawRlEvaluationSparkline() {
   ctx.fill();
   ctx.restore();
 
-  // Crisp chess evaluation trajectory line
-  ctx.strokeStyle = "#f1f5f9";
-  ctx.lineWidth = 1.75;
+  // Crisp chess evaluation trajectory line tinted toward whichever RL direction dominates
+  const latestE = Number(pts[pts.length - 1]?.e || 0);
+  ctx.save();
+  ctx.strokeStyle = latestE > 0.05 ? "#6ee7b7" : (latestE < -0.05 ? "#fca5a5" : "#f1f5f9");
+  ctx.shadowColor = latestE > 0.05 ? "rgba(16, 185, 129, 0.55)" : (latestE < -0.05 ? "rgba(239, 68, 68, 0.55)" : "transparent");
+  ctx.shadowBlur = Math.abs(latestE) > 0.05 ? 6 : 0;
+  ctx.lineWidth = Math.abs(latestE) > 0.05 ? 2.1 : 1.75;
   ctx.lineJoin = "round";
   ctx.beginPath();
   for (let i = 0; i < pts.length; i++) {
@@ -3682,6 +3736,7 @@ function drawRlEvaluationSparkline() {
     else ctx.lineTo(px, py);
   }
   ctx.stroke();
+  ctx.restore();
 
   // Step impulse dots (+RL emerald, -RL crimson)
   const stride = Math.max(1, Math.floor(pts.length / 48));
@@ -3714,6 +3769,7 @@ function renderChessRlEvaluation(rl) {
   const whitePct = clamp(Number(rl.white_pct ?? 50), 2, 98);
   const lastDelta = Number(rl.last_delta ?? 0);
 
+  const stripEl = document.getElementById("rl-eval-strip");
   const fillEl = document.getElementById("rl-chess-white-fill");
   const scoreLbl = document.getElementById("rl-chess-score-lbl");
   const posChip = document.getElementById("rl-pos-chip");
@@ -3721,17 +3777,34 @@ function renderChessRlEvaluation(rl) {
   const netChip = document.getElementById("rl-net-chip");
   const gradeEl = document.getElementById("rl-last-grade");
 
+  const posDominant = posPts > negPts + 0.05;
+  const negDominant = negPts > posPts + 0.05;
+
+  if (stripEl) {
+    stripEl.classList.toggle("pos-dominant", posDominant);
+    stripEl.classList.toggle("neg-dominant", negDominant);
+  }
   const fmtSign = (v) => (v > 0 ? "+" : "") + v.toFixed(2);
   if (fillEl) fillEl.style.width = `${whitePct.toFixed(2)}%`;
   if (scoreLbl) {
     scoreLbl.textContent = fmtSign(evalPawns);
-    scoreLbl.classList.toggle("neg-lead", whitePct < 38);
+    scoreLbl.classList.toggle("neg-lead", negDominant || whitePct < 38);
   }
-  if (posChip) posChip.textContent = `+RL: +${posPts.toFixed(1)} (${posCnt})`;
-  if (negChip) negChip.textContent = `−RL: -${negPts.toFixed(1)} (${negCnt})`;
+  if (posChip) {
+    posChip.textContent = `${posDominant ? "▲ " : ""}+RL: +${posPts.toFixed(1)} (${posCnt})`;
+    posChip.classList.toggle("dominant", posDominant);
+    posChip.classList.toggle("recessive", negDominant);
+  }
+  if (negChip) {
+    negChip.textContent = `${negDominant ? "▼ " : ""}−RL: -${negPts.toFixed(1)} (${negCnt})`;
+    negChip.classList.toggle("dominant", negDominant);
+    negChip.classList.toggle("recessive", posDominant);
+  }
   if (netChip) {
     netChip.textContent = `Eval: ${fmtSign(evalPawns)}`;
-    netChip.style.color = evalPawns > 0.05 ? "#86efac" : (evalPawns < -0.05 ? "#fca5a5" : "#f8fafc");
+    netChip.classList.toggle("pos-lead", posDominant);
+    netChip.classList.toggle("neg-lead", negDominant);
+    netChip.style.color = posDominant ? "#a7f3d0" : (negDominant ? "#fecdd3" : "#f8fafc");
   }
   if (gradeEl) {
     const gr = classifyRlMoveGrade(lastDelta);
