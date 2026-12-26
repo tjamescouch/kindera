@@ -339,21 +339,43 @@ class ArenaGameController {
   private lastStepFinishedAt = 0;
   private preSleepTranscriptCutoff = 0;
 
-  /** Consolidate & flush active Arena working context on Force Sleep so post-sleep turns start from a clean KV window! */
-  public async flushContextForSleep(): Promise<string> {
-    this.preSleepTranscriptCutoff = this.state.transcript.length;
+  /** Snapshot active Arena working context for synaptic weight consolidation WITHOUT flushing the KV window! */
+  public async exportWorkingContextForSleep(): Promise<string> {
     if (!this.proc || this.proc.killed || this.stepping || this.zipping) {
       return this.state.transcript
+        .slice(this.preSleepTranscriptCutoff)
         .filter((t) => t.speaker === "sam" || t.speaker === "twin" || t.speaker === "lily")
         .map((t) => (t.speaker === "lily" ? `Lily said, "${t.text}"` : `"${t.text}" said Sam.`))
         .join("\n");
     }
     try {
-      const out = await this.sendReq({ op: "sleep_flush" }, 2500);
+      const out = await this.sendReq({ op: "sleep_export" }, 2500);
       return String(out.evicted_text || "");
     } catch {
       return "";
     }
+  }
+
+  /** Independently flush active Arena working prompt context & persistent dialogue ring without forcing sleep! */
+  public async flushKvWindow(): Promise<number> {
+    const priorActive = Math.max(0, this.state.transcript.length - this.preSleepTranscriptCutoff);
+    this.preSleepTranscriptCutoff = this.state.transcript.length;
+    if (!this.proc || this.proc.killed || this.stepping || this.zipping) {
+      return priorActive;
+    }
+    try {
+      const out = await this.sendReq({ op: "flush_kv" }, 2500);
+      return Number((out as unknown as Record<string, unknown>).flushed_turns ?? priorActive);
+    } catch {
+      return priorActive;
+    }
+  }
+
+  /** Combined export + flush helper when `flushKv` is explicitly true. */
+  public async flushContextForSleep(): Promise<string> {
+    const txt = await this.exportWorkingContextForSleep();
+    await this.flushKvWindow();
+    return txt;
   }
 
   private state: ArenaGameState = {

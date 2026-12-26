@@ -109,20 +109,39 @@ class DirectChatController {
   private modelLabel = "Biggest-Lily 943.41M";
   private preSleepCutoffIdx = 0;
 
-  /** Extract pre-sleep working chat turns for synaptic consolidation and flush them from future KV prompts! */
-  public flushContextForSleep(): string {
+  /** Snapshot active working chat turns for synaptic consolidation into weights WITHOUT flushing the KV window! */
+  public exportWorkingContextForSleep(): string {
     const activeSlice = this.turns.slice(this.preSleepCutoffIdx).filter((t) => t.speaker === "user" || t.speaker === "lily");
-    const evictedText = activeSlice
+    const workingText = activeSlice
       .map((t) => (t.speaker === "lily" ? `Lily said, "${t.text}"` : `"${t.text}" said James.`))
       .join("\n");
     this.turns.push({
       speaker: "system",
-      text: "🌙 Sleep Cycle Consolidated — pre-sleep working context saved into weights & flushed from active KV window.",
+      text: "🌙 Sleep Cycle Consolidated — pre-sleep working context saved into weights & disk (active KV window preserved).",
+      ts: Date.now(),
+    });
+    bodyStream.publishGame(this.getState());
+    return workingText;
+  }
+
+  /** Independently flush active working chat turns from future KV prompts without forcing sleep! */
+  public flushKvWindow(): number {
+    const activeCount = this.turns.slice(this.preSleepCutoffIdx).filter((t) => t.speaker === "user" || t.speaker === "lily").length;
+    this.turns.push({
+      speaker: "system",
+      text: "🧹 KV Window Flushed — short-term working prompt context cleared while weights remain intact.",
       ts: Date.now(),
     });
     this.preSleepCutoffIdx = this.turns.length;
     bodyStream.publishGame(this.getState());
-    return evictedText;
+    return activeCount;
+  }
+
+  /** Legacy combined helper (only used when explicitly requesting both export + KV flush). */
+  public flushContextForSleep(): string {
+    const txt = this.exportWorkingContextForSleep();
+    this.preSleepCutoffIdx = this.turns.length;
+    return txt;
   }
 
   public getState(): DirectChatState {
