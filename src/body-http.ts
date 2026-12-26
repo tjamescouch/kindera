@@ -24,6 +24,7 @@ import { zorkPlayer } from "./games/zork-player.js";
 import { arenaPlayer, type ArenaGameKey } from "./games/arena-player.js";
 import { chatPlayer } from "./games/chat-player.js";
 import { corpusPlayer, VALID_CORPUS_MODES, type CorpusModeKey } from "./games/corpus-player.js";
+import { getAutoFlushKvOnSleep, setAutoFlushKvOnSleep } from "./games/sleep-settings.js";
 import { fetchAndBroadcastMechInterp, resetLiveWeightsToAnchor, setImpactTrackingEnabled } from "./games/mech-bridge.js";
 import { DEFAULT_SYSTEM_PROMPT, getSystemPrompt, resetSystemPrompt, setSystemPrompt } from "./games/system-prompt-store.js";
 import {
@@ -143,10 +144,15 @@ async function runTrainAllCurriculum(episodesPerGame = 100, corpusSec = 12): Pro
     if (!trainAllStopRequested) {
       trainAllStage = `[${trainAllTotalStages}/${trainAllTotalStages}] Sleep Consolidation -> Disk Weights`;
       const bbtBase = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
-      const workingCtx = [chatPlayer.exportWorkingContextForSleep(), await arenaPlayer.exportWorkingContextForSleep()]
+      const wantAutoFlush = getAutoFlushKvOnSleep();
+      const workingCtx = [
+        wantAutoFlush ? chatPlayer.flushContextForSleep() : chatPlayer.exportWorkingContextForSleep(),
+        wantAutoFlush ? await arenaPlayer.flushContextForSleep() : await arenaPlayer.exportWorkingContextForSleep(),
+      ]
         .filter(Boolean)
         .join("\n")
         .trim();
+      if (wantAutoFlush) zorkPlayer.flushKvWindow();
       try {
         await fetch(`${bbtBase}/sleep`, {
           method: "POST",
@@ -155,7 +161,7 @@ async function runTrainAllCurriculum(episodesPerGame = 100, corpusSec = 12): Pro
             sleep: true,
             evicted_text: workingCtx,
             reason: "train_all_curriculum",
-            flush_kv: false,
+            flush_kv: wantAutoFlush,
           }),
           signal: AbortSignal.timeout(5000),
         });
@@ -416,6 +422,7 @@ export function startBodyServer(port: number): void {
         localTtsAvailable: !!detectMacVoice(),
         voiceName: detectMacVoice() || null,
         refereeMuted: bodyStream.isRefereeMuted(),
+        autoFlushKvOnSleep: getAutoFlushKvOnSleep(),
         activeGameMode,
         trainAll: {
           running: trainAllRunning,
@@ -855,10 +862,32 @@ export function startBodyServer(port: number): void {
       return;
     }
 
+    if (url === "/sleep/settings" && (req.method === "GET" || req.method === "POST")) {
+      if (req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: true, autoFlushKvOnSleep: getAutoFlushKvOnSleep() }));
+        return;
+      }
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 2048) req.destroy(); });
+      req.on("end", () => {
+        try {
+          const parsed = body.trim() ? JSON.parse(body) : {};
+          const updated = setAutoFlushKvOnSleep(Boolean(parsed.autoFlushKvOnSleep));
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: true, autoFlushKvOnSleep: updated }));
+        } catch (err: unknown) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+        }
+      });
+      return;
+    }
+
     if (url === "/sleep" && (req.method === "GET" || req.method === "POST")) {
       if (req.method === "GET") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        res.end(JSON.stringify({ ok: true, sleeping: forcedSleepActive }));
+        res.end(JSON.stringify({ ok: true, sleeping: forcedSleepActive, autoFlushKvOnSleep: getAutoFlushKvOnSleep() }));
         return;
       }
       let body = "";
@@ -867,7 +896,7 @@ export function startBodyServer(port: number): void {
         try {
           const parsed = body.trim() ? JSON.parse(body) : {};
           const wantSleep = typeof parsed.sleep === "boolean" ? parsed.sleep : !forcedSleepActive;
-          const wantFlushKv = Boolean(parsed.flushKv);
+          const wantFlushKv = typeof parsed.flushKv === "boolean" ? parsed.flushKv : getAutoFlushKvOnSleep();
           forcedSleepActive = wantSleep;
           if (forcedSleepWakeTimer) {
             clearTimeout(forcedSleepWakeTimer);
@@ -877,9 +906,10 @@ export function startBodyServer(port: number): void {
           if (wantSleep) {
             zorkPlayer.setAutoPlay(false);
             arenaPlayer.setAutoPlay(false);
-            // Consolidate pre-sleep working context into weights & disk WITHOUT flushing KV unless explicitly requested!
+            // Consolidate pre-sleep working context into weights & disk (and auto-flush KV if checked)!
             const chatEv = wantFlushKv ? chatPlayer.flushContextForSleep() : chatPlayer.exportWorkingContextForSleep();
             const arenaEv = wantFlushKv ? await arenaPlayer.flushContextForSleep() : await arenaPlayer.exportWorkingContextForSleep();
+            if (wantFlushKv) zorkPlayer.flushKvWindow();
             workingContextText = [chatEv, arenaEv].filter(Boolean).join("\n").trim();
             bodyStream.publish({
               t: Date.now(),

@@ -111,8 +111,27 @@
     background: rgba(139, 92, 246, .30); color: #fef08a; border-color: #a78bfa;
     box-shadow: 0 0 14px rgba(139, 92, 246, .35);
   }
+  .flush-kv-group {
+    display: inline-flex; align-items: stretch; border-radius: 7px; overflow: hidden;
+    border: 1px solid rgba(251, 146, 60, .44); background: rgba(58, 28, 12, .52);
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .flush-kv-group.auto-on {
+    border-color: rgba(251, 191, 36, .78);
+    box-shadow: 0 0 10px rgba(251, 146, 60, .24);
+  }
+  .flush-kv-auto-lbl {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 0 6px; cursor: pointer; user-select: none;
+    border-right: 1px solid rgba(251, 146, 60, .35);
+    background: rgba(34, 15, 6, .58);
+  }
+  .flush-kv-auto-lbl:hover { background: rgba(78, 36, 14, .75); }
+  .flush-kv-auto-lbl input[type="checkbox"] {
+    accent-color: #fb923c; width: 13px; height: 13px; margin: 0; cursor: pointer;
+  }
   .g-tab.flush-kv-tog {
-    color: #fdba74; border-color: rgba(251, 146, 60, .44); background: rgba(58, 28, 12, .52);
+    color: #fdba74; border: none; border-radius: 0; background: transparent; margin: 0;
   }
   .g-tab.flush-kv-tog:hover { background: rgba(88, 40, 14, .75); color: #ffedd5; }
   .g-tab.train-all-tog {
@@ -139,7 +158,6 @@
   body.ct-tab-open #turbo-banner,
   body.ct-tab-open #zork-worldbar,
   body.ct-tab-open #mech-panel,
-  body.ct-tab-open #rl-eval-strip,
   body.ct-tab-open #chess-board-wrap,
   body.ct-tab-open #zork-log,
   body.ct-tab-open #z-jump-latest,
@@ -149,7 +167,6 @@
   body.ctx-tab-open #turbo-banner,
   body.ctx-tab-open #zork-worldbar,
   body.ctx-tab-open #mech-panel,
-  body.ctx-tab-open #rl-eval-strip,
   body.ctx-tab-open #chess-board-wrap,
   body.ctx-tab-open #zork-log,
   body.ctx-tab-open #z-jump-latest,
@@ -468,7 +485,7 @@
   }
   #turbo-wrap.show { display: inline-flex; }
   #z-turbo-count {
-    width: 62px; background: #041310; color: #a7f3d0; border: none; border-right: 1px solid rgba(16,185,129,.45);
+    width: 82px; background: #041310; color: #a7f3d0; border: none; border-right: 1px solid rgba(16,185,129,.45);
     padding: 6px 7px; font: 700 12px ui-monospace, Menlo, monospace; text-align: center; outline: none;
   }
   #z-turbo-count:focus { background: #07221c; color: #ffffff; }
@@ -604,13 +621,40 @@
     </div>
     <div style="display:flex;align-items:center;gap:6px">
       <button class="g-tab train-all-tog" id="train-all-btn" title="One-click full curriculum trainer: zips foundational words, preschool sets, dictionary/vocab, game theory, natural-language corpora, and sleep-consolidates into weights" style="margin-left:0">🚀 Train All</button>
-      <button class="g-tab sleep-tog" id="force-sleep-btn" title="Consolidate working context into weights & save tensors to disk WITHOUT flushing the active KV window" style="margin-left:0">🌙 Force Sleep</button>
-      <button class="g-tab flush-kv-tog" id="flush-kv-btn" title="Independently flush the active KV working window across Chat & Games without forcing sleep" style="margin-left:0">🧹 Flush KV</button>
+      <button class="g-tab sleep-tog" id="force-sleep-btn" title="Consolidate working context into weights & save tensors to disk" style="margin-left:0">🌙 Force Sleep</button>
+      <div class="flush-kv-group auto-on" id="flush-kv-group">
+        <label class="flush-kv-auto-lbl" title="Check to automatically flush the KV cache whenever Lily sleeps (checked by default)">
+          <input type="checkbox" id="auto-flush-kv-chk" checked aria-label="Auto-flush KV cache on sleep" />
+        </label>
+        <button class="g-tab flush-kv-tog" id="flush-kv-btn" title="Flush the active KV working window across Chat & Games right now">🧹 Flush KV</button>
+      </div>
       <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight & activation matrices" style="margin-left:0">🧠 W · A · ΔW</button>
     </div>
   </div>
+  <div id="rl-eval-strip" title="Chess-style cumulative Positive (+RL) vs Negative (-RL) Reinforcement Learning evaluation bar &amp; trajectory">
+    <div id="rl-eval-hdr">
+      <div style="display:flex;align-items:center;gap:6px">
+        <span style="color:#f8fafc;font-weight:700">♟️ RL EVAL</span>
+        <span class="rl-move-grade" id="rl-last-grade">0.00 · Even</span>
+      </div>
+      <div class="rl-tally">
+        <span class="rl-chip pos" id="rl-pos-chip">+RL: +0.0 (0)</span>
+        <span class="rl-chip neg" id="rl-neg-chip">−RL: -0.0 (0)</span>
+        <span class="rl-chip net" id="rl-net-chip">Eval: 0.00</span>
+      </div>
+    </div>
+    <div id="rl-chess-bar">
+      <div id="rl-chess-white-fill" style="width:50%"></div>
+      <div id="rl-chess-midtick" title="0.00 Neutral RL Balance"></div>
+      <span id="rl-chess-score-lbl">0.00</span>
+    </div>
+    <div id="rl-eval-line-wrap">
+      <canvas id="rl-eval-line-cv" width="480" height="42"></canvas>
+      <div id="rl-eval-tooltip"></div>
+    </div>
+  </div>
   <div id="game-tabs">
-    <button class="g-tab active" data-mode="chat" title="Chat directly face-to-face with Voiced Biggest-Lily (Default)">💬 Chat</button>
+    <button class="g-tab active" data-mode="chat" title="Chat directly face-to-face with Voiced Lily (Default)">💬 Chat</button>
     <span class="game-select-lbl">Game:</span>
     <div id="game-picker-wrap">
       <button type="button" id="game-picker-btn" aria-haspopup="listbox" aria-expanded="false" title="Search & switch games, preschool sets, game theory, or training corpora (press / to search)">
@@ -812,28 +856,6 @@
     </div>
     <div id="m-tokens" style="font-size:10.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Top next BPE tokens: awaiting turn…</div>
   </div>
-  <div id="rl-eval-strip" title="Chess-style cumulative Positive (+RL) vs Negative (-RL) Reinforcement Learning evaluation bar &amp; trajectory">
-    <div id="rl-eval-hdr">
-      <div style="display:flex;align-items:center;gap:6px">
-        <span style="color:#f8fafc;font-weight:700">♟️ RL EVAL</span>
-        <span class="rl-move-grade" id="rl-last-grade">0.00 · Even</span>
-      </div>
-      <div class="rl-tally">
-        <span class="rl-chip pos" id="rl-pos-chip">+RL: +0.0 (0)</span>
-        <span class="rl-chip neg" id="rl-neg-chip">−RL: -0.0 (0)</span>
-        <span class="rl-chip net" id="rl-net-chip">Eval: 0.00</span>
-      </div>
-    </div>
-    <div id="rl-chess-bar">
-      <div id="rl-chess-white-fill" style="width:50%"></div>
-      <div id="rl-chess-midtick" title="0.00 Neutral RL Balance"></div>
-      <span id="rl-chess-score-lbl">0.00</span>
-    </div>
-    <div id="rl-eval-line-wrap">
-      <canvas id="rl-eval-line-cv" width="480" height="42"></canvas>
-      <div id="rl-eval-tooltip"></div>
-    </div>
-  </div>
   <div id="chess-board-wrap" style="display:none;padding:8px 14px;border-bottom:1px solid rgba(111,220,203,.16);background:rgba(7,14,22,.72);align-items:center;gap:14px;flex-wrap:wrap"></div>
   <div id="zork-log"></div>
   <button id="z-jump-latest" type="button" title="Jump back to the newest live spoken turn">⬇ Scroll paused · Jump to latest</button>
@@ -841,15 +863,15 @@
   <div id="zork-controls">
     <button class="z-btn primary" id="z-auto">▶ Auto-Play</button>
     <button class="z-btn" id="z-step">⏭ Lily Move</button>
-    <div id="turbo-wrap" class="show" title="Choose how many games (default 500) to zip through headlessly, or seconds to train when a Corpus is selected">
-      <input id="z-turbo-count" type="number" min="1" max="10000" step="1" value="500" aria-label="Number of games to zip or seconds to train corpus" />
+    <div id="turbo-wrap" class="show" title="Choose how many games (1 to 1,000,000; persisted across sessions) to zip through headlessly, or seconds to train when a Corpus is selected">
+      <input id="z-turbo-count" type="number" min="1" max="1000000" step="1" value="500" aria-label="Number of games to zip or seconds to train corpus" />
       <button class="z-btn turbo" id="z-turbo">⚡ Zip Games</button>
     </div>
     <button class="z-btn" id="z-dm-voice" title="Toggle all non-Lily voices">🔊 Voices: ON</button>
     <button class="z-btn" id="z-ref-voice" title="Silence or enable Referee voice (skips Referee monologue delays while keeping Sam &amp; Lily voiced)">⚖️ Silence Referee</button>
-    <label class="z-btn" title="Live sampling temperature for Biggest-Lily &amp; Sam (higher = more varied decisions; default 0.72)" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;padding:4px 8px">
+    <label class="z-btn" title="Live sampling temperature for Lily &amp; Sam (0.00 = deterministic greedy argmax; default 0.72)" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;padding:4px 8px">
       <span>🌡 T:</span>
-      <input id="z-temp-input" type="number" min="0.10" max="1.40" step="0.05" value="0.72" aria-label="Sampling temperature" style="width:48px;background:rgba(8,18,28,.85);border:1px solid rgba(111,220,203,.35);border-radius:4px;color:#7fffe8;font-size:11.5px;padding:1px 4px;text-align:center" />
+      <input id="z-temp-input" type="number" min="0" max="1.50" step="0.05" value="0.72" aria-label="Sampling temperature" style="width:50px;background:rgba(8,18,28,.85);border:1px solid rgba(111,220,203,.35);border-radius:4px;color:#7fffe8;font-size:11.5px;padding:1px 4px;text-align:center" />
     </label>
     <label class="z-btn" title="Check this box to include SEL &amp; code corpora; leave unchecked (default) for natural language only" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;padding:4px 9px;user-select:none">
       <input id="z-code-checkbox" type="checkbox" aria-label="Include Code" style="accent-color:#38bdf8;cursor:pointer;margin:0" />
@@ -2662,6 +2684,30 @@ const mechPanel = document.getElementById("mech-panel");
 const mechToggleBtn = document.getElementById("mech-toggle-btn");
 const forceSleepBtn = document.getElementById("force-sleep-btn");
 const flushKvBtn = document.getElementById("flush-kv-btn");
+const flushKvGroup = document.getElementById("flush-kv-group");
+const autoFlushKvChk = document.getElementById("auto-flush-kv-chk");
+let autoFlushKvOnSleep = true;
+try {
+  const savedAutoFlush = localStorage.getItem("kindera_auto_flush_kv_on_sleep");
+  if (savedAutoFlush !== null) autoFlushKvOnSleep = savedAutoFlush === "1";
+} catch {}
+
+function syncAutoFlushKvUI(notifyServer = true) {
+  if (autoFlushKvChk) autoFlushKvChk.checked = autoFlushKvOnSleep;
+  if (flushKvGroup) flushKvGroup.classList.toggle("auto-on", autoFlushKvOnSleep);
+  if (forceSleepBtn && !lilySleeping) {
+    forceSleepBtn.title = autoFlushKvOnSleep
+      ? "Consolidate working context into weights & disk AND auto-flush the active KV cache (☑ Flush KV on sleep enabled)"
+      : "Consolidate working context into weights & save tensors to disk WITHOUT flushing the active KV window";
+  }
+  if (notifyServer) {
+    fetch("/sleep/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ autoFlushKvOnSleep }),
+    }).catch(() => {});
+  }
+}
 const trainAllBtn = document.getElementById("train-all-btn");
 let trainAllActive = false;
 let trainAllPollTimer = null;
@@ -2716,7 +2762,9 @@ function applySleepUI(isSleeping, noteText) {
     forceSleepBtn.textContent = lilySleeping ? "☀️ Wake Lily" : "🌙 Force Sleep";
     forceSleepBtn.title = lilySleeping
       ? "Wake Lily from sleep consolidation"
-      : "Consolidate working context into weights & save tensors to disk WITHOUT flushing the active KV window";
+      : (autoFlushKvOnSleep
+          ? "Consolidate working context into weights & disk AND auto-flush the active KV cache (☑ Flush KV on sleep enabled)"
+          : "Consolidate working context into weights & save tensors to disk WITHOUT flushing the active KV window");
   }
   if (lilySleeping) {
     clearSpeechQueue();
@@ -2732,24 +2780,52 @@ function applySleepUI(isSleeping, noteText) {
   }
 }
 
+syncAutoFlushKvUI(true);
+if (autoFlushKvChk) {
+  autoFlushKvChk.addEventListener("click", (e) => e.stopPropagation());
+  autoFlushKvChk.addEventListener("change", () => {
+    autoFlushKvOnSleep = !!autoFlushKvChk.checked;
+    try { localStorage.setItem("kindera_auto_flush_kv_on_sleep", autoFlushKvOnSleep ? "1" : "0"); } catch {}
+    syncAutoFlushKvUI(true);
+    if (turboBanner) {
+      turboBanner.textContent = autoFlushKvOnSleep
+        ? "☑ Auto-Flush KV on Sleep ENABLED — Lily's KV cache will automatically flush after distilling context into weights on sleep."
+        : "☐ Auto-Flush KV on Sleep DISABLED — Force Sleep will distill weights while preserving the active KV window.";
+      turboBanner.classList.add("visible");
+    }
+  });
+}
+
 if (forceSleepBtn) {
   forceSleepBtn.addEventListener("click", async () => {
     const targetSleep = !lilySleeping;
     if (targetSleep) clearSpeechQueue();
+    const shouldFlushKv = targetSleep && autoFlushKvOnSleep;
     try {
       const resp = await fetch("/sleep", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sleep: targetSleep, flushKv: false }),
+        body: JSON.stringify({ sleep: targetSleep, flushKv: shouldFlushKv }),
       });
       const data = await resp.json();
+      const didFlush = Boolean(data?.contextFlushed);
       const exp = data?.consolidation?.exported_diloco;
+      const ac = data?.consolidation?.auto_consolidation;
+      const nllStr = (ac && ac.sleep_nll_start != null && ac.sleep_nll_end != null)
+        ? ` · NLL ${ac.sleep_nll_start} → ${ac.sleep_nll_end}`
+        : "";
+      const kvTail = didFlush
+        ? " & KV cache auto-flushed to 0 tokens!"
+        : " (active KV window preserved!).";
       const msg = data.sleeping
         ? (exp
-            ? `🌙 Lily is sleeping — consolidated pre-sleep working context & ${exp.update_count || 0} online updates (||Δ||=${exp.delta_l2_norm || 0}) into weights & disk (active KV window preserved!).`
-            : "🌙 Lily is sleeping — consolidated working context into weights & disk while keeping her KV window live.")
-        : "☀️ Lily is awake — her pre-sleep KV working context remains live and ready!";
+            ? `🌙${didFlush ? "🧹" : ""} Lily is sleeping — distilled working context${nllStr} & ${exp.update_count || 0} online updates (||Δ||=${exp.delta_l2_norm || 0}) into weights & disk${kvTail}`
+            : `🌙${didFlush ? "🧹" : ""} Lily is sleeping — distilled working context${nllStr} into weights & disk${kvTail}`)
+        : (autoFlushKvOnSleep
+            ? "☀️ Lily is awake — KV cache was flushed during sleep so she is recalling purely from consolidated weights!"
+            : "☀️ Lily is awake — her pre-sleep KV working context remains live and ready!");
       applySleepUI(!!data.sleeping, msg);
+      if (didFlush && ctxTabActive) void refreshContextInspector();
     } catch {
       applySleepUI(targetSleep);
     }
@@ -3080,11 +3156,18 @@ function setActiveTabUI(mode, forceExitCt = false) {
     zReset.textContent = "↻ Reset";
   }
   if (!activeZipUI) {
+    const modeWasCorpus = zTurboCount.dataset.inputKind === "corpus";
+    const nextKind = isCorpus ? "corpus" : "zip";
+    if (document.activeElement !== zTurboCount && (zTurboCount.dataset.inputKind !== nextKind || !zTurboCount.value)) {
+      zTurboCount.dataset.inputKind = nextKind;
+      zTurboCount.value = String(isCorpus ? savedCorpusSeconds : savedZipTarget);
+    } else if (modeWasCorpus !== isCorpus && document.activeElement !== zTurboCount) {
+      zTurboCount.dataset.inputKind = nextKind;
+      zTurboCount.value = String(isCorpus ? savedCorpusSeconds : savedZipTarget);
+    }
     if (isCorpus) {
-      zTurboCount.value = String(savedCorpusSeconds);
       zTurbo.textContent = `⏱ Train ${savedCorpusSeconds}s`;
     } else {
-      zTurboCount.value = String(savedZipTarget);
       zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
     }
   }
@@ -3883,7 +3966,7 @@ function renderCorpusState(st) {
     zSpeakerBadge.textContent = `⏱ ${Number(st.remainingSec || 0).toFixed(1)}s left`;
     zSpeakerBadge.style.color = "#fde047";
   } else {
-    zRobjs.textContent = `Idle · Choose a time duration (e.g. 15s, 30s, 1m, 2m, 5m) to train Biggest-Lily on this corpus`;
+    zRobjs.textContent = `Idle · Choose a time duration (e.g. 15s, 30s, 1m, 2m, 5m) to train Lily on this corpus`;
     zSpeakerBadge.textContent = "📚 Ready";
     zSpeakerBadge.style.color = "#7ee2d1";
   }
@@ -3901,14 +3984,16 @@ function renderCorpusState(st) {
   if (st.training) {
     activeZipUI = true;
     zTurboCount.readOnly = true;
-    zTurboCount.value = String(Math.ceil(st.remainingSec || 0));
     zTurboCount.style.color = "#fde047";
     zTurbo.textContent = `⏹ Stop (${Number(st.remainingSec || 0).toFixed(1)}s)`;
   } else {
     activeZipUI = false;
     zTurboCount.readOnly = false;
     zTurboCount.style.color = "";
-    zTurboCount.value = String(savedCorpusSeconds);
+    if (document.activeElement !== zTurboCount) {
+      zTurboCount.dataset.inputKind = "corpus";
+      zTurboCount.value = String(savedCorpusSeconds);
+    }
     zTurbo.textContent = `⏱ Train ${savedCorpusSeconds}s`;
   }
 
@@ -3938,7 +4023,7 @@ function renderCorpusState(st) {
       `</div>` +
       (st.training
         ? `<div style="height:7px;background:rgba(15,23,42,.95);border-radius:999px;overflow:hidden;margin:4px 0 8px"><div style="height:100%;width:${pctDone}%;background:linear-gradient(90deg,#14b8a6,#fde047);transition:width .2s linear"></div></div>`
-        : `<div style="font-size:11.5px;color:#cbd5e1;margin-bottom:8px">Click a time duration below (or enter custom seconds in the box and click <b>⏱ Train</b>) to train Biggest-Lily continuously by wall-clock time:</div>`) +
+        : `<div style="font-size:11.5px;color:#cbd5e1;margin-bottom:8px">Click a time duration below (or enter custom seconds in the box and click <b>⏱ Train</b>) to train Lily continuously by wall-clock time:</div>`) +
       `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">` +
         heroPresets.map((p) =>
           `<button class="z-btn ${savedCorpusSeconds === p.sec && !st.training ? "primary" : ""}" data-hero-corpus-sec="${p.sec}" style="padding:4px 10px;font-size:11.5px">${p.label}</button>`
@@ -3989,6 +4074,8 @@ function renderCorpusState(st) {
       btn.addEventListener("click", () => {
         const sec = Number(btn.getAttribute("data-hero-corpus-sec") || 30);
         savedCorpusSeconds = sec;
+        try { localStorage.setItem("kindera_corpus_train_sec", String(sec)); } catch {}
+        zTurboCount.dataset.inputKind = "corpus";
         zTurboCount.value = String(sec);
         void sendGameAction("train_time", undefined, ck, undefined, undefined, sec);
       });
@@ -4028,6 +4115,8 @@ function renderCorpusState(st) {
     btn.addEventListener("click", () => {
       const sec = Number(btn.getAttribute("data-corpus-sec") || 30);
       savedCorpusSeconds = sec;
+      try { localStorage.setItem("kindera_corpus_train_sec", String(sec)); } catch {}
+      zTurboCount.dataset.inputKind = "corpus";
       zTurboCount.value = String(sec);
       void sendGameAction("train_time", undefined, ck, undefined, undefined, sec);
     });
@@ -4387,8 +4476,24 @@ zAuto.addEventListener("click", () => {
   sendGameAction(zorkAutoPlaying ? "pause" : "auto");
 });
 zStep.addEventListener("click", () => sendGameAction("step"));
-var savedZipTarget = 500;
-var savedCorpusSeconds = 30;
+var savedZipTarget = (() => {
+  try {
+    const v = parseInt(localStorage.getItem("kindera_zip_games_count") || "500", 10);
+    if (Number.isFinite(v) && v >= 1) return Math.min(1000000, v);
+  } catch {}
+  return 500;
+})();
+var savedCorpusSeconds = (() => {
+  try {
+    const v = parseInt(localStorage.getItem("kindera_corpus_train_sec") || "30", 10);
+    if (Number.isFinite(v) && v >= 1) return Math.min(86400, v);
+  } catch {}
+  return 30;
+})();
+if (zTurboCount) {
+  zTurboCount.dataset.inputKind = "zip";
+  zTurboCount.value = String(savedZipTarget);
+}
 var activeZipUI = false;
 var zipRestoreTimer = null;
 
@@ -4396,15 +4501,19 @@ function getRequestedZipCount() {
   if (activeZipUI) return String(currentMode || "").startsWith("corpus_") ? savedCorpusSeconds : savedZipTarget;
   const parsed = parseInt(zTurboCount.value, 10);
   if (String(currentMode || "").startsWith("corpus_")) {
-    const clampedSec = Number.isFinite(parsed) ? Math.max(1, Math.min(3600, parsed)) : 30;
+    const clampedSec = Number.isFinite(parsed) ? Math.max(1, Math.min(86400, parsed)) : savedCorpusSeconds;
+    zTurboCount.dataset.inputKind = "corpus";
     zTurboCount.value = String(clampedSec);
     savedCorpusSeconds = clampedSec;
+    try { localStorage.setItem("kindera_corpus_train_sec", String(clampedSec)); } catch {}
     zTurbo.textContent = `⏱ Train ${clampedSec}s`;
     return clampedSec;
   }
-  const clamped = Number.isFinite(parsed) ? Math.max(1, Math.min(10000, parsed)) : 500;
+  const clamped = Number.isFinite(parsed) ? Math.max(1, Math.min(1000000, parsed)) : savedZipTarget;
+  zTurboCount.dataset.inputKind = "zip";
   zTurboCount.value = String(clamped);
   savedZipTarget = clamped;
+  try { localStorage.setItem("kindera_zip_games_count", String(clamped)); } catch {}
   return clamped;
 }
 
@@ -4416,24 +4525,39 @@ function syncZipCountdownUI(st) {
     }
     activeZipUI = true;
     zTurboCount.readOnly = true;
-    zTurboCount.value = String(st.zipRemaining);
     zTurboCount.style.color = "#fde047";
-    zTurbo.textContent = `⏳ ${st.zipRemaining} left…`;
+    zTurbo.textContent = `⏹ Stop (${st.zipRemaining.toLocaleString()} left)`;
   } else if (activeZipUI) {
     activeZipUI = false;
-    zTurboCount.value = "0";
-    zTurbo.textContent = "✓ 0 left";
+    zTurbo.textContent = "✓ Done";
     if (zipRestoreTimer) clearTimeout(zipRestoreTimer);
     zipRestoreTimer = setTimeout(() => {
       zipRestoreTimer = null;
       zTurboCount.readOnly = false;
       zTurboCount.style.color = "";
-      zTurboCount.value = String(savedZipTarget);
+      if (document.activeElement !== zTurboCount) {
+        const isCorp = String(currentMode || "").startsWith("corpus_");
+        zTurboCount.dataset.inputKind = isCorp ? "corpus" : "zip";
+        zTurboCount.value = String(isCorp ? savedCorpusSeconds : savedZipTarget);
+      }
       zTurbo.textContent = currentMode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
     }, 550);
   }
 }
 
+zTurboCount.addEventListener("input", () => {
+  if (activeZipUI) return;
+  const parsed = parseInt(zTurboCount.value, 10);
+  if (!Number.isFinite(parsed) || parsed < 1) return;
+  if (String(currentMode || "").startsWith("corpus_")) {
+    savedCorpusSeconds = Math.min(86400, parsed);
+    try { localStorage.setItem("kindera_corpus_train_sec", String(savedCorpusSeconds)); } catch {}
+    zTurbo.textContent = `⏱ Train ${savedCorpusSeconds}s`;
+  } else {
+    savedZipTarget = Math.min(1000000, parsed);
+    try { localStorage.setItem("kindera_zip_games_count", String(savedZipTarget)); } catch {}
+  }
+});
 zTurboCount.addEventListener("change", () => {
   if (!activeZipUI) getRequestedZipCount();
 });
@@ -4472,8 +4596,9 @@ function toggleRefereeVoice() {
 if (zRefVoice) zRefVoice.addEventListener("click", toggleRefereeVoice);
 const zTempInput = document.getElementById("z-temp-input");
 if (zTempInput) {
-  const savedT = parseFloat(localStorage.getItem("kindera_sampling_temp") || "0.72");
-  if (Number.isFinite(savedT) && savedT >= 0.05 && savedT <= 1.50) {
+  const rawSavedT = localStorage.getItem("kindera_sampling_temp");
+  const savedT = rawSavedT !== null && rawSavedT !== "" ? parseFloat(rawSavedT) : 0.72;
+  if (Number.isFinite(savedT) && savedT >= 0.0 && savedT <= 1.50) {
     zTempInput.value = savedT.toFixed(2);
     fetch("/temperature", {
       method: "POST",
@@ -4482,7 +4607,8 @@ if (zTempInput) {
     }).catch(() => {});
   }
   zTempInput.addEventListener("change", () => {
-    const tv = Math.max(0.05, Math.min(1.50, parseFloat(zTempInput.value) || 0.72));
+    const rawT = parseFloat(zTempInput.value);
+    const tv = Math.max(0.0, Math.min(1.50, Number.isFinite(rawT) ? rawT : 0.72));
     zTempInput.value = tv.toFixed(2);
     try { localStorage.setItem("kindera_sampling_temp", tv.toFixed(2)); } catch {}
     fetch("/temperature", {

@@ -827,7 +827,7 @@ class ZorkGameController {
       this.zipCancelRequested = true;
       return this.state;
     }
-    const total = Math.max(1, Math.min(10000, Math.round(Number(steps) || 25)));
+    const total = Math.max(1, Math.min(1000000, Math.round(Number(steps) || 25)));
     const wasAutoPlaying = this.state.autoPlaying;
     this.setAutoPlay(false);
     this.zipCancelRequested = false;

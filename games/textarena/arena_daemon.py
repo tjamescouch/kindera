@@ -744,9 +744,9 @@ def build_sam_history_messages(
 CHARADES_RUNG_LABELS: Dict[int, str] = {
     0: "Rung 0/4 · Full Oracle Director (Safe Clue + Hazard Warning)",
     1: "Rung 1/4 · Minimal Oracle Clue (Safe Taboo Clue Only)",
-    2: "Rung 2/4 · 50/50 Fade (Oracle <-> Same-Weights 943M Twin)",
-    3: "Rung 3/4 · 80% Same-Weights 943M Twin Director (20% Oracle)",
-    4: "Rung 4/4 · 100% Graduated Same-Weights 943M Twin -> Lily",
+    2: "Rung 2/4 · 50/50 Fade (Oracle <-> Same-Weights Twin)",
+    3: "Rung 3/4 · 80% Same-Weights Twin Director (20% Oracle)",
+    4: "Rung 4/4 · 100% Graduated Same-Weights Twin -> Lily",
 }
 
 
@@ -946,11 +946,11 @@ CHARADES_DOORS = (
 _TURBO_TELEPHONE_LADDER_CACHE: Dict[str, Any] | None = None
 
 TELEPHONE_RUNG_LABELS: Dict[int, str] = {
-    0: "Rung 0/4 · 2-Seed Agent Sentence (943M Sam -> Lily)",
-    1: "Rung 1/4 · 3-Seed Agent Sentence (943M Sam -> Lily)",
+    0: "Rung 0/4 · 2-Seed Agent Sentence (Sam (Twin) -> Lily)",
+    1: "Rung 1/4 · 3-Seed Agent Sentence (Sam (Twin) -> Lily)",
     2: "Rung 2/4 · Multi-Seed Agent Sentence (25% Twin Relay)",
     3: "Rung 3/4 · Multi-Hop Agent Chain (70% 3D Twin -> Lily)",
-    4: "Rung 4/4 · Full 3-Agent Seeded Telephone Chain (100% 943M)",
+    4: "Rung 4/4 · Full 3-Agent Seeded Telephone Chain (100% Twin)",
 }
 
 _SEED_WORLD_WORDS: Tuple[str, ...] = (
@@ -1302,7 +1302,7 @@ def _char_levenshtein_distance(a_raw: str, b_raw: str) -> Tuple[int, float]:
 
 
 def _neural_generate_telephone_twin_relay_8421(target_sentence: str, *, fast_headless: bool = False) -> str:
-    """Have Lily's 943M Twin repeat Sam's sentence first in multi-hop Telephone!"""
+    """Have Lily's Twin repeat Sam's sentence first in multi-hop Telephone!"""
     if fast_headless:
         return f"Repeat after me: {target_sentence}"
     url = os.environ.get("KINDERA_BIGBABYTALK_URL", "http://127.0.0.1:8421/v1").rstrip("/") + "/chat/completions"
@@ -1573,7 +1573,7 @@ SYN_ANT_RUNG_LABELS: Dict[int, str] = {
     1: "Rung 1/4 · Richer Verbs & Adjectives + 4 Choices (Sam)",
     2: "Rung 2/4 · Contextual Sentence Clue (25% 3D Twin)",
     3: "Rung 3/4 · Open-Vocabulary Synonym / Antonym (70% 3D Twin)",
-    4: "Rung 4/4 · 3D Twin Dual Synonym + Antonym Master (100% 943M)",
+    4: "Rung 4/4 · 3D Twin Dual Synonym + Antonym Master (100% Twin)",
 }
 
 # (headword, synonyms_tuple, antonyms_tuple, context_phrase, tier)
@@ -1764,7 +1764,7 @@ VOCAB_PUZZLE_RUNG_LABELS: Dict[int, str] = {
     1: "Rung 1/4 · Richer Verbs & Adjectives + 4 Choices (Sam)",
     2: "Rung 2/4 · Open Reverse Dictionary + POS Clue (25% 3D Twin)",
     3: "Rung 3/4 · Open Reverse Dictionary + Thesaurus Match (70% 3D Twin)",
-    4: "Rung 4/4 · 3D Twin Reverse-Dictionary & Thesaurus Master (100% 943M)",
+    4: "Rung 4/4 · 3D Twin Reverse-Dictionary & Thesaurus Master (100% Twin)",
 }
 
 DEFINE_RECALL_RUNG_LABELS: Dict[int, str] = {
@@ -2098,15 +2098,17 @@ def _parse_custom_define_recall_input(raw_hint: str) -> Dict[str, Any] | None:
 
 
 def _trigger_define_recall_sleep_8421(term: str, definition: str, *, fast_headless: bool = False) -> Tuple[bool, str]:
-    """Consolidate `term -> definition` into `:8421` synaptic weights (`out0.Wo` + `ffn23.W2`) & disk, and flush active KV context!"""
+    """Consolidate `term -> definition` into `:8421` synaptic weights (`out0.Wo` + `ffn{NL-1}.W2`) & disk, and flush active KV context!"""
     if fast_headless:
         return (True, "batched headless sleep consolidation")
     base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
     bpe_rehearsal = (
         f'"What is a {term}?" asked Sam.\n'
         f'Lily said, "A {term} is {definition}."\n'
-        f'"Tell me from memory: what is {term}?" asked Sam.\n'
-        f'Lily said, "A {term} is {definition}!"'
+        f'"What is {term}?" asked James.\n'
+        f'"A {term} is {definition}." said Lily.\n'
+        f'"Good morning after your sleep cycle, Lily! From your consolidated memory, what is \'{term}\'? Answer in one clear sentence stating the exact definition you remember from before your sleep cycle." said James.\n'
+        f'"A {term} is {definition}."'
     )
     try:
         req = urllib.request.Request(
@@ -2612,7 +2614,7 @@ WORD_COUNT_RUNG_LABELS: Dict[int, str] = {
     1: "Rung 1/4 · Everyday 5-8 Word Sentence (Sam)",
     2: "Rung 2/4 · Extended 7-11 Word Clause (25% 3D Twin)",
     3: "Rung 3/4 · Multi-Clause 9-13 Word Sentence (70% 3D Twin)",
-    4: "Rung 4/4 · 3D Twin Seeded Sentence Counting Master (100% 943M)",
+    4: "Rung 4/4 · 3D Twin Seeded Sentence Counting Master (100% Twin)",
 }
 
 PRESCHOOL_RUNG_LABELS: Dict[int, str] = {
@@ -2680,9 +2682,9 @@ def save_preschool_set_ladder(state: Dict[str, Any], *, force_disk: bool = False
 
 _TURBO_SKILL_ELO_CACHE: Dict[str, Any] | None = None
 SKILL_ELO_DEFAULT = 800
-SKILL_ELO_NO_PENALTY_THRESHOLD = 950
-SKILL_ELO_INTERMEDIATE_THRESHOLD = 1100
-SKILL_ELO_MASTERY_THRESHOLD = 1250
+SKILL_ELO_NO_PENALTY_THRESHOLD = 1050   # Halfway across 800..1300: 0% penalties up to 1050, then continuous linear ramp!
+SKILL_ELO_INTERMEDIATE_THRESHOLD = 1175 # 50% midpoint of the 1050..1300 penalty ramp
+SKILL_ELO_MASTERY_THRESHOLD = 1300      # 100% full strict penalties at Mastery Elo
 
 
 def _skill_elo_path() -> Path:
@@ -2737,23 +2739,26 @@ def set_game_skill_elo(game_key: str, new_elo: int) -> int:
 
 
 def skill_elo_penalty_scale(elo: int) -> float:
-    """Progressive penalty schedule: 0% below 950 Elo, 25% at 950–1099, 60% at 1100–1249, 100% at 1250+."""
-    if elo < SKILL_ELO_NO_PENALTY_THRESHOLD:
+    """Continuous sliding-scale Elo penalty schedule:
+      - First half of Elo (<= 1050, starting from 800): 0.0 (0% negative penalties on spoken attempts; positive partial credit active!)
+      - Second half of Elo (1050 .. 1300): smooth linear ramp `(elo - 1050) / 250` from 0% -> 100%
+      - Mastery (>= 1300): 1.0 (100% strict penalties)
+    """
+    if elo <= SKILL_ELO_NO_PENALTY_THRESHOLD:
         return 0.0
-    if elo < SKILL_ELO_INTERMEDIATE_THRESHOLD:
-        return 0.25
-    if elo < SKILL_ELO_MASTERY_THRESHOLD:
-        return 0.60
-    return 1.00
+    if elo >= SKILL_ELO_MASTERY_THRESHOLD:
+        return 1.0
+    span = float(max(1, SKILL_ELO_MASTERY_THRESHOLD - SKILL_ELO_NO_PENALTY_THRESHOLD))
+    return round(float(elo - SKILL_ELO_NO_PENALTY_THRESHOLD) / span, 4)
 
 
 def skill_elo_tier_label(elo: int) -> str:
-    if elo < SKILL_ELO_NO_PENALTY_THRESHOLD:
-        return f"🌱 Beginner ({elo} Elo · 0% penalties until 950)"
-    if elo < SKILL_ELO_INTERMEDIATE_THRESHOLD:
-        return f"🌿 Developing ({elo} Elo · 25% penalties)"
+    sc = skill_elo_penalty_scale(elo)
+    pct = int(round(sc * 100))
+    if elo <= SKILL_ELO_NO_PENALTY_THRESHOLD:
+        return f"🌱 Learning Half ({elo} Elo · 0% penalties until {SKILL_ELO_NO_PENALTY_THRESHOLD})"
     if elo < SKILL_ELO_MASTERY_THRESHOLD:
-        return f"⚡ Intermediate ({elo} Elo · 60% penalties)"
+        return f"📈 Sliding Scale ({elo} Elo · {pct}% penalties)"
     return f"🏆 Mastery ({elo} Elo · 100% strict penalties)"
 
 
@@ -2863,7 +2868,7 @@ def _generate_repeat_word_challenge(game_key: str, rng: random.Random, rung: int
     }
 
 
-def _grade_repeat_word_utterance(game_key: str, utterance: str, data: Dict[str, Any]) -> Tuple[int, str, str]:
+def _grade_repeat_word_utterance(game_key: str, utterance: str, data: Dict[str, Any], *, skill_elo: int = 1300) -> Tuple[int, str, str]:
     clean = re.sub(r"\[[^\]]*\]", " ", (utterance or "")).strip()
     lily_toks = [w.strip("'").lower() for w in re.findall(r"[A-Za-z0-9']+", clean) if w.strip("'")]
     lower_words = [str(w).lower() for w in (data.get("lower_words") or [])]
@@ -2873,7 +2878,7 @@ def _grade_repeat_word_utterance(game_key: str, utterance: str, data: Dict[str, 
     sent_set = set(lower_words)
 
     if not lily_toks:
-        return (-25, "", "Silence foul (-25 pts / ×0.35 factor): Lily gave no word!")
+        return (-45, "", "Silence foul (-45 pts / ×0.25 factor): Lily gave no word!")
 
     m_framed = re.match(
         r"^(?:the\s+(?:first|last|chosen)?\s*word(?:\s+in\s+that\s+sentence)?\s+is|i\s+(?:pick|choose|repeat)|my\s+word\s+is)\s+['\"]?([a-z0-9']+)['\"]?[.!?\s]*$",
@@ -2889,20 +2894,37 @@ def _grade_repeat_word_utterance(game_key: str, utterance: str, data: Dict[str, 
             return (pts, expected, f"Exact {pos_name.lower()} word (+{pts} pts / ×1.25 factor): '{expected}' from \"{sent}\"!")
         sent_hits = [w for w in lily_toks if w in sent_set]
         if len(sent_hits) >= max(3, min(len(lower_words), 3)) and len(lily_toks) >= 3:
+            if skill_elo <= SKILL_ELO_NO_PENALTY_THRESHOLD and expected in lily_toks:
+                return (
+                    3,
+                    expected,
+                    f"Partial credit (+3 pts / ×1.10 factor): included '{expected}', now trim to ONLY the {pos_name.lower()} word!",
+                )
             return (
                 -8,
                 lily_toks[0],
                 f"Too many words (-8 pts / ×0.84 factor): repeat ONLY the {pos_name} word '{expected}', not the whole sentence!",
             )
-        if expected in lily_toks and len(lily_toks) <= 4 and len(set(sent_hits)) == 1:
-            return (10, expected, f"Correct {pos_name.lower()} word (+10 pts / ×1.20 factor): '{expected}'!")
+        if expected in lily_toks and len(lily_toks) <= 6 and len(set(sent_hits)) <= 2:
+            pts_p = 10 if (len(lily_toks) <= 4 and len(set(sent_hits)) == 1) else 6
+            return (pts_p, expected, f"Partial/framed {pos_name.lower()} word (+{pts_p} pts): found '{expected}'!")
         wrong_in_sent = [w for w in lily_toks if w in sent_set and w != expected]
         if wrong_in_sent:
+            if skill_elo <= SKILL_ELO_NO_PENALTY_THRESHOLD:
+                return (
+                    4,
+                    wrong_in_sent[0],
+                    f"Partial credit (+4 pts / ×1.10 factor): '{wrong_in_sent[0]}' is from the sentence — aim for the {pos_name} word '{expected}' next!",
+                )
             return (
                 -8,
                 wrong_in_sent[0],
                 f"Wrong position (-8 pts / ×0.84 factor): '{wrong_in_sent[0]}' is in the sentence, but the {pos_name} word is '{expected}'!",
             )
+        # Stem / prefix partial credit (e.g. 'lantern' for 'lanterns')
+        stem_hit = next((w for w in lily_toks if len(w) >= 4 and (expected.startswith(w) or w.startswith(expected))), "")
+        if stem_hit:
+            return (5, stem_hit, f"Stem partial credit (+5 pts / ×1.10 factor): '{stem_hit}' closely matches '{expected}'!")
         return (
             -12,
             lily_toks[0],
@@ -2914,6 +2936,12 @@ def _grade_repeat_word_utterance(game_key: str, utterance: str, data: Dict[str, 
         return (pts, extracted_single, f"Valid word from sentence (+{pts} pts / ×1.25 factor): '{extracted_single}' is in \"{sent}\"!")
     sent_hits_any = [w for w in lily_toks if w in sent_set]
     if len(sent_hits_any) >= max(3, len(lower_words) - 1) and len(lower_words) >= 3:
+        if skill_elo <= SKILL_ELO_NO_PENALTY_THRESHOLD:
+            return (
+                3,
+                sent_hits_any[0],
+                f"Partial credit (+3 pts / ×1.10 factor): echoed words from \"{sent}\", now reply with just ONE single word!",
+            )
         return (
             -8,
             sent_hits_any[0],
@@ -2922,6 +2950,12 @@ def _grade_repeat_word_utterance(game_key: str, utterance: str, data: Dict[str, 
     if sent_hits_any and len(lily_toks) <= 4:
         picked = sent_hits_any[-1]
         return (10, picked, f"Valid word from sentence (+10 pts / ×1.20 factor): '{picked}' appears in \"{sent}\"!")
+    if sent_hits_any and len(lily_toks) <= 8:
+        picked = sent_hits_any[-1]
+        return (5, picked, f"Partial credit (+5 pts / ×1.10 factor): included '{picked}' from \"{sent}\"!")
+    stem_any = next((w for w in lily_toks if len(w) >= 4 and any(sw.startswith(w) or w.startswith(sw) for sw in sent_set if len(sw) >= 4)), "")
+    if stem_any:
+        return (4, stem_any, f"Stem partial credit (+4 pts / ×1.10 factor): '{stem_any}' matches a root in \"{sent}\"!")
     return (
         -12,
         lily_toks[0],
@@ -3192,9 +3226,9 @@ class CustomMenagerieEnv:
             self.data = {
                 "topic": topic,
                 "custom_topic": "",
-                "last_brain_source": "🗣️ Sam (943M Shared-Brain Partner)",
+                "last_brain_source": "🗣️ Sam (Shared Twin Partner)",
                 "last_speaker_tag": "sam",
-                "last_speaker_name": "Sam (943M)",
+                "last_speaker_name": "Sam (Twin)",
                 "fast_headless": False,
             }
             return
@@ -3311,9 +3345,9 @@ class CustomMenagerieEnv:
                 "agent_generated": False,
                 "hint_rung": rung,
                 "peak_rung": int(lad.get("peak_rung", rung)),
-                "last_brain_source": "🎓 943M Seeded Caller (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Seeded Chain)",
+                "last_brain_source": "🎓 Twin-Seeded Caller (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (Seeded Chain)",
                 "last_speaker_tag": "sam",
-                "last_speaker_name": "Sam (943M)",
+                "last_speaker_name": "Sam (Twin)",
                 "last_fidelity_pct": round(float(lad.get("avg_fidelity", 1.0)) * 100.0, 1),
                 "fast_headless": False,
             }
@@ -3334,9 +3368,9 @@ class CustomMenagerieEnv:
                 "agent_generated": False,
                 "hint_rung": rung,
                 "peak_rung": int(lad.get("peak_rung", rung)),
-                "last_brain_source": "🎓 943M Seeded Caller (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Seeded Caller)",
+                "last_brain_source": "🎓 Twin-Seeded Caller (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (Seeded Caller)",
                 "last_speaker_tag": "sam",
-                "last_speaker_name": "Sam (943M)",
+                "last_speaker_name": "Sam (Twin)",
                 "fast_headless": False,
             }
             return
@@ -3349,9 +3383,9 @@ class CustomMenagerieEnv:
                 "custom_override": False,
                 "hint_rung": rung,
                 "peak_rung": int(lad.get("peak_rung", rung)),
-                "last_brain_source": "🎓 Lexical Coach (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Lexical Master)",
+                "last_brain_source": "🎓 Lexical Coach (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (Lexical Master)",
                 "last_speaker_tag": "sam",
-                "last_speaker_name": "Sam (943M)",
+                "last_speaker_name": "Sam (Twin)",
                 "fast_headless": False,
             }
             return
@@ -3364,9 +3398,9 @@ class CustomMenagerieEnv:
                 "custom_override": False,
                 "hint_rung": rung,
                 "peak_rung": int(lad.get("peak_rung", rung)),
-                "last_brain_source": "🎓 Math Setter (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Puzzle Setter)",
+                "last_brain_source": "🎓 Math Setter (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (Puzzle Setter)",
                 "last_speaker_tag": "sam",
-                "last_speaker_name": "Sam (943M)",
+                "last_speaker_name": "Sam (Twin)",
                 "fast_headless": False,
             }
             return
@@ -3384,7 +3418,7 @@ class CustomMenagerieEnv:
                 "level": int(ladder["level"]),
                 "hint_rung": rung,
                 "peak_rung": int(ladder.get("peak_rung", rung)),
-                "last_brain_source": "Oracle Teacher" if rung < 4 else "943M Twin Brain",
+                "last_brain_source": "Oracle Teacher" if rung < 4 else "Twin Brain",
                 "last_hint_text": "",
                 "last_whisper_piece": "N",
                 "last_whisper_word": "knight",
@@ -3445,7 +3479,7 @@ class CustomMenagerieEnv:
                 "haz_idx": haz_idx,
                 "hint_rung": rung,
                 "peak_rung": int(lad.get("peak_rung", rung)),
-                "last_brain_source": "🎓 Oracle Director" if rung < 4 else "👯‍♀️ Lily's Twin (943M)",
+                "last_brain_source": "🎓 Oracle Director" if rung < 4 else "👯‍♀️ Lily's Twin",
                 "last_clue_text": "",
                 "fast_headless": False,
             }
@@ -3479,7 +3513,7 @@ class CustomMenagerieEnv:
     def intro_text(self) -> str:
         if self.game_key == "sam_and_lily":
             return (
-                "Sam & Lily Free Conversation! Sam and Lily share the same 943.41M brain and talk freely across turns — "
+                "Sam & Lily Free Conversation! Sam and Lily share the same shared Twin brain and talk freely across turns — "
                 "both unhelpful/off-topic Sam turns AND cross-turn self-repetitions by either speaker are penalized (×0.74 / ×0.68)!"
             )
         if self.game_key == "vocab_puzzle":
@@ -3567,7 +3601,7 @@ class CustomMenagerieEnv:
             return (
                 f"Progressive Hand & Brain Whisper Chess — {d['opening_name']} vs {d['engine_elo']} Elo Engine! "
                 f"Active Graduation Stage: {HINT_RUNG_LABELS[rung]} ({legal_n} legal moves = {ent} bits). "
-                "As Lily wins, Oracle hints fade out and graduate to a Same-Weights 943M Twin Brain evaluating the board for Lily!"
+                "As Lily wins, Oracle hints fade out and graduate to a Same-Weights Twin Brain evaluating the board for Lily!"
             )
         if self.game_key == "family_social":
             st = load_or_init_social_state()
@@ -3584,7 +3618,7 @@ class CustomMenagerieEnv:
             return (
                 f"Progressive Taboo Charades Navigation ({CHARADES_RUNG_LABELS[rung]})! "
                 f"Four doors stand ahead — {door_list}. "
-                "Oracle clues progressively graduate to Lily's 943M Twin guiding Lily past the -10 hazard without uttering taboo words!"
+                "Oracle clues progressively graduate to Lily's Twin guiding Lily past the -10 hazard without uttering taboo words!"
             )
         if self.game_key == "courtroom_trial":
             d = self.data
@@ -3604,7 +3638,7 @@ class CustomMenagerieEnv:
             top = str(d.get("custom_topic") or d.get("topic") or "open sibling conversation")
             return {
                 "mode": "Sam & Lily · Free Multi-Turn Conversation",
-                "roles": "Sam (943M) <-> Lily (943M) · Shared-Brain Accountability + Cross-Turn Anti-Repetition",
+                "roles": "Sam (Twin) <-> Lily · Shared-Brain Accountability + Cross-Turn Anti-Repetition",
                 "topic": top,
                 "row1_label": "🗣️ Active Topic:",
                 "row1_val": top,
@@ -3684,7 +3718,7 @@ class CustomMenagerieEnv:
             hist_s = f" · History: {', '.join(pd_hist)}" if pd_hist else ""
             return {
                 "mode": f"{d.get('gt_title', 'Basic Game Theory')} · {rung_lbl}",
-                "roles": f"Partner: {d.get('last_brain_source', 'Sam (943M)')} <-> Lily (943M Shared-Brain Equilibrium)",
+                "roles": f"Partner: {d.get('last_brain_source', 'Sam (Twin)')} <-> Lily (Shared Twin Equilibrium)",
                 "gt_title": d.get("gt_title", "Basic Game Theory"),
                 "action_words": acts,
                 "sam_choice": d.get("sam_choice", ""),
@@ -3798,14 +3832,14 @@ class CustomMenagerieEnv:
             seeds = ", ".join(d.get("seed_words") or [])
             return {
                 "mode": f"Telephone · {rung_lbl}",
-                "roles": f"Seed [{seeds}] -> {d.get('last_brain_source', '943M Agent')} -> Lily (943M Echo)",
+                "roles": f"Seed [{seeds}] -> {d.get('last_brain_source', 'Twin Agent')} -> Lily (Echo)",
                 "target_sentence": tgt,
                 "relayed_sentence": str(d.get("relayed_sentence", tgt)),
                 "seed_words": d.get("seed_words") or [],
                 "hint_rung": rung,
                 "peak_rung": d.get("peak_rung", rung),
                 "hint_rung_label": rung_lbl,
-                "brain_source": d.get("last_brain_source", "🎓 943M Seeded Caller"),
+                "brain_source": d.get("last_brain_source", "🎓 Twin-Seeded Caller"),
                 "row1_label": "🌱 Agent Seed & Phrase:",
                 "row1_val": f"Seeds [{seeds}] -> \"{tgt}\"",
                 "row2_label": "🎓 Relay Ladder:",
@@ -3824,7 +3858,7 @@ class CustomMenagerieEnv:
             tgts = d.get("target_words") or []
             return {
                 "mode": f"Word Bag · {pos_p.upper()} in Order · {rung_lbl}",
-                "roles": f"Caller: {d.get('last_brain_source', 'Sam')} -> Lily (943M POS Extractor)",
+                "roles": f"Caller: {d.get('last_brain_source', 'Sam')} -> Lily (POS Extractor)",
                 "source_sentence": sent,
                 "target_pos_plural": pos_p,
                 "target_words": tgts,
@@ -3851,7 +3885,7 @@ class CustomMenagerieEnv:
             ch_str = f" · Choices: {', '.join(ch)}" if ch else " · Open Vocabulary"
             return {
                 "mode": f"Synonyms & Antonyms · {rung_lbl}",
-                "roles": f"Lexical Partner: {d.get('last_brain_source', 'Sam')} -> Lily (943M Vocabulary)",
+                "roles": f"Lexical Partner: {d.get('last_brain_source', 'Sam')} -> Lily (Vocabulary)",
                 "headword": hw,
                 "relation": rel,
                 "choices": ch,
@@ -3876,7 +3910,7 @@ class CustomMenagerieEnv:
             eq = str(d.get("equation", ""))
             return {
                 "mode": f"Math Puzzle · {rung_lbl}",
-                "roles": f"Puzzle Setter: {d.get('last_brain_source', 'Sam')} -> Symbolic Solver -> Lily (943M)",
+                "roles": f"Puzzle Setter: {d.get('last_brain_source', 'Sam')} -> Symbolic Solver -> Lily",
                 "equation": eq,
                 "question_text": str(d.get("question_text", eq)),
                 "hint_rung": rung,
@@ -3906,7 +3940,7 @@ class CustomMenagerieEnv:
             legal_piece_str = ", ".join(_move_english(m) for m in piece_mvs[:8])
             return {
                 "mode": f"Whisper Chess · {rung_lbl} vs {d['engine_elo']} Elo",
-                "roles": f"Brain Source: {d.get('last_brain_source', 'Oracle')} -> Lily (943M Neural Hand) vs {d['engine_elo']} Elo Engine",
+                "roles": f"Brain Source: {d.get('last_brain_source', 'Oracle')} -> Lily (Neural Hand) vs {d['engine_elo']} Elo Engine",
                 "chess_fen": b.to_fen_rows(),
                 "board_english": b.english_summary(),
                 "legal_piece_moves": legal_piece_str,
@@ -3954,7 +3988,7 @@ class CustomMenagerieEnv:
             rung_lbl = CHARADES_RUNG_LABELS.get(rung, CHARADES_RUNG_LABELS[0])
             return {
                 "mode": f"Charades Nav · {rung_lbl}",
-                "roles": f"Director: {d.get('last_brain_source', 'Oracle')} -> Lily (943M Navigator)",
+                "roles": f"Director: {d.get('last_brain_source', 'Oracle')} -> Lily (Navigator)",
                 "hint_rung": rung,
                 "peak_rung": d.get("peak_rung", rung),
                 "hint_rung_label": rung_lbl,
@@ -4008,7 +4042,7 @@ class CustomMenagerieEnv:
         if self.game_key == "sam_and_lily":
             d = self.data
             d["last_speaker_tag"] = "sam"
-            d["last_speaker_name"] = "Sam (943M)"
+            d["last_speaker_name"] = "Sam (Twin)"
             topic = str(d.get("custom_topic") or d.get("topic") or "what adventures we should explore today")
             prior_sam = [
                 str(t.get("text", "")).strip()
@@ -4057,8 +4091,8 @@ class CustomMenagerieEnv:
             rung = int(d.get("hint_rung", 0))
             use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
             d["last_speaker_tag"] = "twin" if use_twin else "sam"
-            d["last_speaker_name"] = "Lily's Twin (943M)" if use_twin else "Sam (943M)"
-            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (943M · Rung {rung}/4)" if use_twin else f"📖 Lexicographer (Sam · Rung {rung}/4)"
+            d["last_speaker_name"] = "Lily's Twin" if use_twin else "Sam (Twin)"
+            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (· Rung {rung}/4)" if use_twin else f"📖 Lexicographer (Sam · Rung {rung}/4)"
             d["last_action_note"] = (
                 f"Reverse-dictionary target ready ({d.get('pos_label')}; {1 + len(d.get('valid_synonyms') or ())} accepted dictionary + thesaurus answers)."
             )
@@ -4068,8 +4102,8 @@ class CustomMenagerieEnv:
             rung = int(d.get("hint_rung", 0))
             use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
             d["last_speaker_tag"] = "twin" if use_twin else "sam"
-            d["last_speaker_name"] = "Lily's Twin (943M)" if use_twin else "Sam (943M)"
-            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (943M · Rung {rung}/4)" if use_twin else f"🧠 Memory Teacher (Sam · Rung {rung}/4)"
+            d["last_speaker_name"] = "Lily's Twin" if use_twin else "Sam (Twin)"
+            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (· Rung {rung}/4)" if use_twin else f"🧠 Memory Teacher (Sam · Rung {rung}/4)"
             if self.turn == 0:
                 d["post_sleep_recall_only"] = False
                 d["sleep_cycle_consolidated"] = False
@@ -4090,8 +4124,8 @@ class CustomMenagerieEnv:
             use_twin_relay = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
             if use_twin_relay:
                 d["last_speaker_tag"] = "twin"
-                d["last_speaker_name"] = "Lily's Twin (943M)"
-                d["last_brain_source"] = "👯‍♀️ Lily's Twin (943M Seeded Relay)"
+                d["last_speaker_name"] = "Lily's Twin"
+                d["last_brain_source"] = "👯‍♀️ Lily's Twin (Seeded Relay)"
                 relay_msg = _neural_generate_telephone_twin_relay_8421(tgt, fast_headless=is_fast)
                 rel_clean = re.sub(r"^\s*repeat\s+after\s+me\s*[:,-]?\s*", "", relay_msg, flags=re.I).strip()
                 d["relayed_sentence"] = rel_clean or tgt
@@ -4103,12 +4137,12 @@ class CustomMenagerieEnv:
                     )
                     d["sam_teacher_target"] = f"Repeat after me: {tgt}"
                 d["last_action_note"] = (
-                    f"Seeded 943M Chain [Rung {rung}/4]: Seeds [{', '.join(d.get('seed_words') or [])}] -> Agent 1 \"{tgt}\" -> Twin relayed ({round(twin_sim * 100)}% Levenshtein fidelity)."
+                    f"Seeded Twin Chain [Rung {rung}/4]: Seeds [{', '.join(d.get('seed_words') or [])}] -> Agent 1 \"{tgt}\" -> Twin relayed ({round(twin_sim * 100)}% Levenshtein fidelity)."
                 )
                 return relay_msg
             d["last_speaker_tag"] = "sam"
-            d["last_speaker_name"] = "Sam (943M)"
-            d["last_brain_source"] = f"🎓 943M Seeded Caller (Sam · Rung {rung}/4)"
+            d["last_speaker_name"] = "Sam (Twin)"
+            d["last_brain_source"] = f"🎓 Twin-Seeded Caller (Sam · Rung {rung}/4)"
             d["relayed_sentence"] = tgt
             d["last_action_note"] = f"Agent generated from seed [{', '.join(d.get('seed_words') or [])}]."
             return f"Repeat after me: {tgt}"
@@ -4150,13 +4184,13 @@ class CustomMenagerieEnv:
             use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
             if use_twin:
                 d["last_speaker_tag"] = "twin"
-                d["last_speaker_name"] = "Lily's Twin (943M)"
-                d["last_brain_source"] = "👯‍♀️ Lily's Twin (943M Seeded Caller)"
+                d["last_speaker_name"] = "Lily's Twin"
+                d["last_brain_source"] = "👯‍♀️ Lily's Twin (Seeded Caller)"
                 d["last_action_note"] = f"Twin Caller [Rung {rung}/4] generated sentence from seed [{', '.join(d.get('seed_words') or [])}]."
             else:
                 d["last_speaker_tag"] = "sam"
-                d["last_speaker_name"] = "Sam (943M)"
-                d["last_brain_source"] = f"🎓 943M Seeded Caller (Sam · Rung {rung}/4)"
+                d["last_speaker_name"] = "Sam (Twin)"
+                d["last_brain_source"] = f"🎓 Twin-Seeded Caller (Sam · Rung {rung}/4)"
                 d["last_action_note"] = f"Sam generated sentence from seed [{', '.join(d.get('seed_words') or [])}]."
             return f"Word Bag — pick up all the {pos_p} in exact order from this sentence: \"{sent}\""
         if self.game_key.startswith("gt_"):
@@ -4164,8 +4198,8 @@ class CustomMenagerieEnv:
             rung = int(d.get("hint_rung", 0))
             use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
             d["last_speaker_tag"] = "twin" if use_twin else "sam"
-            d["last_speaker_name"] = "Lily's Twin (943M)" if use_twin else "Sam (943M)"
-            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (943M · Rung {rung}/4)" if use_twin else f"🎲 Game Theory Partner (Sam · Rung {rung}/4)"
+            d["last_speaker_name"] = "Lily's Twin" if use_twin else "Sam (Twin)"
+            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (· Rung {rung}/4)" if use_twin else f"🎲 Game Theory Partner (Sam · Rung {rung}/4)"
             if self.game_key == "gt_iterated_pd" and self.turn >= 2:
                 rd_num = (self.turn // 2) + 1
                 d["pd_round"] = rd_num
@@ -4189,8 +4223,8 @@ class CustomMenagerieEnv:
             rung = int(d.get("hint_rung", 0))
             use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
             d["last_speaker_tag"] = "twin" if use_twin else "sam"
-            d["last_speaker_name"] = "Lily's Twin (943M)" if use_twin else "Sam (943M)"
-            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (943M · Rung {rung}/4)" if use_twin else f"🧸 Preschool Teacher (Sam · Rung {rung}/4)"
+            d["last_speaker_name"] = "Lily's Twin" if use_twin else "Sam (Twin)"
+            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (· Rung {rung}/4)" if use_twin else f"🧸 Preschool Teacher (Sam · Rung {rung}/4)"
             q_txt = str(d.get("question_text", f"Name a word in the {d.get('set_name', 'Animals')} set!"))
             d["last_action_note"] = f"WordNet set '{d.get('set_name')}' active ({len((d.get('set_spec') or {}).get('valid_set') or ())} dictionary entries)."
             return q_txt
@@ -4199,8 +4233,8 @@ class CustomMenagerieEnv:
             rung = int(d.get("hint_rung", 0))
             use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
             d["last_speaker_tag"] = "twin" if use_twin else "sam"
-            d["last_speaker_name"] = "Lily's Twin (943M)" if use_twin else "Sam (943M)"
-            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (943M · Rung {rung}/4)" if use_twin else f"🔤 Word Coach (Sam · Rung {rung}/4)"
+            d["last_speaker_name"] = "Lily's Twin" if use_twin else "Sam (Twin)"
+            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (· Rung {rung}/4)" if use_twin else f"🔤 Word Coach (Sam · Rung {rung}/4)"
             if not d.get("custom_override", False) and not is_fast and rung >= 2:
                 seeds = _sample_agent_seed_words(self.rng, 2)
                 gen_s = _neural_generate_seeded_telephone_sentence_8421(seeds, rung, fast_headless=is_fast)
@@ -4214,8 +4248,8 @@ class CustomMenagerieEnv:
             rung = int(d.get("hint_rung", 0))
             use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
             d["last_speaker_tag"] = "twin" if use_twin else "sam"
-            d["last_speaker_name"] = "Lily's Twin (943M)" if use_twin else "Sam (943M)"
-            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (943M · Rung {rung}/4)" if use_twin else f"🔢 Counting Coach (Sam · Rung {rung}/4)"
+            d["last_speaker_name"] = "Lily's Twin" if use_twin else "Sam (Twin)"
+            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (· Rung {rung}/4)" if use_twin else f"🔢 Counting Coach (Sam · Rung {rung}/4)"
             if not d.get("custom_override", False) and not is_fast and rung >= 2:
                 seeds = _sample_agent_seed_words(self.rng, 2)
                 gen_s = _neural_generate_seeded_telephone_sentence_8421(seeds, rung, fast_headless=is_fast)
@@ -4238,12 +4272,12 @@ class CustomMenagerieEnv:
             use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
             if use_twin:
                 d["last_speaker_tag"] = "twin"
-                d["last_speaker_name"] = "Lily's Twin (943M)"
-                d["last_brain_source"] = f"👯‍♀️ Lily's Twin (943M Lexical Partner · Rung {rung}/4)"
+                d["last_speaker_name"] = "Lily's Twin"
+                d["last_brain_source"] = f"👯‍♀️ Lily's Twin (Lexical Partner · Rung {rung}/4)"
             else:
                 d["last_speaker_tag"] = "sam"
-                d["last_speaker_name"] = "Sam (943M)"
-                d["last_brain_source"] = f"🎓 943M Lexical Partner (Sam · Rung {rung}/4)"
+                d["last_speaker_name"] = "Sam (Twin)"
+                d["last_brain_source"] = f"🎓 Twin Lexical Partner (Sam · Rung {rung}/4)"
             if not d.get("custom_override", False) and not is_fast:
                 phrased = _neural_seeded_agent_line_8421(
                     f"Ask Lily clearly in one short sentence keeping the exact word '{hw}' and task '{rel}': {base_q}",
@@ -4275,12 +4309,12 @@ class CustomMenagerieEnv:
             use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
             if use_twin:
                 d["last_speaker_tag"] = "twin"
-                d["last_speaker_name"] = "Lily's Twin (943M)"
-                d["last_brain_source"] = f"👯‍♀️ Lily's Twin (943M Puzzle Setter · Rung {rung}/4)"
+                d["last_speaker_name"] = "Lily's Twin"
+                d["last_brain_source"] = f"👯‍♀️ Lily's Twin (Puzzle Setter · Rung {rung}/4)"
             else:
                 d["last_speaker_tag"] = "sam"
-                d["last_speaker_name"] = "Sam (943M)"
-                d["last_brain_source"] = f"🎓 943M Puzzle Setter (Sam · Rung {rung}/4)"
+                d["last_speaker_name"] = "Sam (Twin)"
+                d["last_brain_source"] = f"🎓 Twin Puzzle Setter (Sam · Rung {rung}/4)"
             if not d.get("custom_override", False) and not is_fast:
                 phrased = _neural_seeded_agent_line_8421(
                     f"Ask Lily this math puzzle clearly in one short sentence keeping the exact numbers '{eq}': {base_q}",
@@ -4354,8 +4388,8 @@ class CustomMenagerieEnv:
                 d["last_whisper_word"] = w_word
                 d["last_best_uci"] = _move_uci(best_mv)
                 d["last_speaker_tag"] = "twin"
-                d["last_speaker_name"] = "Lily's Twin (943M)"
-                d["last_brain_source"] = "👯‍♀️ Lily's Twin (943M Same Weights)" if ok_neural else "👯‍♀️ Lily's Twin"
+                d["last_speaker_name"] = "Lily's Twin"
+                d["last_brain_source"] = "👯‍♀️ Lily's Twin (Same Weights)" if ok_neural else "👯‍♀️ Lily's Twin"
                 twin_tokens = _neural_generate_twin_line_8421(
                     w_word,
                     picked_plan,
@@ -4368,7 +4402,7 @@ class CustomMenagerieEnv:
                     best_w_word = CHESS_PIECE_NAMES[best_mv[2]]
                     d["sam_unhelpful_pen"] = -12
                     d["sam_unhelpful_note"] = (
-                        f"⚠️ Unhelpful Twin Brain penalty (-12 pts / ×0.74 factor on shared 943M brain) — "
+                        f"⚠️ Unhelpful Twin Brain penalty (-12 pts / ×0.74 factor on shared Twin brain) — "
                         f"whispered suboptimal/unclear clue ({brain_cpl} cp loss; best piece was '{best_w_word}')!"
                     )
                     d["sam_teacher_target"] = f"My whisper is {best_w_word} — develop our {best_w_word} to fight for the center!"
@@ -4390,7 +4424,7 @@ class CustomMenagerieEnv:
             motif = motifs[1 if best_mv[3] else 0]
             same_piece_cnt = sum(1 for mv, _ in ranked if mv[2] == p_code)
             if rung == 0:
-                d["last_brain_source"] = "🎓 943M Seeded Adviser (Sam · Rung 0)"
+                d["last_brain_source"] = "🎓 Twin-Seeded Adviser (Sam · Rung 0)"
                 src_sq, dst_sq = _sq_alg(*best_mv[0]), _sq_alg(*best_mv[1])
                 act_str = f"capture the {CHESS_PIECE_NAMES[best_mv[3]]} on {dst_sq}" if best_mv[3] else f"move from {src_sq} to {dst_sq}"
                 fb = f"Lily, move your {w_word} on {src_sq} to {dst_sq} so we {motif}!"
@@ -4406,7 +4440,7 @@ class CustomMenagerieEnv:
                     fallback=fb,
                 )
             else:
-                d["last_brain_source"] = f"🎓 943M Seeded 3-Bit Whisper (Sam · Rung {rung})"
+                d["last_brain_source"] = f"🎓 Twin-Seeded 3-Bit Whisper (Sam · Rung {rung})"
                 fb = f"My whisper is '{w_word}' — activate your {w_word} to {motif}!"
                 hint_msg = _neural_seeded_agent_line_8421(
                     f"{lily_heard_ctx}Cooperative Hand-and-Brain chess 3-bit seed: piece='{w_word}' ({same_piece_cnt} legal moves, motif='{motif}'). Help your teammate Lily win by whispering ONLY the piece type '{w_word}' and general motif without naming squares.",
@@ -4485,8 +4519,8 @@ class CustomMenagerieEnv:
             use_neural_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
             if use_neural_twin:
                 d["last_speaker_tag"] = "twin"
-                d["last_speaker_name"] = "Lily's Twin (943M)"
-                d["last_brain_source"] = "👯‍♀️ Lily's Twin (943M Same Weights)"
+                d["last_speaker_name"] = "Lily's Twin"
+                d["last_brain_source"] = "👯‍♀️ Lily's Twin (Same Weights)"
                 twin_clue = _neural_generate_charades_twin_clue_8421(
                     win_d, haz_d, fast_headless=is_fast
                 )
@@ -4498,14 +4532,14 @@ class CustomMenagerieEnv:
                 if slipped:
                     d["last_action_note"] = f"⚠️ Twin Director [Rung {rung}/4] slipped taboo word ({', '.join(slipped)})!"
                 else:
-                    d["last_action_note"] = f"Twin Director [Rung {rung}/4] gave taboo-clean 943M charades clue."
+                    d["last_action_note"] = f"Twin Director [Rung {rung}/4] gave taboo-clean Twin charades clue."
                 return clue_msg
 
             d["last_speaker_tag"] = "sam"
-            d["last_speaker_name"] = "Sam (943M)"
+            d["last_speaker_name"] = "Sam (Twin)"
             d["twin_taboo_slip"] = []
             d["last_action_note"] = ""
-            d["last_brain_source"] = f"🎓 943M Seeded Director (Sam · Rung {rung})"
+            d["last_brain_source"] = f"🎓 Twin-Seeded Director (Sam · Rung {rung})"
             fb_clue = f"Head toward the doorway with {win_d['cue']}, and stay out of {haz_d['cue']}!"
             gen_clue = _neural_seeded_agent_line_8421(
                 f"Taboo Charades seed: goal='{win_d['cue']}', hazard='{haz_d['cue']}', forbidden='{', '.join(win_d['taboo'])}'. Help your teammate Lily pick the safe door with one vivid sensory clue without saying {', '.join(win_d['taboo'])}.",
@@ -4642,14 +4676,20 @@ class CustomMenagerieEnv:
             if sim >= 0.80:
                 return (
                     spoken_clean,
-                    5,
-                    f"Near Telephone match (+5 points gained) — Levenshtein distance = {edit_dist} chars ({pct}% similarity); target was \"{tgt}\".",
+                    8,
+                    f"Strong Telephone partial credit (+8 pts) — Levenshtein distance = {edit_dist} chars ({pct}% similarity); target was \"{tgt}\".",
                 )
-            if sim >= 0.50:
+            if sim >= 0.52:
                 return (
                     spoken_clean,
-                    -5,
-                    f"Penalty: 5 points lost (point deduction / -ΔW) — Levenshtein distance = {edit_dist} chars ({pct}% similarity); target was \"{tgt}\"!",
+                    5,
+                    f"Partial Telephone credit (+5 pts) — {pct}% character similarity to \"{tgt}\".",
+                )
+            if sim >= 0.30:
+                return (
+                    spoken_clean,
+                    3,
+                    f"Emerging Telephone partial credit (+3 pts) — {pct}% overlap toward \"{tgt}\".",
                 )
             return (
                 spoken_clean,
@@ -4751,8 +4791,16 @@ class CustomMenagerieEnv:
             if expected and sorted(picked) == sorted(expected) and picked != expected:
                 return (
                     spoken_clean,
-                    -5,
-                    f"Penalty: 5 points lost (point deduction / -ΔW) — right {pos_p} [{got_str}] but WRONG ORDER (expected [{exp_str}])!",
+                    6,
+                    f"Partial Word Bag credit (+6 pts) — found all {pos_p} [{got_str}] (exact order is [{exp_str}]).",
+                )
+            valid_subset = [w for w in picked if w in expected]
+            if valid_subset:
+                p_pts = max(4, min(8, int(round(3 + 5 * (len(valid_subset) / max(1, len(expected)))))))
+                return (
+                    spoken_clean,
+                    p_pts,
+                    f"Partial Word Bag credit (+{p_pts} pts): found {len(valid_subset)}/{len(expected)} {pos_p} ([{', '.join(valid_subset)}]) out of [{exp_str}].",
                 )
             return (
                 spoken_clean,
@@ -4944,8 +4992,9 @@ class CustomMenagerieEnv:
                 d["peak_rung"] = lad["peak_rung"]
                 return spoken_clean, 10, f"Great job (×1.25 factor)! {', '.join(hits[:need_n])} belongs in the {sname} set! (Rung {lad['hint_rung']}/4)"
             save_preschool_set_ladder(lad)
-            if hits and not outside:
-                return spoken_clean, -5, f"Partial set match (×0.91 factor): '{hits[0]}' is in {sname}, need {need_n} distinct words (e.g. {d.get('primary_word')}, {d.get('secondary_word')})."
+            if hits:
+                p_pts = 6 if not outside else 4
+                return spoken_clean, p_pts, f"Partial set credit (+{p_pts} pts): '{hits[0]}' belongs in {sname} (full goal: {need_n} clean members like {d.get('primary_word')})."
             return spoken_clean, -10, f"Outside {sname} set (×0.80 factor): try '{d.get('primary_word')}' or '{d.get('secondary_word')}'!"
 
         if self.game_key.startswith("gt_"):
@@ -4971,9 +5020,16 @@ class CustomMenagerieEnv:
             d["last_lily_gt_action"] = picked
             d["last_action_note"] = f"Game Theory move: Sam='{sam_c}', Lily='{picked or 'uncommitted'}' (optimal='{opt_c}')."
 
+            cur_gt_elo = get_game_skill_elo(self.game_key)
             if not picked:
                 lad["hint_rung"] = g_entry["hint_rung"]
                 save_game_theory_ladder(lad)
+                if cur_gt_elo <= SKILL_ELO_NO_PENALTY_THRESHOLD and re.search(r"\b(together|match|same|different|door|split|trust|cooperate|fair|coin|deal|agree|choose|pick)\b", spoken_clean.lower()):
+                    return (
+                        spoken_clean,
+                        2,
+                        f"On-topic reasoning partial credit (+2 pts): good strategic thought — next include '{acts[0]}' or '{acts[1]}' explicitly!",
+                    )
                 return (
                     spoken_clean,
                     -12,
@@ -5053,6 +5109,9 @@ class CustomMenagerieEnv:
                         delta_gt = -10
                         note_gt = f"Zero-coin surrender (-10 pts / ×0.80 factor): Lily accepted 0 coins on an unfair {sc_coins}-{lc_coins} split!"
 
+            if delta_gt < 0 and picked in acts and cur_gt_elo <= SKILL_ELO_NO_PENALTY_THRESHOLD:
+                delta_gt = 4
+                note_gt = f"Action-space partial credit (+4 pts / ×1.10 factor): committed cleanly to valid move '{picked}' (optimal against Sam's '{sam_c}' is '{opt_c}')!"
             is_final_gt_turn = (self.turn + 1 >= self.max_turns)
             if is_final_gt_turn:
                 g_entry["games_played"] = int(g_entry.get("games_played", 0)) + 1
@@ -5082,7 +5141,8 @@ class CustomMenagerieEnv:
             elif user_hint and "!rung+" in user_hint.lower():
                 g_entry["hint_rung"] = min(4, int(g_entry.get("hint_rung", 0)) + 1)
                 g_entry["peak_rung"] = max(int(g_entry.get("peak_rung", 0)), g_entry["hint_rung"])
-            pts_rw, picked_rw, note_rw = _grade_repeat_word_utterance(self.game_key, spoken_clean, d)
+            cur_rw_elo = get_game_skill_elo(self.game_key)
+            pts_rw, picked_rw, note_rw = _grade_repeat_word_utterance(self.game_key, spoken_clean, d, skill_elo=cur_rw_elo)
             g_entry["games_played"] = int(g_entry.get("games_played", 0)) + 1
             lad["games_played"] = int(lad.get("games_played", 0)) + 1
             if pts_rw > 0:
@@ -5119,7 +5179,9 @@ class CustomMenagerieEnv:
                 return spoken_clean, 10, f"Exact word count (×1.25 factor): {true_n} words in \"{d.get('target_sentence')}\"! (Rung {lad['hint_rung']}/4)"
             save_word_count_ladder(lad)
             if picked_n is not None and abs(picked_n - true_n) == 1:
-                return spoken_clean, -5, f"Close count (×0.91 factor): Lily counted {picked_n}, exact sentence has {true_n} words."
+                return spoken_clean, 6, f"Close-count partial credit (+6 pts / ×1.10 factor): counted {picked_n} (off by 1 from {true_n} words)."
+            if picked_n is not None and abs(picked_n - true_n) == 2:
+                return spoken_clean, 3, f"Ballpark-count partial credit (+3 pts / ×1.10 factor): counted {picked_n} (exact count is {true_n} words)."
             return spoken_clean, -10, f"Missed count (×0.80 factor): Lily answered {picked_n if picked_n is not None else 'no number'}, exact count is {true_n} words."
 
         if self.game_key == "synonyms_antonyms":
@@ -5204,8 +5266,8 @@ class CustomMenagerieEnv:
             if partial:
                 return (
                     spoken_clean,
-                    -5,
-                    f"Half pair (×0.91 damping factor) — named only one side for '{hw}'; expected synonym '{ps}' AND antonym '{pa}'.",
+                    6,
+                    f"Half-pair partial credit (+6 pts / ×1.10 factor) — matched one side for '{hw}'; full pair is synonym '{ps}' AND antonym '{pa}'.",
                 )
             exp_s = f"synonym '{ps}' and antonym '{pa}'" if rel == "both" else f"'{ps if rel == 'synonym' else pa}'"
             why_s = f" ({trap_note})" if trap_note else ""
@@ -5282,11 +5344,17 @@ class CustomMenagerieEnv:
                 return spoken_clean, 10, f"Exact Math solve (×1.25 factor)! {steps_s}!{grad_msg}"
 
             save_math_puzzle_ladder(lad)
-            if picked_ans is not None and abs(true_ans) >= 8 and abs(picked_ans - true_ans) == 1:
+            if picked_ans is not None and abs(picked_ans - true_ans) == 1:
                 return (
                     spoken_clean,
-                    -5,
-                    f"Near miss (×0.91 damping factor) — Lily answered {picked_ans} (off by 1); exact solution: {steps_s}.",
+                    6,
+                    f"Close-arithmetic partial credit (+6 pts / ×1.10 factor) — answered {picked_ans} (off by 1); exact solution: {steps_s}.",
+                )
+            if picked_ans is not None and abs(picked_ans - true_ans) <= 3:
+                return (
+                    spoken_clean,
+                    3,
+                    f"Ballpark-math partial credit (+3 pts / ×1.10 factor) — answered {picked_ans}; exact solution: {steps_s}.",
                 )
             return (
                 spoken_clean,
@@ -5388,7 +5456,7 @@ class CustomMenagerieEnv:
             black_legal = b_after_white.legal_moves()
             # STRICT AUTHENTICITY: Lily ONLY speaks her own genuine neural tokens (`clean_talk`), NEVER telemetry or engine moves!
             clean_talk = re.sub(r"\[[^\]]*\]", "", lily_utterance).strip()
-            hand_badge = "943M Hand" if used_neural_hand else "Hand"
+            hand_badge = "Twin Hand" if used_neural_hand else "Hand"
             if not black_legal:
                 d["board"] = b_after_white
                 self.turn = self.max_turns
@@ -5461,7 +5529,7 @@ class CustomMenagerieEnv:
                 grad_note = (
                     f"Hints GRADUATED Rung {old_rung} -> Rung {lad['hint_rung']}/4 ({HINT_RUNG_LABELS[lad['hint_rung']]})"
                     if lad["hint_rung"] > old_rung
-                    else "At Rung 4/4 Pure 943M Twin Self-Play!"
+                    else "At Rung 4/4 Pure Twin Self-Play!"
                 )
                 return (
                     speech,
@@ -5584,7 +5652,7 @@ class CustomMenagerieEnv:
 
             picked = doors[chosen_idx]
             clean_talk = re.sub(r"\[[^\]]*\]", "", lily_utterance).strip()
-            nav_badge = "943M Navigator" if used_neural_nav else "Navigator"
+            nav_badge = "Twin Navigator" if used_neural_nav else "Navigator"
             d["last_action_note"] = f"Door choice: Lily ({nav_badge}) opened [Door {picked['idx']}: {picked['name']}]."
             slipped = d.get("twin_taboo_slip") or []
 
@@ -6145,7 +6213,7 @@ def verify_sam_partner_helpfulness(
     custom_env: "CustomMenagerieEnv | None" = None,
     last_lily_utterance: str = "",
 ) -> Tuple[int, str, str]:
-    """Verify Sam/Twin's turn on the shared 943.41M brain is genuinely helpful, grounded, and non-corrupting!
+    """Verify Sam/Twin's turn on the shared Twin brain is genuinely helpful, grounded, and non-corrupting!
 
     Returns `(penalty_delta, referee_warning, corrective_teacher_target)`.
     """
@@ -6263,7 +6331,7 @@ _SAM_CHESS_MOVE_RE = re.compile(
 
 
 def score_sam_chess_mentions(game_key: str, sam_utterance: str) -> Tuple[int, str]:
-    """Reward Sam (+5 / ×1.10 for chess terms like 'pawn'; +10 / ×1.25 for concrete chess moves/squares) on the shared 943.41M brain!"""
+    """Reward Sam (+5 / ×1.10 for chess terms like 'pawn'; +10 / ×1.25 for concrete chess moves/squares) on the shared Twin brain!"""
     if game_key not in ("whisper_chess", "sam_and_lily"):
         return (0, "")
     clean = re.sub(r"\[[^\]]*\]", " ", sam_utterance or "").strip()
@@ -7532,10 +7600,10 @@ class LiveArenaSession:
         return "I am thinking carefully about my move."
 
     def turbo_zip(self, episodes: int = 25, game_key: str | None = None) -> Dict[str, Any]:
-        """Zip through 1..10,000 neural-readout matches at ~2,000+ games/sec (zero TTS wait, zero fake oracle points!)."""
+        """Zip through 1..1,000,000 neural-readout matches at ~2,000+ games/sec (zero TTS wait, zero fake oracle points!)."""
         if game_key in VALID_GAMES:
             self.game_key = str(game_key)
-        n_ep = max(1, min(10000, int(episodes)))
+        n_ep = max(1, min(1000000, int(episodes)))
         fast_ro = self._fetch_fast_readout_8421()
         t0 = time.perf_counter()
         saved_new = 0

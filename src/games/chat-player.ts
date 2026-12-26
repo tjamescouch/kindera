@@ -109,15 +109,17 @@ class DirectChatController {
   private modelLabel = "Active Lily Checkpoint";
   private preSleepCutoffIdx = 0;
 
-  /** Snapshot active working chat turns for synaptic consolidation into weights WITHOUT flushing the KV window! */
-  public exportWorkingContextForSleep(): string {
+  /** Snapshot active working chat turns for synaptic consolidation into weights (optionally flushing the KV window). */
+  public exportWorkingContextForSleep(flushingKv = false): string {
     const activeSlice = this.turns.slice(this.preSleepCutoffIdx).filter((t) => t.speaker === "user" || t.speaker === "lily");
     const workingText = activeSlice
       .map((t) => (t.speaker === "lily" ? `Lily said, "${t.text}"` : `"${t.text}" said James.`))
       .join("\n");
     this.turns.push({
       speaker: "system",
-      text: "🌙 Sleep Cycle Consolidated — pre-sleep working context saved into weights & disk (active KV window preserved).",
+      text: flushingKv
+        ? "🌙🧹 Sleep Cycle Consolidated & KV Flushed — working context distilled into weights & disk and active KV window cleared."
+        : "🌙 Sleep Cycle Consolidated — pre-sleep working context saved into weights & disk (active KV window preserved).",
       ts: Date.now(),
     });
     bodyStream.publishGame(this.getState());
@@ -137,10 +139,11 @@ class DirectChatController {
     return activeCount;
   }
 
-  /** Legacy combined helper (only used when explicitly requesting both export + KV flush). */
+  /** Distill active chat turns for sleep AND advance `preSleepCutoffIdx` so post-sleep turns start with a clean KV window. */
   public flushContextForSleep(): string {
-    const txt = this.exportWorkingContextForSleep();
+    const txt = this.exportWorkingContextForSleep(true);
     this.preSleepCutoffIdx = this.turns.length;
+    bodyStream.publishGame(this.getState());
     return txt;
   }
 
@@ -233,12 +236,17 @@ class DirectChatController {
     try {
       const socialSnap = readLiveSocialSnapshot();
       const friendsLine = `My family is Mom Clara, Dad Arthur, twin Sam, Nana Rose, Aunt Evelyn, Uncle Marcus, Cousins Maya and Leo, and Great-Uncle Tobias. Today my friends are ${socialSnap.friends.join(", ") || "Sam"}, and I am not friends with ${socialSnap.not_friends.join(", ") || "nobody"}.`;
+      const asksAboutSocialOrFamily = /\b(family|friends?|mom|mother|dad|father|sister|brother|twin|uncle|aunt|cousins?|nana|grandma|tobias|clara|arthur|sam|maya|leo|evelyn|marcus|rose)\b/i.test(cleanUser);
 
       const sysPromptNow = getSystemPrompt();
       const apiMessages: Array<{ role: string; content: string }> = [
         ...(sysPromptNow ? [{ role: "system", content: sysPromptNow }] : []),
-        { role: "user", content: "Hi Lily! Remind me briefly about your family and friends today." },
-        { role: "assistant", content: friendsLine },
+        ...(asksAboutSocialOrFamily
+          ? [
+              { role: "user", content: "Hi Lily! Remind me briefly about your family and friends today." },
+              { role: "assistant", content: friendsLine },
+            ]
+          : []),
       ];
       // Only include post-sleep user->lily pairs (pre-sleep working context was flushed during Sleep Consolidation!)
       const startIdx = Math.max(this.preSleepCutoffIdx, this.turns[0]?.speaker === "lily" ? 1 : 0);
