@@ -14,4 +14,5 @@ social-feed.jsonl
 rollouts_bpe.jsonl
 *_ladder.json
 lily_social_state.json
+sam_lily_persistent_state.json
 __pycache__/

@@ -259,9 +259,11 @@
       <span>Total Weights: <b id="hdr-params">943,409,152</b></span>
       <span>Arch: <b id="hdr-arch">24L × 1792d × 32H (FFN 7168)</b></span>
       <span>Online ΔW Updates: <b id="hdr-updates" style="color:#6ee7b7">0</b></span>
+      <span id="hdr-live-pulse" style="color:#38bdf8;font-weight:700">● LIVE STREAM</span>
     </div>
     <div class="hdr-actions">
-      <button class="btn" id="btn-live-poll" title="Continuously refresh active slice while Lily plays games">⟳ Live Follow: OFF</button>
+      <button class="btn active" id="btn-live-poll" title="Continuously refresh active slice while Lily thinks, speaks, and plays">⟳ Live Follow: ON</button>
+      <button class="btn" id="btn-bg-play" title="Run or pause background neural game turns while watching the CT Scanner">▶ Background Play</button>
       <button class="btn" id="btn-refresh" title="Reload active tensor slice from live model RAM">↻ Reload</button>
       <button class="btn" id="btn-reset-dw" title="Reset online ΔW weights back to Round-24 checkpoint anchor">↺ Reset ΔW</button>
       <button class="btn amber" id="btn-expand-full" title="Toggle between split-screen alongside Lily and full-page CT workstation">⛶ Full Page</button>
@@ -456,7 +458,7 @@
           <div class="ctrl-lbl" style="margin-bottom:3px">Transfer LUT Palette</div>
           <select id="lut-select" class="sel">
             <option value="ct">🩻 CT Grayscale (Hounsfield)</option>
-            <option value="diverging">💠 Diverging Cyan–Black–Amber</option>
+            <option value="diverging" selected>💠 Diverging Cyan–Black–Amber</option>
             <option value="plasticity">🧬 Plasticity Crimson–Black–Emerald</option>
             <option value="magma">🔥 Thermal Magma</option>
           </select>
@@ -1273,8 +1275,9 @@
     renderTensorList();
 
     if (!activeName) {
-      const preferred = `ffn${data.layers - 1}.W2`;
-      const found = tensors.find((t) => t.name === preferred) || tensors[0];
+      const preferredAct = `act${data.layers - 1}.resid`;
+      const preferredW = `ffn${data.layers - 1}.W2`;
+      const found = tensors.find((t) => t.name === preferredAct) || tensors.find((t) => t.name === preferredW) || tensors[0];
       if (found) await selectTensor(found.name, { resetCamera: true, autoWindow: true });
     }
   }
@@ -1527,6 +1530,12 @@
           wl = 0.0;
           ww = meta.mode === "dw" ? 0.0002 : 0.05;
           wlSpanRef = ww * 2;
+        } else if (meta.is_activation && meta.name.endsWith(".attn") && meta.mode !== "dw") {
+          // Attention probabilities P[h,i,j] live in [0, 1] with a 1.0 BOS sink at col 0;
+          // window [0.00 .. 0.30] so off-diagonal token-to-token attention beams glow vividly!
+          wl = 0.14;
+          ww = 0.30;
+          wlSpanRef = 0.60;
         } else {
           applyPreset("auto3");
         }
@@ -2140,8 +2149,95 @@
 
   const isEmbedded = new URLSearchParams(location.search).get("embed") === "1";
   if (isEmbedded) document.body.classList.add("embedded");
-  let liveFollowSse = false;
+  lutMode = "diverging";
+  let liveFollowSse = true;
   let lastLiveFetchMs = 0;
+  let livePulseSeq = 0;
+  let bgAutoPlaying = false;
+  let liveFetchInFlight = false;
+
+  const btnBgPlay = document.getElementById("btn-bg-play");
+  const hdrPulse = document.getElementById("hdr-live-pulse");
+
+  function syncBgPlayBtn() {
+    if (!btnBgPlay) return;
+    btnBgPlay.textContent = bgAutoPlaying ? "⏸ Background Play: ON" : "▶ Background Play";
+    btnBgPlay.classList.toggle("active", bgAutoPlaying);
+  }
+
+  if (btnBgPlay) {
+    btnBgPlay.addEventListener("click", async () => {
+      try {
+        const act = bgAutoPlaying ? "pause" : "auto";
+        const r = await fetch("/game/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: act, mode: bgAutoPlaying ? undefined : "telephone" }),
+        });
+        if (r.ok) {
+          const st = await r.json();
+          bgAutoPlaying = !!st.autoPlaying;
+          syncBgPlayBtn();
+        }
+      } catch {}
+    });
+  }
+
+  async function triggerLiveScannerRefresh(force = false) {
+    if (!liveFollowSse || !activeName || dragMode === "paint" || liveFetchInFlight) return;
+    const nowMs = performance.now();
+    if (!force && nowMs - lastLiveFetchMs < 420) return;
+    const curT = tensors.find((t) => t.name === activeName);
+    const isDynamic = (curT && curT.is_activation) || activeMode === "dw" || activeName === "out0.Wo" || activeName.endsWith(".W2");
+    if (!force && !isDynamic) return;
+    lastLiveFetchMs = nowMs;
+    liveFetchInFlight = true;
+    try {
+      const isAttnW = !!(curT && curT.is_activation && activeName.endsWith(".attn") && activeMode !== "dw");
+      await fetchActiveSlice({ resetCamera: false, autoWindow: !isAttnW && (activeMode === "dw" || !!(curT && curT.is_activation)) });
+      livePulseSeq++;
+      if (hdrPulse) {
+        hdrPulse.textContent = `● LIVE #${livePulseSeq}`;
+        hdrPulse.style.color = livePulseSeq % 2 === 0 ? "#6ee7b7" : "#38bdf8";
+      }
+    } finally {
+      liveFetchInFlight = false;
+    }
+  }
+
+  // Periodic 700ms live frame poller in addition to SSE so mid-turn attention & ΔAct updates never miss!
+  setInterval(() => {
+    if (liveFollowSse && !document.hidden) {
+      void triggerLiveScannerRefresh(false);
+    }
+  }, 700);
+
+  // Direct EventSource connection to `/stream` so the CT Scanner animates live on every neural forward pass & ΔW update!
+  try {
+    const es = new EventSource("/stream");
+    es.addEventListener("mech", (ev) => {
+      try {
+        const m = JSON.parse(ev.data);
+        if (typeof m.update_count === "number") {
+          document.getElementById("hdr-updates").textContent = String(m.update_count);
+        }
+      } catch {}
+      void triggerLiveScannerRefresh(false);
+    });
+    es.addEventListener("game", (ev) => {
+      try {
+        const st = JSON.parse(ev.data);
+        if (typeof st.autoPlaying === "boolean") {
+          bgAutoPlaying = st.autoPlaying;
+          syncBgPlayBtn();
+        }
+      } catch {}
+      void triggerLiveScannerRefresh(false);
+    });
+    es.addEventListener("speak", () => {
+      void triggerLiveScannerRefresh(false);
+    });
+  } catch {}
 
   const btnExpandFull = document.getElementById("btn-expand-full");
   if (btnExpandFull) {
@@ -2157,19 +2253,11 @@
     if (!ev.data || typeof ev.data !== "object") return;
     if (ev.data.type === "kindera-fullpage-state" || ev.data.type === "kindera-split-resize") {
       setTimeout(() => { resizeViewportCanvas(); }, 20);
-    } else if (ev.data.type === "kindera-mech-update") {
+    } else if (ev.data.type === "kindera-mech-update" || ev.data.type === "kindera-scanner-shown") {
       if (typeof ev.data.updateCount === "number") {
         document.getElementById("hdr-updates").textContent = String(ev.data.updateCount);
-        const nowMs = performance.now();
-        if (liveFollowSse && !document.hidden && nowMs - lastLiveFetchMs > 3000) {
-          const curT = tensors.find((t) => t.name === activeName);
-          if ((curT && curT.is_activation) || (ev.data.updateCount !== lastSeenUpdateCount && (activeMode === "dw" || activeName === "out0.Wo" || activeName.endsWith(".W2")))) {
-            lastSeenUpdateCount = ev.data.updateCount;
-            lastLiveFetchMs = nowMs;
-            fetchActiveSlice({ resetCamera: false, autoWindow: activeMode === "dw" });
-          }
-        }
       }
+      void triggerLiveScannerRefresh(ev.data.type === "kindera-scanner-shown");
     }
   });
 
@@ -2179,10 +2267,10 @@
     if (liveFollowSse) {
       btnPoll.classList.add("active");
       btnPoll.textContent = "⟳ Live Follow: ON";
+      void triggerLiveScannerRefresh(true);
     } else {
       btnPoll.classList.remove("active");
       btnPoll.textContent = "⟳ Live Follow: OFF";
-      if (livePollTimer) { clearInterval(livePollTimer); livePollTimer = null; }
     }
   });
 

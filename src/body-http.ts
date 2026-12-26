@@ -37,6 +37,9 @@ import { Logger } from "./logger.js";
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const SERVER_BOOT_ID = String(Date.now());
 const VALID_ARENA_MODES = new Set<ArenaGameKey>([
+  "telephone",
+  "word_bag",
+  "math_puzzle",
   "whisper_chess",
   "family_social",
   "charades_nav",
@@ -46,6 +49,8 @@ const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   "simple_negotiation",
 ]);
 let activeGameMode: "chat" | "zork" | ArenaGameKey = "chat";
+let forcedSleepActive = false;
+let forcedSleepWakeTimer: ReturnType<typeof setTimeout> | null = null;
 
 function currentGameState(): unknown {
   if (activeGameMode === "chat") return chatPlayer.getState();
@@ -208,6 +213,15 @@ export function startBodyServer(port: number): void {
             try { socialObj = JSON.parse(readFileSync(sp, "utf-8")); break; } catch { /* ignore */ }
           }
         }
+        let samLilyStateObj: unknown = null;
+        for (const dp of [
+          join(__dirname_resolved, "..", "games", "textarena", "sam_lily_persistent_state.json"),
+          join(process.cwd(), "games", "textarena", "sam_lily_persistent_state.json"),
+        ]) {
+          if (existsSync(dp)) {
+            try { samLilyStateObj = JSON.parse(readFileSync(dp, "utf-8")); break; } catch { /* ignore */ }
+          }
+        }
         const chatSt = chatPlayer.getState();
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         res.end(JSON.stringify({
@@ -216,6 +230,7 @@ export function startBodyServer(port: number): void {
           session: currentGameState(),
           chatState: chatSt,
           socialMemory: socialObj,
+          samLilyPersistentState: samLilyStateObj,
           eyeHasFrame: !!EyeStore.latest(),
           modelContext: modelCtx,
         }));
@@ -411,6 +426,19 @@ export function startBodyServer(port: number): void {
             }
           }
 
+          if (forcedSleepActive && (action === "send" || action === "step" || action === "auto" || action === "turbo")) {
+            forcedSleepActive = false;
+            bodyStream.publish({
+              t: Date.now(),
+              idle: false,
+              sleeping: false,
+              dominant: "curiosity",
+              gaze: "you",
+              affect: { curiosity: 0.65, calm: 0.40 },
+              head: { tilt: "level", degrees: 4 },
+              breath: { periodMs: 3600 },
+            });
+          }
           let st: unknown = currentGameState();
           if (activeGameMode === "chat") {
             if (action === "send" || (action === "step" && typeof hint === "string" && hint.trim())) {
@@ -470,6 +498,94 @@ export function startBodyServer(port: number): void {
         } catch (e: unknown) {
           res.writeHead(500, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }));
+        }
+      });
+      return;
+    }
+
+    if (url === "/sleep" && (req.method === "GET" || req.method === "POST")) {
+      if (req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: true, sleeping: forcedSleepActive }));
+        return;
+      }
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 4096) req.destroy(); });
+      req.on("end", async () => {
+        try {
+          const parsed = body.trim() ? JSON.parse(body) : {};
+          const wantSleep = typeof parsed.sleep === "boolean" ? parsed.sleep : !forcedSleepActive;
+          forcedSleepActive = wantSleep;
+          if (forcedSleepWakeTimer) {
+            clearTimeout(forcedSleepWakeTimer);
+            forcedSleepWakeTimer = null;
+          }
+          if (wantSleep) {
+            zorkPlayer.setAutoPlay(false);
+            arenaPlayer.setAutoPlay(false);
+            heartbeat.configure(false);
+            bodyStream.publish({
+              t: Date.now(),
+              idle: true,
+              sleeping: true,
+              dominant: "calm",
+              gaze: "inward",
+              affect: { calm: 0.96 },
+              head: { tilt: "bowed", degrees: 12 },
+              breath: { periodMs: 6200 },
+            });
+            // Automatically reopen her eyes once her 18-second consolidation nap completes!
+            const napMs = typeof parsed.durationMs === "number" ? Math.max(3000, parsed.durationMs) : 18000;
+            forcedSleepWakeTimer = setTimeout(() => {
+              forcedSleepWakeTimer = null;
+              if (!forcedSleepActive) return;
+              forcedSleepActive = false;
+              bodyStream.publish({
+                t: Date.now(),
+                idle: false,
+                sleeping: false,
+                dominant: "calm",
+                gaze: "you",
+                affect: { calm: 0.72, curiosity: 0.45 },
+                head: { tilt: "level", degrees: 3 },
+                breath: { periodMs: 3700 },
+              });
+              const bbtWake = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+              void fetch(`${bbtWake}/sleep`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ sleep: false }),
+              }).catch(() => {});
+            }, napMs);
+            forcedSleepWakeTimer.unref?.();
+          } else {
+            bodyStream.publish({
+              t: Date.now(),
+              idle: false,
+              sleeping: false,
+              dominant: "curiosity",
+              gaze: "you",
+              affect: { curiosity: 0.62, calm: 0.48 },
+              head: { tilt: "level", degrees: 4 },
+              breath: { periodMs: 3600 },
+            });
+          }
+          const bbtBase = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+          let consolidation: unknown = null;
+          try {
+            const upstream = await fetch(`${bbtBase}/sleep`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ sleep: wantSleep }),
+              signal: AbortSignal.timeout(4000),
+            });
+            consolidation = await upstream.json();
+          } catch { /* backend optional */ }
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: true, sleeping: forcedSleepActive, consolidation }));
+        } catch (err: unknown) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
         }
       });
       return;
