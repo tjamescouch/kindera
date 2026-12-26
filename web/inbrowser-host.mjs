@@ -511,6 +511,18 @@ async function _bootKinderaInBrowserImpl() {
       });
     }
 
+    if (route === "/motor/pose" && method === "POST") {
+      const body = await parseBodyJson(init);
+      const gesture = String(body.gesture || "wave_right_hand").trim();
+      const cue = String(body.cue || gesture.replace(/_/g, " ")).trim();
+      const tr = engine.trainMotorHead(gesture, Number(body.reward ?? 3.0), cue);
+      if (gesture && gesture !== "hold_still") {
+        coordinator._emitGestureBody(gesture, { joy: 0.72, curiosity: 0.55 }, "joy");
+      }
+      broadcastSseNamed("mech", engine.getMechInterp());
+      return jsonResponse({ ok: true, gesture, trained: tr, motor_readout: engine.lastMotorReadout });
+    }
+
     if (route === "/game/state") return jsonResponse(coordinator.getState());
     if (route === "/game/action" && method === "POST") {
       const body = await parseBodyJson(init);

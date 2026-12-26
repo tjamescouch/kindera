@@ -24,6 +24,7 @@ import { bodyStream } from "../body-stream.js";
 import { estimateSpeechDurationMs } from "../local-voice.js";
 import { inferAffect } from "../tools/affect-infer.js";
 import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech-bridge.js";
+import { GESTURE_POSTURE_LABELS, inferGestureFromText, queryOrTrainBackendMotor, type VoluntaryGestureKey } from "./motor-pathway.js";
 import { isGlobalCotEnabled } from "./chat-player.js";
 import { getSystemPrompt } from "./system-prompt-store.js";
 
@@ -1215,7 +1216,36 @@ class ArenaGameController {
       if (speech) {
         if (spk === "lily") {
           const aff = await inferAffect(speech);
-          publishAvatarMood(aff, "confidence", "you", "lifted", 9);
+          const partnerLine = [...(this.state.transcript || [])].reverse().find((tr) => tr.speaker === "sam")?.text || "";
+          const isSimon = this.state.gameKey === "simon_says_body";
+          const simonSaid = /\bsimon\s+says\b/i.test(partnerLine);
+          const partnerTarget = isSimon ? inferGestureFromText(partnerLine) : null;
+          const lilyGest = inferGestureFromText(speech);
+          const motorRes = await queryOrTrainBackendMotor({
+            cueText: isSimon && simonSaid ? `${partnerLine}\n${speech}` : speech,
+            targetGesture: isSimon ? (simonSaid ? partnerTarget : "hold_still") : null,
+            reward: Math.max(1.5, Math.abs(Number(snap.score_delta ?? 4))),
+          });
+          let chosenGest: VoluntaryGestureKey | null = null;
+          if (isSimon && !simonSaid && (!lilyGest || lilyGest === "hold_still")) {
+            chosenGest = null;
+          } else if (lilyGest && lilyGest !== "hold_still") {
+            chosenGest = lilyGest;
+          } else if (isSimon && simonSaid && partnerTarget && partnerTarget !== "hold_still") {
+            chosenGest = (motorRes && motorRes.gesture !== "hold_still" ? motorRes.gesture : partnerTarget);
+          } else if (motorRes && motorRes.prob >= 0.20 && motorRes.gesture !== "hold_still" && motorRes.gesture !== "close_eyes") {
+            chosenGest = motorRes.gesture;
+          }
+          bodyStream.publish({
+            t: Date.now(),
+            idle: false,
+            dominant: "confidence",
+            gaze: chosenGest === "close_eyes" ? "inward" : "you",
+            affect: aff,
+            head: { tilt: chosenGest === "bow_head" ? "bowed" : "lifted", degrees: chosenGest === "bow_head" ? 10 : 6 },
+            breath: { periodMs: 3700 },
+            ...(chosenGest ? { gesture: chosenGest, posture: GESTURE_POSTURE_LABELS[chosenGest] } : {}),
+          });
           bodyStream.publishSpeech(speech, "lily");
           totalWaitMs = estimateSpeechDurationMs(speech) + (refMuted ? 120 : 380);
         } else if (spk === "twin") {
@@ -1378,6 +1408,13 @@ class ArenaGameController {
           prevChunkPts = curPtsNum;
           if (Math.abs(chunkDelta) >= 0.5 || Math.abs(chunkRatio - 1.0) > 1e-3) {
             void applyGameRewardWeightUpdate(Math.max(-45, Math.min(35, chunkDelta)), `⚡ Zip ${targetKey}: ${lastLilyMove}`, 3.8e-4, lastTargetText, chunkRatio);
+          }
+          if (targetKey === "simon_says_body") {
+            const lastSamCue = [...(snap.transcript || [])].reverse().find((t) => t.speaker === "sam")?.text || lastTargetText;
+            const tgtGest = inferGestureFromText(lastTargetText || lastSamCue);
+            if (lastSamCue && tgtGest) {
+              void queryOrTrainBackendMotor({ cueText: lastSamCue, targetGesture: tgtGest, reward: 2.8 });
+            }
           }
         }
 

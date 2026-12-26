@@ -400,7 +400,7 @@ export class KinderaBrowserEngine {
     };
     this.paramCount = Object.values(tensors).reduce((acc, arr) => acc + arr.length, 0);
 
-    // Attach direct Neuron-to-VRM Motor Projection head (`motor0.Wm [14, DM]`) coupling final residual neurons straight to VRM joints!
+    // Attach Multi-Layer Cortical Premotor Head (`motor0.Wm [14, DM]`) linking Early + Mid + Late residual neurons directly to VRM joints!
     this.motorGestureKeys = [
       "hold_still",
       "raise_right_hand",
@@ -417,16 +417,22 @@ export class KinderaBrowserEngine {
       "look_surprised",
       "close_eyes",
     ];
-    if (!tensors["motor0.Wm"]) {
-      const M = this.motorGestureKeys.length;
-      const DM = this.spec.DM;
-      const wm = new Float32Array(M * DM);
-      for (let i = 0; i < wm.length; i++) {
-        wm[i] = Math.sin((i + 1) * 12.9898) * 0.015;
-      }
-      tensors["motor0.Wm"] = wm;
-      shapes["motor0.Wm"] = [M, DM];
+    const needsSemanticMotorCalib =
+      !tensors["motor0.Wm"] ||
+      shapes["motor0.Wm"]?.[0] !== this.motorGestureKeys.length ||
+      shapes["motor0.Wm"]?.[1] !== this.spec.DM;
+    if (needsSemanticMotorCalib) {
+      tensors["motor0.Wm"] = new Float32Array(this.motorGestureKeys.length * this.spec.DM);
+      shapes["motor0.Wm"] = [this.motorGestureKeys.length, this.spec.DM];
     }
+
+    if (!skipSyncLayerBuild) {
+      this._rebuildLayerViews();
+      if (needsSemanticMotorCalib) {
+        tensors["motor0.Wm"].set(this._buildSemanticMotorMatrix());
+      }
+    }
+    this._needsMotorCalibAfterAsyncViews = Boolean(skipSyncLayerBuild && needsSemanticMotorCalib);
     this.anchorMotor = tensors["motor0.Wm"].slice();
 
     if (!skipSyncLayerBuild) {
@@ -558,6 +564,11 @@ export class KinderaBrowserEngine {
     this._installTensors(tensors, shapes, { checkpointName, isBootstrap: false, skipSyncLayerBuild: true });
     await yieldToBrowserUi();
     await this._rebuildLayerViewsAsync(onProgress);
+    if (this._needsMotorCalibAfterAsyncViews) {
+      this._needsMotorCalibAfterAsyncViews = false;
+      this.tensors["motor0.Wm"].set(this._buildSemanticMotorMatrix());
+      this.anchorMotor = this.tensors["motor0.Wm"].slice();
+    }
     await this.initWebGpu({ onProgress });
     await yieldToBrowserUi();
     const bootProbe = '"You are Lily, you like to play." said James.\n"';
@@ -1160,6 +1171,7 @@ export class KinderaBrowserEngine {
       delta_w_matrix: deltaWMatrix,
       step_delta_w_matrix: stepDeltaWMatrix,
       top_tokens: topTokens,
+      motor_readout: this.lastMotorReadout || this.predictMotorGesture(),
     };
     return this.lastMech;
   }
@@ -1168,6 +1180,7 @@ export class KinderaBrowserEngine {
     if (this.lastMech) {
       this.lastMech.rl_eval = this.getRlEvalSnapshot();
       this.lastMech.impact_tracking_enabled = this.impactTrackingEnabled;
+      if (this.lastMotorReadout) this.lastMech.motor_readout = this.lastMotorReadout;
     }
     return this.lastMech || { ok: false };
   }
@@ -1748,54 +1761,25 @@ export class KinderaBrowserEngine {
       return out;
     };
 
-    // Narrative / compact checkpoints (<=250M or L<=256, e.g. Golden Lily 84.29M) were trained on clean
-    // dialogue rather than bracketed `[Answer note: ...]` meta-instructions; sample an uncorrupted inner
-    // reflection first and then run Stage 2 on clean `baseMsgs` so spoken replies stay natural and accurate!
-    if (this.paramCount < 250_000_000 || this.spec.L <= 256) {
-      let thought = (await this.generateReply(baseMsgs, {
-        maxNewTokens: Math.min(20, maxThoughtTokens),
-        temperature: 0.16,
-        topP: 0.82,
-      })).trim();
-      const reply = await this.generateReply(baseMsgs, {
-        maxNewTokens,
-        temperature: Math.max(0.22, Math.min(temperature, 0.42)),
-        topP: Math.min(topP, 0.90),
-      });
-      if (!thought) {
-        thought = conciseBudget > 0
-          ? `Plan concise answer in ≤${conciseBudget} words.`
-          : "Formulate direct, natural response.";
-      }
-      return { thought, reply };
-    }
-
-    const thoughtMsgs = appendToLastUser(
-      baseMsgs,
-      "(Think step by step in one brief sentence to find the exact right answer.)",
-    );
-    let thought = (await this.generateReply(thoughtMsgs, {
-      maxNewTokens: maxThoughtTokens,
-      temperature: Math.max(0.15, Math.min(0.28, temperature * 0.65)),
-      topP: Math.min(topP, 0.88),
+    // All BigBabyTalk/Kindera checkpoints (84M, 381M, 943M, 1.73B) are trained on clean native postfix
+    // dialogue (`"..." asked Sam.\n"..." said Lily.\n`) rather than bracketed `[Answer note: ...]` meta-tags.
+    // Sample a low-temperature uncorrupted inner reflection first for the UI thought trace, then run Stage 2
+    // on clean `baseMsgs` so I/you speaker attribution, Theory of Mind, and natural cadence remain pristine!
+    let thought = (await this.generateReply(baseMsgs, {
+      maxNewTokens: Math.min(24, maxThoughtTokens),
+      temperature: 0.16,
+      topP: 0.82,
     })).trim();
+    const reply = await this.generateReply(baseMsgs, {
+      maxNewTokens,
+      temperature: Math.max(0.20, Math.min(temperature, 0.38)),
+      topP: Math.min(topP, 0.88),
+    });
     if (!thought) {
       thought = conciseBudget > 0
         ? `Plan concise answer in ≤${conciseBudget} words.`
         : "Formulate direct, natural response.";
     }
-    const budgetCue = conciseBudget > 0
-      ? `Reply in at most ${conciseBudget} words.`
-      : "Give the direct concise answer.";
-    const replyMsgs = appendToLastUser(
-      baseMsgs,
-      `[Answer note: ${thought}] ${budgetCue}`,
-    );
-    const reply = await this.generateReply(replyMsgs, {
-      maxNewTokens,
-      temperature: Math.max(0.15, Math.min(temperature, 0.30)),
-      topP: Math.min(topP, 0.88),
-    });
     return { thought, reply };
   }
 
@@ -2317,40 +2301,324 @@ export class KinderaBrowserEngine {
   }
 
   /**
-   * Direct Neuron-to-VRM Motor Readout & Online Policy-Gradient Trainer (`motor0.Wm [14, DM]`).
+   * Calibrate `motor0.Wm [14, DM]` directly in the loaded checkpoint's own Early + Mid cortical activation
+   * space (`_extractPremotorFeatureVector` across `L0 .. L_mid`) with contrastive lateral orthogonalization
+   * (`right` vs `left` vs `both`, `yes/nod` vs `no/shake`), so `motor0.Wm` aligns with the true hidden-layer
+   * rotation of ANY checkpoint (`1.87M`, `84.29M`, `381.52M`, `1.73B`) at Step 0 and refines via `trainMotorHead`.
+   */
+  _buildSemanticMotorMatrix() {
+    const { DM } = this.spec;
+    const keys = this.motorGestureKeys;
+    const M = keys.length;
+    const wm = new Float32Array(M * DM);
+
+    const PROTOTYPES = {
+      hold_still: [
+        "Hold still and wait quietly.",
+        "Stay calm and do not move.",
+        "Once upon a time in a quiet village.",
+      ],
+      raise_right_hand: [
+        "Raise your right hand high!",
+        "Lift my right hand up.",
+        "Right arm raised up.",
+      ],
+      raise_left_hand: [
+        "Raise your left hand high!",
+        "Lift my left hand up.",
+        "Left arm raised up.",
+      ],
+      raise_both_arms: [
+        "Raise both arms high into the sky!",
+        "Put both hands up high, hooray!",
+        "Both arms lifted overhead.",
+      ],
+      wave_right_hand: [
+        "Wave hello to me!",
+        "Waving my hand to say hi and goodbye!",
+        "Wave right hand warmly.",
+      ],
+      hands_down: [
+        "Put your hands down at your sides.",
+        "Lower both arms down and relax.",
+        "Hands down at my sides.",
+      ],
+      nod_yes: [
+        "Yes, nod your head!",
+        "I nod my head yes in agreement.",
+        "Nodding yes, sure!",
+      ],
+      shake_no: [
+        "No, shake your head!",
+        "Shaking my head no, never.",
+        "Shake head no.",
+      ],
+      bow_head: [
+        "Take a bow and thank you!",
+        "Bowing my head politely with thanks.",
+        "Bow gracefully.",
+      ],
+      tilt_head_left: [
+        "Tilt your head to the left curiously.",
+        "Tilting head left and wondering.",
+      ],
+      tilt_head_right: [
+        "Tilt your head to the right and think.",
+        "Tilting head right with a question.",
+      ],
+      smile_happy: [
+        "Smile warmly and laugh happily!",
+        "A big happy smile full of joy.",
+      ],
+      look_surprised: [
+        "Look surprised and amazed, wow!",
+        "Whoa, eyes wide in surprise!",
+      ],
+      close_eyes: [
+        "Close your eyes and sleep.",
+        "Eyes closed peacefully dreaming.",
+      ],
+    };
+
+    const OPPONENTS = {
+      raise_right_hand: ["raise_left_hand", "raise_both_arms", "hands_down"],
+      raise_left_hand: ["raise_right_hand", "raise_both_arms", "hands_down"],
+      raise_both_arms: ["raise_right_hand", "raise_left_hand", "hands_down"],
+      wave_right_hand: ["hands_down", "hold_still"],
+      hands_down: ["raise_right_hand", "raise_left_hand", "raise_both_arms"],
+      nod_yes: ["shake_no", "hold_still"],
+      shake_no: ["nod_yes", "hold_still"],
+      bow_head: ["raise_both_arms", "hold_still"],
+      tilt_head_left: ["tilt_head_right"],
+      tilt_head_right: ["tilt_head_left"],
+      close_eyes: ["look_surprised"],
+      look_surprised: ["close_eyes"],
+    };
+
+    const protoMeans = {};
+    const grandMean = new Float32Array(DM);
+    for (let m = 0; m < M; m++) {
+      const k = keys[m];
+      const phrases = PROTOTYPES[k] || [k.replace(/_/g, " ")];
+      const acc = new Float32Array(DM);
+      for (const ph of phrases) {
+        const fv = this._extractPremotorFeatureVector(ph);
+        if (fv) {
+          for (let d = 0; d < DM; d++) acc[d] += fv[d] / phrases.length;
+        }
+      }
+      protoMeans[k] = acc;
+      for (let d = 0; d < DM; d++) grandMean[d] += acc[d] / M;
+    }
+
+    for (let m = 0; m < M; m++) {
+      const k = keys[m];
+      const row = new Float32Array(DM);
+      for (let d = 0; d < DM; d++) row[d] = protoMeans[k][d] - grandMean[d];
+      const opps = OPPONENTS[k] || [];
+      for (const ok of opps) {
+        const ov = protoMeans[ok];
+        if (!ov) continue;
+        for (let d = 0; d < DM; d++) {
+          row[d] -= (0.42 / opps.length) * (ov[d] - grandMean[d]);
+        }
+      }
+      let sq = 0.0;
+      for (let d = 0; d < DM; d++) sq += row[d] * row[d];
+      const scale = (k === "hold_still" ? 3.1 : 5.8) / Math.max(1e-6, Math.sqrt(sq));
+      const base = m * DM;
+      for (let d = 0; d < DM; d++) wm[base + d] = row[d] * scale;
+    }
+    return wm;
+  }
+
+  _premotorLayerTriplet() {
+    const NL = Math.max(1, this.spec.NL);
+    const lEarly = Math.min(NL - 1, Math.max(0, Math.floor((NL - 1) * 0.22)));
+    const lMid = Math.min(NL - 1, Math.max(lEarly, Math.floor((NL - 1) * 0.50)));
+    const lLate = NL - 1;
+    return [lEarly, lMid, lLate];
+  }
+
+  /**
+   * Extract Multi-Layer Premotor Feature Vector (`0.54 * h_early + 0.30 * h_mid + 0.16 * h_late`)
+   * across the turn's active tokens instead of only the final `\n` punctuation token at `L_{NL-1}`!
+   * Early layers preserve sharp body-part/action concepts (`right`, `left`, `wave`, `nod`, `bow`) while
+   * mid layers capture relational syntax before final-layer next-token collapse.
+   */
+  _extractPremotorFeatureVector(cueText = "") {
+    const { DM, NH, DK, DH, NL, V, L } = this.spec;
+    const [lEarly, lMid, lLate] = this._premotorLayerTriplet();
+    const HD = NH * DK;
+    const invSqrtDk = 1.0 / Math.sqrt(DK);
+
+    if (cueText && String(cueText).trim()) {
+      const ids = this.tokenizer.encode(" " + String(cueText).trim()).slice(-Math.min(24, L - 2));
+      if (ids.length > 0) {
+        const T = ids.length;
+        const Em = this.tensors["embed0.Em"];
+        const P = this.tensors["posenc0.P"];
+        const Hmat = new Float32Array(T * DM);
+        const hEmbedPool = new Float32Array(DM);
+        for (let t = 0; t < T; t++) {
+          const eOff = (ids[t] % V) * DM;
+          const pOff = (t % L) * DM;
+          const wRec = 0.65 + 0.70 * (t / Math.max(1, T - 1));
+          for (let d = 0; d < DM; d++) {
+            const eVal = Em[eOff + d];
+            Hmat[t * DM + d] = eVal + P[pOff + d];
+            hEmbedPool[d] += eVal * wRec;
+          }
+        }
+        const hEarlyPool = new Float32Array(DM);
+        const hMidPool = new Float32Array(DM);
+        const maxLayerToRun = Math.min(NL - 1, lMid);
+        const Qall = new Float32Array(T * HD);
+        const Kall = new Float32Array(T * HD);
+        const Vall = new Float32Array(T * HD);
+
+        for (let b = 0; b <= maxLayerToRun; b++) {
+          const Wq = this.tensors[`attn${b}.Wq`];
+          const Wk = this.tensors[`attn${b}.Wk`];
+          const Wv = this.tensors[`attn${b}.Wv`];
+          const WoFlat = this.woFlatByLayer[b];
+          for (let t = 0; t < T; t++) {
+            const n1 = layerNormF32(Hmat, t * DM, DM);
+            Qall.set(matVecF32(Wq, n1, HD, DM), t * HD);
+            Kall.set(matVecF32(Wk, n1, HD, DM), t * HD);
+            Vall.set(matVecF32(Wv, n1, HD, DM), t * HD);
+          }
+          for (let t = 0; t < T; t++) {
+            const ctx = new Float32Array(HD);
+            for (let h = 0; h < NH; h++) {
+              const qOff = t * HD + h * DK;
+              const scores = new Float32Array(t + 1);
+              let mxS = -1e30;
+              for (let s = 0; s <= t; s++) {
+                const kOff = s * HD + h * DK;
+                let dot = 0.0;
+                for (let k = 0; k < DK; k++) dot += Qall[qOff + k] * Kall[kOff + k];
+                const sc = dot * invSqrtDk;
+                scores[s] = sc;
+                if (sc > mxS) mxS = sc;
+              }
+              let se = 0.0;
+              for (let s = 0; s <= t; s++) { scores[s] = Math.exp(scores[s] - mxS); se += scores[s]; }
+              const cOff = h * DK;
+              for (let s = 0; s <= t; s++) {
+                const p = scores[s] / se;
+                const vOff = s * HD + h * DK;
+                for (let k = 0; k < DK; k++) ctx[cOff + k] += p * Vall[vOff + k];
+              }
+            }
+            const aOut = matVecF32(WoFlat, ctx, DM, HD);
+            for (let d = 0; d < DM; d++) Hmat[t * DM + d] += aOut[d];
+          }
+          const W1 = this.tensors[`ffn${b}.W1`];
+          const b1 = this.tensors[`ffn${b}.b1`];
+          const W2 = this.tensors[`ffn${b}.W2`];
+          const b2 = this.tensors[`ffn${b}.b2`];
+          for (let t = 0; t < T; t++) {
+            const n2 = layerNormF32(Hmat, t * DM, DM);
+            const fAct = matVecF32(W1, n2, DH, DM);
+            for (let i = 0; i < DH; i++) {
+              const vA = fAct[i] + b1[i];
+              fAct[i] = vA > 0.0 ? vA : 0.0;
+            }
+            const fDown = matVecF32(W2, fAct, DM, DH);
+            for (let d = 0; d < DM; d++) Hmat[t * DM + d] += fDown[d] + b2[d];
+          }
+          if (b === lEarly || b === lMid) {
+            const targetPool = b === lEarly ? hEarlyPool : hMidPool;
+            for (let t = 0; t < T; t++) {
+              const nt = layerNormF32(Hmat, t * DM, DM);
+              const wRec = 0.65 + 0.70 * (t / Math.max(1, T - 1));
+              for (let d = 0; d < DM; d++) targetPool[d] += nt[d] * wRec;
+            }
+          }
+        }
+        const nEmb = layerNormF32(hEmbedPool, 0, DM);
+        const nEar = layerNormF32(hEarlyPool, 0, DM);
+        const nMid = lMid === lEarly ? nEar : layerNormF32(hMidPool, 0, DM);
+        const nLat = this.lastNf || nMid;
+        const blended = new Float32Array(DM);
+        for (let d = 0; d < DM; d++) {
+          blended[d] = 0.34 * nEmb[d] + 0.34 * nEar[d] + 0.20 * nMid[d] + 0.12 * nLat[d];
+        }
+        return layerNormF32(blended, 0, DM);
+      }
+    }
+
+    // Fallback to live `actBuffers` across `[0 (embed), lEarly, lMid, lLate]`
+    const T = Math.max(1, this.actValidTokens || 1);
+    const poolLayer = (bufKey) => {
+      const buf = this.actBuffers?.[bufKey]?.data;
+      if (!buf) return null;
+      const acc = new Float32Array(DM);
+      for (let t = 0; t < T; t++) {
+        const nt = layerNormF32(buf, t * DM, DM);
+        const wRec = 0.65 + 0.70 * (t / Math.max(1, T - 1));
+        for (let d = 0; d < DM; d++) acc[d] += nt[d] * wRec;
+      }
+      return layerNormF32(acc, 0, DM);
+    };
+    const nEmb = poolLayer("act0.embed");
+    const nEar = poolLayer(`act${lEarly}.resid`);
+    const nMid = poolLayer(`act${lMid}.resid`);
+    const nLat = poolLayer(`act${lLate}.resid`) || this.lastNf;
+    if (!nEar && !nLat) return null;
+    const blended = new Float32Array(DM);
+    for (let d = 0; d < DM; d++) {
+      blended[d] =
+        (nEmb ? 0.32 * nEmb[d] : 0) +
+        (nEar ? 0.36 * nEar[d] : 0) +
+        (nMid ? 0.20 * nMid[d] : 0) +
+        (nLat ? 0.12 * nLat[d] : 0);
+    }
+    return layerNormF32(blended, 0, DM);
+  }
+
+  /**
+   * Direct Multi-Layer Neuron-to-VRM Motor Readout & Online Policy-Gradient Trainer (`motor0.Wm [14, DM]`).
    */
   predictMotorGesture(cueText = "") {
     const Wm = this.tensors["motor0.Wm"];
     if (!Wm || !this.motorGestureKeys) return null;
     const M = this.motorGestureKeys.length;
-    const { DM, V } = this.spec;
-    let nf = this.lastNf;
-    if (cueText) {
-      const Em = this.tensors["embed0.Em"];
-      const ids = this.tokenizer.encode(" " + cueText).slice(-24);
-      const h = new Float32Array(DM);
-      for (const tid of ids) {
-        const off = (tid % V) * DM;
-        for (let d = 0; d < DM; d++) h[d] += Em[off + d] / Math.max(1, ids.length);
-      }
-      nf = layerNormF32(h, 0, DM);
-    }
+    const { DM } = this.spec;
+    const nf = this._extractPremotorFeatureVector(cueText);
     if (!nf) return null;
     const lg = matVecF32(Wm, nf, M, DM);
+    // Gentle resting threshold bias on index 0 (`hold_still`) so neutral narrative doesn't twitch randomly
+    lg[0] += 0.42;
     let mx = -1e30, bestIdx = 0;
     for (let m = 0; m < M; m++) {
       if (lg[m] > mx) { mx = lg[m]; bestIdx = m; }
     }
     let se = 0.0;
-    for (let m = 0; m < M; m++) se += Math.exp(lg[m] - mx);
-    return {
+    const probs = new Float32Array(M);
+    for (let m = 0; m < M; m++) {
+      probs[m] = Math.exp(lg[m] - mx);
+      se += probs[m];
+    }
+    const order = Array.from({ length: M }, (_, i) => i).sort((a, b) => probs[b] - probs[a]);
+    const top3 = order.slice(0, 3).map((idx) => ({
+      gesture: this.motorGestureKeys[idx],
+      prob: Number((probs[idx] / Math.max(1e-12, se)).toFixed(4)),
+    }));
+    const [lEarly, lMid, lLate] = this._premotorLayerTriplet();
+    const out = {
       index: bestIdx,
       gesture: this.motorGestureKeys[bestIdx],
-      prob: Number((Math.exp(lg[bestIdx] - mx) / Math.max(1e-12, se)).toFixed(4)),
+      prob: Number((probs[bestIdx] / Math.max(1e-12, se)).toFixed(4)),
+      layers: [lEarly, lMid, lLate],
+      top3,
     };
+    this.lastMotorReadout = out;
+    return out;
   }
 
-  trainMotorHead(targetGesture, reward = 2.0, cueText = "", lr = 0.085) {
+  trainMotorHead(targetGesture, reward = 2.0, cueText = "", lr = 0.14) {
     const Wm = this.tensors["motor0.Wm"];
     if (!Wm || !this.motorGestureKeys) return { ok: false };
     const tgtIdx = this.motorGestureKeys.indexOf(targetGesture);
@@ -2359,33 +2627,27 @@ export class KinderaBrowserEngine {
       this.editAnchors.set("motor0.Wm", this.anchorMotor ? this.anchorMotor.slice() : Wm.slice());
     }
     const M = this.motorGestureKeys.length;
-    const { DM, V } = this.spec;
-    let nf = this.lastNf;
-    if (cueText || !nf) {
-      const Em = this.tensors["embed0.Em"];
-      const ids = this.tokenizer.encode(" " + (cueText || targetGesture)).slice(-24);
-      const h = new Float32Array(DM);
-      for (const tid of ids) {
-        const off = (tid % V) * DM;
-        for (let d = 0; d < DM; d++) h[d] += Em[off + d] / Math.max(1, ids.length);
-      }
-      nf = layerNormF32(h, 0, DM);
-    }
+    const { DM } = this.spec;
+    const nf = this._extractPremotorFeatureVector(cueText || targetGesture);
+    if (!nf) return { ok: false };
     const lg = matVecF32(Wm, nf, M, DM);
+    lg[0] += 0.42;
     let mx = -1e30;
     for (let m = 0; m < M; m++) if (lg[m] > mx) mx = lg[m];
     const probs = new Float32Array(M);
     let se = 0.0;
     for (let m = 0; m < M; m++) { probs[m] = Math.exp(lg[m] - mx); se += probs[m]; }
     for (let m = 0; m < M; m++) probs[m] /= Math.max(1e-12, se);
-    const stepScale = lr * Math.min(2.5, Math.max(0.25, Math.abs(reward) / 4.0));
+    const sign = reward >= 0 ? 1.0 : -0.65;
+    const stepScale = lr * sign * Math.min(2.8, Math.max(0.35, Math.abs(reward) / 3.0));
     for (let m = 0; m < M; m++) {
       const g = ((m === tgtIdx ? 1.0 : 0.0) - probs[m]) * stepScale;
       const base = m * DM;
       for (let d = 0; d < DM; d++) Wm[base + d] += g * nf[d];
     }
     this.staticTensorStats.delete("motor0.Wm");
-    return { ok: true, gesture: targetGesture, pred: this.predictMotorGesture(cueText) };
+    const pred = this.predictMotorGesture(cueText || targetGesture);
+    return { ok: true, gesture: targetGesture, pred };
   }
 
   /**
