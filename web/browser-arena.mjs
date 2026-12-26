@@ -300,7 +300,7 @@ export class BrowserGameCoordinator {
     this.onGameEvent = onGameEvent;
     this.onMechEvent = onMechEvent;
 
-    this.systemPrompt = "You are Lily, you like to play.";
+    this.systemPrompt = "";
     this.refereeMuted = false;
     this.autoFlushKvOnSleep = true;
     this.activeMode = "chat";

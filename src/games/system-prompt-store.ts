@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
-export const DEFAULT_SYSTEM_PROMPT = "You are Lily, you like to play.";
+export const DEFAULT_SYSTEM_PROMPT = "";
 
 function resolveStorePath(): string {
   const candidates = [

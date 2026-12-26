@@ -354,6 +354,7 @@ export class KinderaBrowserEngine {
     this.temperatureOverride = null;
     this.includeCode = false;
     this.cotEnabled = true;
+    this.activeSystemPrompt = "";
     this.impactTrackingEnabled = false;
     this.autoSleepEnabled = true;
     this.autoSleepCount = 0;
@@ -1816,6 +1817,7 @@ export class KinderaBrowserEngine {
       picked: idx === bestIndex,
     }));
     const outIds = this.tokenizer.encode(" " + (options[bestIndex] || "")).slice(0, 18);
+    const sysTrim = String(this.activeSystemPrompt || "").trim();
     this._recordContextSnapshot({
       kind: "score_options",
       promptStr: cueText,
@@ -1823,16 +1825,22 @@ export class KinderaBrowserEngine {
       outIds,
       outputText: options[bestIndex] || "",
       temperature,
-      messages: [{ role: "system", content: "You are Lily, you like to play." }, { role: "user", content: cueText }],
+      messages: [
+        ...(sysTrim ? [{ role: "system", content: sysTrim }] : []),
+        { role: "user", content: cueText },
+      ],
       scored_options,
     });
     return { bestIndex, bestOption: options[bestIndex], scores };
   }
 
-  recordBootContextProbe(systemPrompt = "You are Lily, you like to play.") {
-    const promptStr = `[System: ${systemPrompt}]\n"Hello Lily, let's play!" said Sam.\n"`;
+  recordBootContextProbe(systemPrompt = this.activeSystemPrompt || "") {
+    const sysTrim = String(systemPrompt || "").trim();
+    const promptStr = sysTrim
+      ? `[System: ${sysTrim}]\n"Hello!" said Sam.\n"`
+      : `"Hello!" said Sam.\n"`;
     const ctxIds = this.tokenizer.encode(promptStr).slice(-this.calibratedContextL);
-    const outText = "I am ready to play!";
+    const outText = "Hello!";
     const outIds = this.tokenizer.encode(outText);
     this._captureProbe(`${promptStr}${outText}"`);
     this._recordContextSnapshot({
@@ -1843,8 +1851,8 @@ export class KinderaBrowserEngine {
       outputText: outText,
       temperature: 0.42,
       messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: "Hello Lily, let's play!" },
+        ...(sysTrim ? [{ role: "system", content: sysTrim }] : []),
+        { role: "user", content: "Hello!" },
       ],
     });
   }
