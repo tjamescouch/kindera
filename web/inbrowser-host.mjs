@@ -649,7 +649,18 @@ async function _bootKinderaInBrowserImpl() {
       }
       if ("include_code" in body) engine.includeCode = Boolean(body.include_code);
       if ("cot_enabled" in body) engine.cotEnabled = Boolean(body.cot_enabled);
-      return jsonResponse({ ok: true, temperature: engine.temperatureOverride ?? 0.42, include_code: engine.includeCode, cot_enabled: engine.cotEnabled });
+      if ("force_cpu" in body) {
+        await engine.setForceCpu(Boolean(body.force_cpu));
+        broadcastSseNamed("mech", engine.getMechInterp());
+      }
+      return jsonResponse({
+        ok: true,
+        temperature: engine.temperatureOverride ?? 0.42,
+        include_code: engine.includeCode,
+        cot_enabled: engine.cotEnabled,
+        force_cpu: Boolean(engine.forceCpu),
+        compute_backend: engine.backendLabel,
+      });
     }
 
     if (route === "/voice/claimed") return jsonResponse({ ok: true, claimed: true });
