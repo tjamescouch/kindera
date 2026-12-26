@@ -773,7 +773,10 @@
 </script>
 </head>
 <body>
-<div id="hud">kindera · <span id="hud-state">…</span></div>
+<div id="hud" style="display:flex;align-items:center;gap:6px">
+  <img src="/logo.png" width="18" height="18" alt="" style="border-radius:4px;flex-shrink:0" />
+  <span><b>KINDERA</b> · <span id="hud-state">…</span></span>
+</div>
 <div id="points-popup-stage" aria-live="polite" aria-atomic="true"></div>
 <div id="yt-play-overlay" role="button" tabindex="0" aria-label="Play">
   <button id="yt-play-btn" type="button" aria-label="Play">
@@ -789,6 +792,10 @@
 <aside id="zork-pane">
   <div id="workspace-tier">
     <div class="ws-tier-left">
+      <span class="kindera-brand-pill" title="Kindera — Selection Calculus WebGPU Transformer Engine" style="display:inline-flex;align-items:center;gap:6px;padding:2px 9px 2px 4px;margin-right:4px;border-radius:7px;background:rgba(7,21,29,0.92);border:1px solid rgba(94,234,212,0.34);font:800 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.12em;color:#ecfeff;user-select:none">
+        <img src="/logo.png" width="20" height="20" alt="Kindera" style="border-radius:5px;flex-shrink:0" />
+        <span>KINDERA</span>
+      </span>
       <button class="ws-btn active" id="ws-worlds-btn" title="Chat & Menagerie Games">Game</button>
       <button class="ws-btn ct-ws" id="ct-tab-btn" title="Full-resolution Neural CT Tensor Scanner & Excitatory/Inhibitory Brush">Scanner</button>
       <button class="ws-btn ctx-ws" id="ctx-tab-btn" title="Inspect everything currently inside Lily's live context window">Context</button>

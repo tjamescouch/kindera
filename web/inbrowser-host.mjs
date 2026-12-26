@@ -862,7 +862,18 @@ async function _bootKinderaInBrowserImpl() {
           "backdrop-filter:blur(10px)", "text-align:center",
           "font:500 12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace", "color:#cbd5e1",
         ].join(";");
+        const logoSrc = new URL("./logo.png", window.location.href).href;
+        const brandHeaderHtml = `
+          <div style="display:flex;align-items:center;gap:11px;margin-bottom:3px">
+            <img src="${logoSrc}" width="40" height="40" alt="Kindera" style="border-radius:9px;flex-shrink:0;box-shadow:0 2px 10px rgba(0,0,0,0.5)" />
+            <div style="text-align:left">
+              <div style="font-size:17px;font-weight:800;letter-spacing:0.16em;color:#ecfeff;line-height:1.1">KINDERA</div>
+              <div style="font-size:9.5px;font-weight:600;letter-spacing:0.08em;color:#5eead4;margin-top:2px">IN-BROWSER WEBGPU TRANSFORMER · ΔW</div>
+            </div>
+          </div>
+        `;
         card.innerHTML = want84mDeepLink ? `
+          ${brandHeaderHtml}
           <div id="kw-84m-boot-status" style="font-size:12px;font-weight:700;color:#fde68a;background:rgba(15,23,42,0.75);border:1px solid rgba(251,191,36,0.45);padding:8px 12px;border-radius:8px;width:100%">
             ⏳ Auto-streaming Golden Lily 84.29M (337 MB) from Hugging Face…
           </div>
@@ -873,6 +884,7 @@ async function _bootKinderaInBrowserImpl() {
             Memory check passed (${memStatus.summary} ✓) — loading directly into WebGPU &amp; IndexedDB.
           </div>
         ` : `
+          ${brandHeaderHtml}
           <button id="kw-start-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(45,212,191,0.62);background:linear-gradient(180deg,rgba(13,148,136,0.42) 0%,rgba(15,118,110,0.32) 100%);color:#ecfeff;font:700 13.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em">
             ▶ Start Kindera in Browser
           </button>
@@ -926,7 +938,9 @@ async function _bootKinderaInBrowserImpl() {
     const lowMemPill = memStatus.lowMemory
       ? `<span style="padding:2px 8px;border-radius:999px;background:rgba(180,83,9,0.75);border:1px solid #fbbf24;color:#fef3c7;font-weight:700" title="Less than 8 GB RAM detected (${memStatus.summary}). Do not load large checkpoints without sufficient memory.">⚠️ Low RAM (&lt;8 GB)</span>`
       : "";
+    const pillLogoSrc = new URL("./logo.png", window.location.href).href;
     bar.innerHTML = `
+      <img src="${pillLogoSrc}" width="18" height="18" alt="Kindera" style="border-radius:4px;flex-shrink:0" />
       ${lowMemPill}
       <span id="kw-ckpt-label" title="Pure-Browser Selection Calculus WebGPU Runtime (${memStatus.summary})">⏳ Initializing…</span>
       <button id="kw-load-hf-84m" type="button" style="cursor:pointer;padding:2px 9px;border-radius:999px;background:rgba(245,158,11,0.24);border:1px solid rgba(251,191,36,0.72);color:#fef3c7;font:600 11px ui-monospace,Menlo,monospace" title="Stream Golden Lily 84.29M (337 MB float32 .npz) directly from Hugging Face (tjamescouch/kindera-lily-84m) into WebGPU &amp; cache in IndexedDB">🤗 Load 84M</button>

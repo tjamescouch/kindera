@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 96" width="460" height="96" role="img" aria-label="Kindera — In-Browser WebGPU Transformer Engine">
+  <defs>
+    <radialGradient id="kl-bg" cx="50%" cy="38%" r="68%">
+      <stop offset="0%" stop-color="#0f2c36" />
+      <stop offset="62%" stop-color="#07151d" />
+      <stop offset="100%" stop-color="#04080d" />
+    </radialGradient>
+    <linearGradient id="kl-border" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5eead4" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.5" />
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.75" />
+    </linearGradient>
+    <linearGradient id="kl-center" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#a7f3d0" />
+      <stop offset="45%" stop-color="#2dd4bf" />
+      <stop offset="100%" stop-color="#0d9488" />
+    </linearGradient>
+    <linearGradient id="kl-wing-l" x1="0%" y1="15%" x2="95%" y2="95%">
+      <stop offset="0%" stop-color="#7dd3fc" />
+      <stop offset="60%" stop-color="#14b8a6" />
+      <stop offset="100%" stop-color="#0f766e" stop-opacity="0.88" />
+    </linearGradient>
+    <linearGradient id="kl-wing-r" x1="100%" y1="15%" x2="5%" y2="95%">
+      <stop offset="0%" stop-color="#7dd3fc" />
+      <stop offset="60%" stop-color="#14b8a6" />
+      <stop offset="100%" stop-color="#0f766e" stop-opacity="0.88" />
+    </linearGradient>
+    <radialGradient id="kl-core" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fffbeb" />
+      <stop offset="45%" stop-color="#fde047" />
+      <stop offset="100%" stop-color="#d97706" />
+    </radialGradient>
+    <linearGradient id="kl-word" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f0fdfa" />
+      <stop offset="65%" stop-color="#ccfbf1" />
+      <stop offset="100%" stop-color="#7dd3fc" />
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Banner Pill -->
+  <rect x="1" y="1" width="458" height="94" rx="20" fill="#050b11" stroke="#163547" stroke-width="1.5" />
+
+  <!-- Emblem Mark (translated to 16, 16) -->
+  <g transform="translate(16, 16)">
+    <rect x="2.5" y="2.5" width="59" height="59" rx="15" fill="url(#kl-bg)" stroke="url(#kl-border)" stroke-width="2" />
+    <g stroke="#38bdf8" stroke-opacity="0.18" stroke-width="1">
+      <path d="M13 17 V51 H47 Z" fill="#38bdf8" fill-opacity="0.07" />
+      <line x1="13" y1="28" x2="24" y2="28" />
+      <line x1="13" y1="39" x2="35" y2="39" />
+      <line x1="24" y1="28" x2="24" y2="51" />
+      <line x1="35" y1="39" x2="35" y2="51" />
+    </g>
+    <path d="M31.2 47.5 C16.8 44.2 11.2 31.4 14.5 18.8 C23.6 20.6 29.8 30.2 31.2 47.5 Z" fill="url(#kl-wing-l)" />
+    <path d="M32.8 47.5 C47.2 44.2 52.8 31.4 49.5 18.8 C40.4 20.6 34.2 30.2 32.8 47.5 Z" fill="url(#kl-wing-r)" />
+    <path d="M32 8.8 C39.6 19.2 41.2 33.8 32 48.2 C22.8 33.8 24.4 19.2 32 8.8 Z" fill="url(#kl-center)" />
+    <g stroke="#ecfeff" stroke-opacity="0.65" stroke-width="1.25" stroke-linecap="round">
+      <line x1="32" y1="16" x2="32" y2="33" />
+      <line x1="19.5" y1="24.5" x2="32" y2="33" />
+      <line x1="44.5" y1="24.5" x2="32" y2="33" />
+    </g>
+    <circle cx="32" cy="15.5" r="1.7" fill="#ccfbf1" />
+    <circle cx="19.2" cy="24.2" r="1.6" fill="#bae6fd" />
+    <circle cx="44.8" cy="24.2" r="1.6" fill="#bae6fd" />
+    <circle cx="32" cy="33" r="6.6" fill="#fbbf24" fill-opacity="0.24" />
+    <circle cx="32" cy="33" r="4.1" fill="url(#kl-core)" />
+    <rect x="20" y="51.2" width="24" height="2.8" rx="1.4" fill="#5eead4" opacity="0.9" />
+  </g>
+
+  <!-- Wordmark + Technical Tagline -->
+  <text x="98" y="52" fill="url(#kl-word)" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="33" font-weight="800" letter-spacing="4.5">KINDERA</text>
+  <circle cx="294" cy="41" r="3.2" fill="#fbbf24" />
+  <text x="306" y="46" fill="#fde68a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5" font-weight="700" letter-spacing="1">ΔW LIVE</text>
+  <text x="99" y="72" fill="#7dd3fc" opacity="0.88" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" font-weight="600" letter-spacing="1.6">SELECTION CALCULUS · IN-BROWSER WEBGPU TRANSFORMER</text>
+</svg>

@@ -111,8 +111,9 @@ test("Pure-browser Kindera WebGPU runtime: BPE, NPZ streaming, sel2metal WGSL sh
   assert.ok(existsSync(join(rootDir, "web", "weights.html")));
   assert.ok(readFileSync(join(rootDir, "web", "index.html"), "utf-8").includes("bootKinderaInBrowser"));
   assert.ok(readFileSync(join(rootDir, "web", "weights.html"), "utf-8").includes("buildCircuitConstellation"));
+});
 
-  // 7. Verify Python arena_daemon.py Simon Says Body + Extra-Word Penalty + Consolation Prize
+test("Python arena_daemon.py: Simon Says Body, extra-word trim, and consolation prizes", () => {
   const daemonPy = join(rootDir, "games", "textarena", "arena_daemon.py");
   const pyCheck = `
 import importlib.util, os, tempfile
