@@ -532,7 +532,7 @@ def save_sam_lily_state(state: Dict[str, Any], *, force_disk: bool = False) -> N
     if _TURBO_DYADIC_STATE_CACHE is not None and not force_disk:
         _TURBO_DYADIC_STATE_CACHE.update(state)
         return
-    tmp = SAM_LILY_STATE_PATH.with_suffix(".tmp")
+    tmp = SAM_LILY_STATE_PATH.with_name(f"{SAM_LILY_STATE_PATH.stem}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
     tmp.replace(SAM_LILY_STATE_PATH)
 
@@ -2712,7 +2712,7 @@ def save_skill_elo_ladder(state: Dict[str, Any], *, force_disk: bool = False) ->
         return
     p = _skill_elo_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
+    tmp = p.with_name(f"{p.stem}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
     tmp.replace(p)
 
@@ -6288,7 +6288,7 @@ def score_sam_chess_mentions(game_key: str, sam_utterance: str) -> Tuple[int, st
 
 
 def _delta_to_mult_factor(delta: int) -> float:
-    """Multiplicative point factors: ×1.25 win, ×0.80 normal miss, and harsher foul/silence damping (×0.52 foul, ×0.42 severe foul, ×0.35 silence)."""
+    """Multiplicative point factors: ×1.25 win, ×0.80 normal miss, and harsher foul/silence damping (×0.52 foul, ×0.42 severe foul, ×0.25 silence)."""
     if delta >= 10:
         return 1.25
     if delta > 0:
@@ -6297,8 +6297,10 @@ def _delta_to_mult_factor(delta: int) -> float:
         return 1.00
     if delta > -10:
         return round(1.0 / 1.10, 4)  # 0.9091
+    if delta <= -40:
+        return 0.25  # Harsh silence / empty-turn foul (-75% cut + -45 pts, NEVER waived at any Elo!)
     if delta <= -24:
-        return 0.35  # Silence / empty-turn foul (-65% cut!)
+        return 0.35  # Legacy severe foul (-65% cut!)
     if delta <= -20:
         return 0.42  # Severe foul: wrong-POS / 2+ OOV / 3+ repeat / cross-game bleed (-58% cut!)
     if delta <= -11:
@@ -6993,19 +6995,29 @@ class LiveArenaSession:
                 worst_pen = min(bleed_pen, mismatch_pen, -10)
                 delta = min(delta, worst_pen)
 
-        # Progressive Skill-Elo Penalty Gate:
-        #   - Elo < 950  (Beginner):     0% penalties (delta < 0 -> 0 pts / ×1.00; positive teacher target preserved!)
-        #   - 950..1099  (Developing):  25% penalties
-        #   - 1100..1249 (Intermediate): 60% penalties
+        # Unconditional Anti-Silence Enforcement: empty / wordless turns ALWAYS incur -45 pts (×0.25 factor)
+        # across EVERY game and EVERY Skill Elo tier (Beginner <950 Elo waives wrong *spoken* guesses, NEVER silence!).
+        is_silent_foul_turn = spk_tag in ("lily", "sam", "twin") and (not action or not re.search(r"[A-Za-z0-9]", action))
+        if is_silent_foul_turn:
+            delta = min(int(delta), -45)
+            if not verdict_note:
+                verdict_note = "Silence foul (-45 pts / ×0.25 factor): staying silent is strictly penalized at every Elo!"
+            else:
+                verdict_note = re.sub(r"-25\s*pts\s*/\s*×0\.35", "-45 pts / ×0.25", verdict_note)
+
+        # Progressive Skill-Elo Penalty Gate (for spoken attempts only — silence is NEVER waived!):
+        #   - Elo < 950  (Beginner):     0% penalties on spoken misses (delta < 0 -> 0 pts / ×1.00; silence still -45 / ×0.25!)
+        #   - 950..1099  (Developing):  25% penalties on spoken misses
+        #   - 1100..1249 (Intermediate): 60% penalties on spoken misses
         #   - >= 1250    (Mastery):     100% strict signed & multiplicative penalties
         raw_delta = int(delta)
         raw_turn_factor = _delta_to_mult_factor(raw_delta) if spk_tag in ("lily", "sam", "twin") else 1.0
         cur_skill_elo = get_game_skill_elo(self.game_key)
-        pen_scale = skill_elo_penalty_scale(cur_skill_elo) if self.progressive_elo else 1.0
+        pen_scale = 1.0 if is_silent_foul_turn else (skill_elo_penalty_scale(cur_skill_elo) if self.progressive_elo else 1.0)
         if spk_tag in ("lily", "sam", "twin") and raw_delta != 0:
             self.episode_raw_net_delta += raw_delta
 
-        if spk_tag in ("lily", "sam", "twin") and delta < 0 and pen_scale < 1.0:
+        if spk_tag in ("lily", "sam", "twin") and delta < 0 and pen_scale < 1.0 and not is_silent_foul_turn:
             if pen_scale <= 0.0:
                 delta = 0
                 turn_factor = 1.0

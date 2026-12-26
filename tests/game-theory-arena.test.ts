@@ -20,13 +20,18 @@ spec.loader.exec_module(mod)
 
 sess = mod.LiveArenaSession()
 
-# 0. At default Beginner Elo (800 < 950), mismatch incurs 0 penalty while wins earn full +15!
+# 0. At default Beginner Elo (800 < 950), spoken mismatch incurs 0 penalty while silence STILL incurs full -45 pts / ×0.25!
 sess.start_match("gt_coordination")
 sess.step_match()
 sam_b = sess.custom_env.data["sam_choice"]
 other_b = [w for w in sess.custom_env.data["action_words"] if w != sam_b][0]
 mb = sess.step_match(lily_utterance=f"My beginner scaffolded choice is {other_b}!")
-assert mb["score_delta"] == 0 and mb["score_factor"] == 1.0, f"expected 0 penalty below 950 Elo, got {mb}"
+assert mb["score_delta"] == 0 and mb["score_factor"] == 1.0, f"expected 0 penalty on spoken attempt below 950 Elo, got {mb}"
+
+sess.start_match("gt_coordination")
+sess.step_match()
+sil_beg = sess.step_match(lily_utterance="")
+assert sil_beg["score_delta"] == -45 and abs(sil_beg["score_factor"] - 0.25) < 1e-4, f"expected -45 / ×0.25 on silence even at Beginner 800 Elo, got {sil_beg}"
 
 # Set Mastery Elo (1300 >= 1250) to verify full strict penalties
 for gk_m in ("gt_coordination", "gt_anticoordination", "gt_stag_hunt", "gt_iterated_pd", "gt_ultimatum"):
@@ -82,14 +87,14 @@ sess.step_match(user_hint="unfair")
 u2 = sess.step_match(lily_utterance="I reject a zero coin offer!")
 assert u2["score_delta"] == 12, f"expected +12 unfair reject, got {u2}"
 
-# 6. Repeated silence fouls apply both ×0.35 scaling and -25 flat floor with no +10 clamp (strictly goes negative!)
+# 6. Repeated silence fouls apply both ×0.25 scaling and -45 flat floor with no +10 clamp (strictly goes negative!)
 sess_sil = mod.LiveArenaSession()
 pts_seq = [100.0]
 for _ in range(3):
     sess_sil.start_match("gt_coordination")
     sess_sil.step_match()
     s_foul = sess_sil.step_match(lily_utterance="")
-    assert s_foul["score_delta"] == -25 and abs(s_foul["score_factor"] - 0.35) < 1e-4
+    assert s_foul["score_delta"] == -45 and abs(s_foul["score_factor"] - 0.25) < 1e-4, f"expected -45 / ×0.25 silence foul, got {s_foul}"
     pts_seq.append(s_foul["stats"]["score_points"])
 assert pts_seq[1] < pts_seq[0] and pts_seq[2] < pts_seq[1] and pts_seq[3] < pts_seq[2], f"monotonic drop failed: {pts_seq}"
 assert pts_seq[3] < 0, f"expected negative score after 3 silence fouls without +10 floor, got {pts_seq}"

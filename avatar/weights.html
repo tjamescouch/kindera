@@ -254,12 +254,12 @@
     <div class="brand">
       <span style="font-size:16px">🩻</span>
       <span>KINDERA NEURAL CT</span>
-      <span class="brand-badge" id="hdr-model">Biggest-Lily · 943.41M</span>
+      <span class="brand-badge" id="hdr-model">Connecting…</span>
     </div>
     <div class="hdr-stats">
-      <span>Tensors: <b id="hdr-tensors">195</b></span>
-      <span>Total Weights: <b id="hdr-params">943,409,152</b></span>
-      <span>Arch: <b id="hdr-arch">24L × 1792d × 32H (FFN 7168)</b></span>
+      <span>Tensors: <b id="hdr-tensors">—</b></span>
+      <span>Total Weights: <b id="hdr-params">—</b></span>
+      <span>Arch: <b id="hdr-arch">—</b></span>
       <span>Online ΔW Updates: <b id="hdr-updates" style="color:#6ee7b7">0</b></span>
       <span id="hdr-live-pulse" style="color:#38bdf8;font-weight:700">● LIVE STREAM</span>
     </div>
@@ -267,7 +267,7 @@
       <button class="btn active" id="btn-live-poll" title="Continuously refresh active slice while Lily thinks, speaks, and plays">⟳ Live Follow: ON</button>
       <button class="btn" id="btn-bg-play" title="Run or pause background neural game turns while watching the CT Scanner">▶ Background Play</button>
       <button class="btn" id="btn-refresh" title="Reload active tensor slice from live model RAM">↻ Reload</button>
-      <button class="btn" id="btn-ct-impact-toggle" title="Enable or disable live running ΔW norm, total weight norm, and energy impact tracking (off by default)">📊 Impact: Off</button>
+      <button class="btn" id="btn-ct-impact-toggle" title="Enable or disable live running ΔW norm, total weight norm, and spectral energy tracking (off by default)">⚡ Energy &amp; Norm: Off</button>
       <button class="btn" id="btn-reset-dw" title="Reset online ΔW weights back to checkpoint anchor">↺ Reset ΔW</button>
       <button class="btn amber" id="btn-expand-full" title="Toggle between split-screen alongside Lily and full-page CT workstation">⛶ Full Page</button>
       <a href="/" id="hdr-back-link" class="btn amber" title="Return to live voiced game & 3D avatar dashboard">← Game Dashboard</a>
@@ -278,7 +278,7 @@
   <aside id="sidebar-left">
     <div class="sec-hdr">
       <span>CT Series · Parameter Stack</span>
-      <span id="list-count">195</span>
+      <span id="list-count">—</span>
     </div>
     <div id="series-tabs">
       <button class="s-tab active" data-grp="all">All</button>
@@ -323,14 +323,16 @@
       <div class="ctrl-grp">
         <span class="ctrl-lbl" id="slice-axis-lbl">Axial Z</span>
         <button class="btn" id="btn-z-prev" style="padding:1px 6px" title="Previous slice ([)">◀</button>
-        <input id="z-slider" type="range" min="0" max="23" step="1" value="23" style="width:112px" />
+        <input id="z-slider" type="range" min="0" max="10" step="1" value="10" style="width:104px" />
         <button class="btn" id="btn-z-next" style="padding:1px 6px" title="Next slice (])">▶</button>
-        <b id="z-lbl" style="min-width:54px;text-align:center;color:#7dd3fc">L23/23</b>
+        <b id="z-lbl" style="min-width:50px;text-align:center;color:#7dd3fc">—</b>
       </div>
+
+      <button class="btn" id="btn-axial-impact-toggle" style="padding:2px 8px;border-color:rgba(94,234,212,.45);color:#99f6e4" title="Enable or disable live running ΔW norm, total weight norm, and spectral energy tracking (off by default)">⚡ Energy &amp; Norm: Off</button>
 
       <div class="ctrl-grp" id="head-grp" style="opacity:.45">
         <span class="ctrl-lbl">Head</span>
-        <button class="btn" id="btn-head-all" style="padding:1px 6px">All 32</button>
+        <button class="btn" id="btn-head-all" style="padding:1px 6px">All</button>
         <input id="head-slider" type="range" min="-1" max="31" step="1" value="-1" style="width:88px" />
         <b id="head-lbl" style="min-width:42px;text-align:center">Mosaic</b>
       </div>
@@ -366,9 +368,9 @@
       <canvas id="ct-canvas"></canvas>
 
       <div class="dicom-overlay dicom-tl">
-        <div><span class="dicom-hi" id="ov-model">BIGGEST-LILY · 943.41M</span></div>
-        <div>TENSOR: <b id="ov-name">ffn23.W2</b> <span id="ov-shape">[1792 × 7168]</span></div>
-        <div>VOXELS: <span id="ov-numel">12,845,056 float32</span> · <span class="dicom-em" id="ov-res">1:1 FULL RESOLUTION</span></div>
+        <div><span class="dicom-hi" id="ov-model">LOADING MODEL…</span></div>
+        <div>TENSOR: <b id="ov-name">—</b> <span id="ov-shape">[—]</span></div>
+        <div>VOXELS: <span id="ov-numel">—</span> · <span class="dicom-em" id="ov-res">WAITING FOR CATALOG</span></div>
         <div class="dicom-dim" id="ov-note">Axial Transformer Stack</div>
       </div>
 
@@ -1283,33 +1285,48 @@
   }
 
   // --- Fetch Catalog & Binary Float32 Slice --------------------------------
+  let catalogRetryTimer = null;
   async function loadCatalog() {
-    const res = await fetch("/weights/catalog");
-    const data = await res.json();
-    if (!data.ok) return;
-    catalog = data;
-    tensors = data.tensors || [];
+    try {
+      const res = await fetch("/weights/catalog", { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!data || !data.ok) throw new Error("catalog unavailable");
+      if (catalogRetryTimer) {
+        clearTimeout(catalogRetryTimer);
+        catalogRetryTimer = null;
+      }
+      catalog = data;
+      tensors = data.tensors || [];
 
-    document.getElementById("hdr-model").textContent =
-      `${data.persona} · ${(data.total_parameters / 1e6).toFixed(2)}M`;
-    document.getElementById("ov-model").textContent =
-      `${String(data.persona).toUpperCase()} · ${(data.total_parameters / 1e6).toFixed(2)}M`;
-    document.getElementById("hdr-tensors").textContent = String(data.total_tensors);
-    document.getElementById("hdr-params").textContent = data.total_parameters.toLocaleString();
-    document.getElementById("hdr-arch").textContent =
-      `${data.layers}L × ${data.d_model}d × ${data.n_heads}H (FFN ${data.d_ffn})`;
-    document.getElementById("hdr-updates").textContent = String(data.update_count);
+      document.getElementById("hdr-model").textContent =
+        `${data.persona} · ${(data.total_parameters / 1e6).toFixed(2)}M`;
+      document.getElementById("ov-model").textContent =
+        `${String(data.persona).toUpperCase()} · ${(data.total_parameters / 1e6).toFixed(2)}M`;
+      document.getElementById("hdr-tensors").textContent = String(data.total_tensors);
+      document.getElementById("hdr-params").textContent = Number(data.total_parameters || 0).toLocaleString();
+      document.getElementById("hdr-arch").textContent =
+        `${data.layers}L × ${data.d_model}d × ${data.n_heads}H (FFN ${data.d_ffn})`;
+      document.getElementById("hdr-updates").textContent = String(data.update_count);
 
-    const zSlider = document.getElementById("z-slider");
-    zSlider.max = String(Math.max(0, data.layers - 1));
+      const zSlider = document.getElementById("z-slider");
+      zSlider.max = String(Math.max(0, data.layers - 1));
 
-    renderTensorList();
+      renderTensorList();
 
-    if (!activeName) {
-      const preferredAct = `act${data.layers - 1}.resid`;
-      const preferredW = `ffn${data.layers - 1}.W2`;
-      const found = tensors.find((t) => t.name === preferredAct) || tensors.find((t) => t.name === preferredW) || tensors[0];
-      if (found) await selectTensor(found.name, { resetCamera: true, autoWindow: true });
+      if (!activeName || !tensors.some((t) => t.name === activeName)) {
+        const preferredAct = `act${data.layers - 1}.resid`;
+        const preferredW = `ffn${data.layers - 1}.W2`;
+        const found = tensors.find((t) => t.name === preferredAct) || tensors.find((t) => t.name === preferredW) || tensors[0];
+        if (found) await selectTensor(found.name, { resetCamera: true, autoWindow: true });
+      }
+    } catch {
+      if (!catalogRetryTimer) {
+        catalogRetryTimer = setTimeout(() => {
+          catalogRetryTimer = null;
+          void loadCatalog();
+        }, 1500);
+      }
     }
   }
 
@@ -1542,16 +1559,19 @@
         note = `Coronal ZY Multiplanar Reformat across ${meta.rows} Layers at Input Col X=${meta.coord}`;
       } else if (meta.plane === "sagittal") {
         note = `Sagittal ZX Multiplanar Reformat across ${meta.rows} Layers at Output Row Y=${meta.coord}`;
-      } else if (tInfo && [5, 11, 17, 23].includes(tInfo.layer)) {
+      } else if (catalog && catalog.layers === 24 && tInfo && [5, 11, 17, 23].includes(tInfo.layer)) {
         if ((tInfo.group === "Wo" || tInfo.group === "W2") && meta.l2_norm < 1e-4 && meta.mode === "w") {
           note = `Layer ${tInfo.layer}: Step-0 Zero-Residual HyperClone Identity Slice (exact 0.0000 anchor)`;
         } else {
-          note = `Layer ${tInfo.layer}: Interleaved Biggest-Lily Expansion Block`;
+          note = `Layer ${tInfo.layer}: Interleaved Expansion Block`;
         }
       } else if (tInfo && tInfo.is_3d_heads) {
+        const nhNow = (catalog && catalog.n_heads) || 12;
         note = meta.head < 0
-          ? `32-Head Twin-Cloned Attention Mosaic (Heads 0..15 paired with Twin Heads 16..31)`
-          : `Single Attention Head H${meta.head} (Twin partner: H${(meta.head + 16) % 32})`;
+          ? (nhNow === 32
+              ? `32-Head Twin-Cloned Attention Mosaic (Heads 0..15 paired with Twin Heads 16..31)`
+              : `${nhNow}-Head Multi-Head Attention Tensor`)
+          : `Single Attention Head H${meta.head} of ${nhNow}`;
       }
       document.getElementById("ov-note").textContent = note;
 
@@ -2332,14 +2352,16 @@
     try {
       const m = mechPayload || await (await fetch("/mech/state")).json();
       if (!m || !m.ok) return;
-      const btnI = document.getElementById("btn-ct-impact-toggle");
-      const barI = document.getElementById("ct-impact-bar");
       const on = Boolean(m.impact_tracking_enabled);
-      if (btnI) {
-        btnI.dataset.enabled = on ? "1" : "0";
-        btnI.classList.toggle("active", on);
-        btnI.textContent = on ? "📊 Impact: On" : "📊 Impact: Off";
+      for (const bid of ["btn-ct-impact-toggle", "btn-axial-impact-toggle"]) {
+        const bEl = document.getElementById(bid);
+        if (bEl) {
+          bEl.dataset.enabled = on ? "1" : "0";
+          bEl.classList.toggle("active", on);
+          bEl.textContent = on ? "⚡ Energy & Norm: On" : "⚡ Energy & Norm: Off";
+        }
       }
+      const barI = document.getElementById("ct-impact-bar");
       if (barI) {
         if (on && m.impact_metrics) {
           const im = m.impact_metrics;
@@ -2358,21 +2380,26 @@
     } catch {}
   }
 
-  const btnCtImpact = document.getElementById("btn-ct-impact-toggle");
-  if (btnCtImpact) {
-    btnCtImpact.addEventListener("click", async () => {
-      const nextOn = btnCtImpact.dataset.enabled !== "1";
-      const r = await fetch("/mech/impact-tracking", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: nextOn }),
+  for (const bid of ["btn-ct-impact-toggle", "btn-axial-impact-toggle"]) {
+    const bEl = document.getElementById(bid);
+    if (bEl) {
+      bEl.addEventListener("click", async () => {
+        const nextOn = bEl.dataset.enabled !== "1";
+        const r = await fetch("/mech/impact-tracking", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: nextOn }),
+        });
+        if (r.ok) await refreshCtImpactBar(await r.json());
       });
-      if (r.ok) await refreshCtImpactBar(await r.json());
-    });
+    }
   }
   void refreshCtImpactBar();
   window.addEventListener("message", (ev) => {
-    if (ev.data && ev.data.type === "kindera-mech-update") void refreshCtImpactBar();
+    if (ev.data && ev.data.type === "kindera-mech-update") {
+      if (!catalog || !tensors.length) void loadCatalog();
+      void refreshCtImpactBar();
+    }
   });
 
   // Neural Brush UI bindings

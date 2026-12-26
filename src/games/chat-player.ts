@@ -100,13 +100,13 @@ class DirectChatController {
   private turns: DirectChatTurn[] = [
     {
       speaker: "system",
-      text: "Connected directly to Biggest-Lily 943.41M — every reply and spoken word comes 100% from her live neural weights.",
+      text: "Connected directly to Lily's live neural checkpoint — every reply and spoken word comes 100% from her live neural weights.",
       ts: Date.now(),
     },
   ];
   private thinking = false;
   private feedbackScore = 0;
-  private modelLabel = "Biggest-Lily 943.41M";
+  private modelLabel = "Active Lily Checkpoint";
   private preSleepCutoffIdx = 0;
 
   /** Snapshot active working chat turns for synaptic consolidation into weights WITHOUT flushing the KV window! */
@@ -171,7 +171,7 @@ class DirectChatController {
     this.turns = [
       {
         speaker: "system",
-        text: "Connected directly to Biggest-Lily 943.41M — every reply and spoken word comes 100% from her live neural weights (auto-sleep consolidation saved prior context to disk).",
+        text: "Connected directly to Lily's live neural checkpoint — every reply and spoken word comes 100% from her live neural weights (auto-sleep consolidation saved prior context to disk).",
         ts: Date.now(),
       },
     ];
@@ -273,12 +273,15 @@ class DirectChatController {
           : payload.model;
       }
       const rawModelReply = (payload.choices?.[0]?.message?.content || "").replace(/\s+/g, " ").trim();
-      if (!rawModelReply) {
+      if (!rawModelReply || !/[A-Za-z0-9]/.test(rawModelReply)) {
         this.thinking = false;
+        this.feedbackScore = Math.round((this.feedbackScore - 45) * 10) / 10;
+        void applyGameRewardWeightUpdate(-45, "__SILENCE__", 4.6e-4, "Hello! I am right here — let's talk and play together!", 0.25);
         this.turns.push({
           speaker: "system",
-          text: "(Model produced 0 tokens on that turn — no synthetic speech emitted.)",
+          text: "⚠️ Silence foul (-45 pts / ×0.25 factor): 0 spoken words emitted — applied strong negative stop-token penalty to weights.",
           ts: Date.now(),
+          delta: -45,
         });
         const stEmpty = this.getState();
         bodyStream.publishGame(stEmpty);
@@ -313,10 +316,10 @@ class DirectChatController {
       const hasWords = /[A-Za-z]{2,}/.test(reply || "");
       const nonDictWords = hasWords ? findOutOfDictionaryTokens(reply, cleanUser) : [];
       if (!hasWords) {
-        repDelta = -25;
-        this.feedbackScore = Math.round((this.feedbackScore - 25) * 10) / 10;
-        oovNote = "⚠️ Silence foul (-25 pts / ×0.35 factor): empty or silent response penalized.";
-        void applyGameRewardWeightUpdate(-25, "__SILENCE__", 4.0e-4, "Hello! Let's talk and play together.", 0.35);
+        repDelta = -45;
+        this.feedbackScore = Math.round((this.feedbackScore - 45) * 10) / 10;
+        oovNote = "⚠️ Silence foul (-45 pts / ×0.25 factor): empty or silent response penalized.";
+        void applyGameRewardWeightUpdate(-45, "__SILENCE__", 4.6e-4, "Hello! Let's talk and play together.", 0.25);
       } else if (nonDictWords.length > 0) {
         const oovDelta = nonDictWords.length >= 2 ? -22 : -18;
         const oovFactor = nonDictWords.length >= 2 ? 0.42 : 0.52;

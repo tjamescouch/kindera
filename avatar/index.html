@@ -7,7 +7,12 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="alternate icon" href="/favicon.ico" />
 <style>
-  html, body { margin: 0; height: 100%; background: #060a0f; overflow: hidden; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background:
+      radial-gradient(ellipse 46% 54% at calc(var(--split-left, 50vw) * 0.5) 40%, rgba(36, 74, 86, 0.34) 0%, rgba(14, 28, 38, 0.44) 44%, rgba(5, 8, 13, 0.98) 84%),
+      #05080d;
+  }
   #hud {
     position: fixed; left: 14px; bottom: 12px; color: #3f7d7a;
     font: 12px/1.5 ui-monospace, Menlo, monospace; opacity: .75; letter-spacing: .04em;
@@ -134,6 +139,7 @@
   body.ct-tab-open #turbo-banner,
   body.ct-tab-open #zork-worldbar,
   body.ct-tab-open #mech-panel,
+  body.ct-tab-open #rl-eval-strip,
   body.ct-tab-open #chess-board-wrap,
   body.ct-tab-open #zork-log,
   body.ct-tab-open #z-jump-latest,
@@ -143,6 +149,7 @@
   body.ctx-tab-open #turbo-banner,
   body.ctx-tab-open #zork-worldbar,
   body.ctx-tab-open #mech-panel,
+  body.ctx-tab-open #rl-eval-strip,
   body.ctx-tab-open #chess-board-wrap,
   body.ctx-tab-open #zork-log,
   body.ctx-tab-open #z-jump-latest,
@@ -262,18 +269,67 @@
     font: 700 10px ui-monospace, Menlo, monospace; letter-spacing: .1em;
     color: #6ea89f; text-transform: uppercase; white-space: nowrap; margin-left: 2px;
   }
-  #game-mode-select {
-    flex: 1; min-width: 170px; max-width: 340px;
+  #game-mode-select { display: none !important; }
+  #game-picker-wrap {
+    position: relative; flex: 1; min-width: 170px; max-width: 360px;
+  }
+  #game-picker-btn {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
     background: rgba(11, 31, 29, 0.92); color: #d9fff8; border: 1px solid #24685e;
     border-radius: 7px; padding: 5px 10px; font: 600 12px ui-monospace, Menlo, monospace;
-    cursor: pointer; outline: none; transition: border-color .15s, box-shadow .15s;
+    cursor: pointer; outline: none; text-align: left; transition: border-color .15s, box-shadow .15s;
   }
-  #game-mode-select:hover, #game-mode-select:focus {
-    border-color: #2dd4bf; box-shadow: 0 0 10px rgba(45, 212, 191, 0.18);
+  #game-picker-btn:hover, #game-picker-btn:focus, #game-picker-wrap.open #game-picker-btn {
+    border-color: #2dd4bf; box-shadow: 0 0 10px rgba(45, 212, 191, 0.22);
   }
-  #game-mode-select.is-game-active {
+  #game-picker-btn.is-game-active {
     background: rgba(20, 184, 166, 0.18); border-color: #2dd4bf; color: #b2fff2;
   }
+  #game-picker-lbl {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;
+  }
+  #game-picker-pop {
+    display: none; position: absolute; top: calc(100% + 6px); left: 0;
+    width: min(440px, calc(var(--pane-width, 50vw) - 28px)); min-width: 290px;
+    max-height: 72vh; background: #071318; border: 1px solid #2dd4bf;
+    border-radius: 10px; box-shadow: 0 16px 44px rgba(0, 0, 0, 0.82), 0 0 20px rgba(45, 212, 191, 0.18);
+    z-index: 120; flex-direction: column; overflow: hidden;
+  }
+  #game-picker-wrap.open #game-picker-pop { display: flex; }
+  #game-picker-search-wrap {
+    display: flex; align-items: center; gap: 6px; padding: 8px 10px;
+    background: #040b0e; border-bottom: 1px solid #163c37;
+  }
+  #game-picker-search {
+    flex: 1; background: rgba(12, 32, 34, 0.9); color: #ecfeff; border: 1px solid #235c54;
+    border-radius: 6px; padding: 6px 9px; font: 12px ui-monospace, Menlo, monospace; outline: none;
+  }
+  #game-picker-search:focus { border-color: #38bdf8; }
+  #game-picker-cats {
+    display: flex; gap: 4px; flex-wrap: wrap; padding: 6px 10px;
+    background: #050f13; border-bottom: 1px solid #12312d;
+  }
+  .gp-cat {
+    background: rgba(14, 36, 38, 0.72); color: #8ecbc1; border: 1px solid #1b4b44;
+    border-radius: 999px; padding: 2px 8px; font: 600 10.5px ui-monospace, Menlo, monospace;
+    cursor: pointer;
+  }
+  .gp-cat:hover { border-color: #2dd4bf; color: #e6fffb; }
+  .gp-cat.active { background: rgba(45, 212, 191, 0.22); color: #b2fff2; border-color: #2dd4bf; }
+  #game-picker-list {
+    flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 6px 0;
+  }
+  .gp-grp-hdr {
+    padding: 6px 12px 3px; font: 700 10px ui-monospace, Menlo, monospace;
+    color: #7dd3fc; text-transform: uppercase; letter-spacing: .07em; opacity: .88;
+  }
+  .gp-opt {
+    padding: 6px 12px; font: 12px/1.35 ui-monospace, Menlo, monospace; color: #d5f5ef;
+    cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .gp-opt:hover, .gp-opt.kbd-focus { background: rgba(45, 212, 191, 0.16); color: #ffffff; }
+  .gp-opt.selected { background: rgba(20, 184, 166, 0.26); color: #fef08a; font-weight: 700; }
+  .gp-empty { padding: 16px 12px; text-align: center; color: #648da8; font-size: 12px; }
   .g-step-btn {
     background: rgba(14, 36, 34, 0.65); color: #8fd9cd; border: 1px solid #184740;
     border-radius: 6px; padding: 4px 8px; font: 700 11px ui-monospace, Menlo, monospace;
@@ -321,6 +377,67 @@
   .mech-canvas {
     width: 100%; height: 66px; image-rendering: pixelated; border-radius: 4px;
     background: #03060c; border: 1px solid rgba(255,255,255,.07);
+  }
+  /* Chess-Style Cumulative +RL / -RL Evaluation Bar & Advantage Line */
+  #rl-eval-strip {
+    padding: 7px 14px 8px;
+    background: linear-gradient(180deg, rgba(6, 13, 20, 0.96), rgba(4, 9, 15, 0.98));
+    border-bottom: 1px solid rgba(45, 212, 191, 0.24);
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  #rl-eval-hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    font: 600 10.8px/1.2 ui-monospace, Menlo, monospace; color: #cbd5e1;
+  }
+  .rl-tally {
+    display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  }
+  .rl-chip {
+    padding: 1.5px 7px; border-radius: 999px; font-size: 10.5px; border: 1px solid rgba(148,163,184,.28);
+    background: rgba(15, 23, 42, 0.72);
+  }
+  .rl-chip.pos { color: #86efac; border-color: rgba(52, 211, 153, 0.45); background: rgba(6, 62, 46, 0.45); }
+  .rl-chip.neg { color: #fca5a5; border-color: rgba(248, 113, 113, 0.45); background: rgba(88, 18, 28, 0.45); }
+  .rl-chip.net { color: #f8fafc; font-weight: 700; border-color: rgba(125, 211, 252, 0.45); }
+  .rl-move-grade {
+    padding: 1.5px 7px; border-radius: 5px; font-weight: 700; font-size: 10.5px;
+    background: rgba(30, 41, 59, 0.8); color: #94a3b8; border: 1px solid rgba(148,163,184,.25);
+  }
+  #rl-chess-bar {
+    position: relative; height: 15px; width: 100%; border-radius: 4px; overflow: hidden;
+    background: linear-gradient(90deg, #1e2430 0%, #2b1620 100%);
+    border: 1px solid rgba(148, 163, 184, 0.36);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65);
+  }
+  #rl-chess-white-fill {
+    height: 100%; width: 50%;
+    background: linear-gradient(90deg, #e2e8f0 0%, #f8fafc 65%, #a7f3d0 100%);
+    transition: width 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #rl-chess-midtick {
+    position: absolute; top: 0; bottom: 0; left: 50%; width: 1.5px;
+    transform: translateX(-50%); background: rgba(251, 191, 36, 0.85); pointer-events: none; z-index: 2;
+  }
+  #rl-chess-score-lbl {
+    position: absolute; top: 50%; left: 7px; transform: translateY(-50%);
+    font: 800 10.5px/1 ui-monospace, Menlo, monospace; color: #0f172a;
+    z-index: 3; pointer-events: none; letter-spacing: .02em;
+  }
+  #rl-chess-score-lbl.neg-lead {
+    left: auto; right: 7px; color: #fecaca;
+  }
+  #rl-eval-line-wrap {
+    position: relative; width: 100%; height: 42px;
+    background: #04080e; border: 1px solid rgba(56, 189, 248, 0.20); border-radius: 5px; overflow: hidden;
+  }
+  #rl-eval-line-cv {
+    width: 100%; height: 100%; display: block; cursor: crosshair;
+  }
+  #rl-eval-tooltip {
+    display: none; position: absolute; top: 3px; left: 8px; pointer-events: none;
+    background: rgba(4, 10, 18, 0.92); color: #e2f1fc; border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 4px; padding: 1.5px 6px; font: 600 10px/1.3 ui-monospace, Menlo, monospace;
+    white-space: nowrap; max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis;
   }
   #turbo-banner {
     display: none; margin: 0; padding: 6px 14px; background: linear-gradient(90deg, rgba(16,185,129,.18), rgba(245,158,11,.16));
@@ -495,6 +612,27 @@
   <div id="game-tabs">
     <button class="g-tab active" data-mode="chat" title="Chat directly face-to-face with Voiced Biggest-Lily (Default)">💬 Chat</button>
     <span class="game-select-lbl">Game:</span>
+    <div id="game-picker-wrap">
+      <button type="button" id="game-picker-btn" aria-haspopup="listbox" aria-expanded="false" title="Search & switch games, preschool sets, game theory, or training corpora (press / to search)">
+        <span id="game-picker-lbl">💬 Direct Chat (Face-to-Face)</span>
+        <span style="opacity:.7;font-size:10.5px">🔍 ▾</span>
+      </button>
+      <div id="game-picker-pop" role="dialog" aria-label="Search games and corpora">
+        <div id="game-picker-search-wrap">
+          <span style="font-size:12px;opacity:.75">🔍</span>
+          <input id="game-picker-search" type="text" placeholder="Type to filter 34 games &amp; corpora (e.g. first word, corpora, stag, chess)…" autocomplete="off" />
+        </div>
+        <div id="game-picker-cats">
+          <button type="button" class="gp-cat active" data-gpcat="all">All</button>
+          <button type="button" class="gp-cat" data-gpcat="preschool">Words &amp; Preschool</button>
+          <button type="button" class="gp-cat" data-gpcat="gt">Game Theory</button>
+          <button type="button" class="gp-cat" data-gpcat="lang">Vocab &amp; Math</button>
+          <button type="button" class="gp-cat" data-gpcat="corpora">Corpora</button>
+          <button type="button" class="gp-cat" data-gpcat="worlds">Worlds &amp; Zork</button>
+        </div>
+        <div id="game-picker-list" role="listbox"></div>
+      </div>
+    </div>
     <select id="game-mode-select" aria-label="Select game, preschool set, or timed training corpus">
       <optgroup label="Direct Conversation">
         <option value="chat" selected>💬 Direct Chat (Face-to-Face)</option>
@@ -636,12 +774,12 @@
   </div>
   <div id="mech-panel">
     <div id="mech-topbar">
-      <span>🧠 <b id="m-title">Biggest-Lily 943.41M</b> (<span id="m-arch">24L × 1792d × 32H</span>)</span>
+      <span>🧠 <b id="m-title">Lily Neural Engine</b> (<span id="m-arch">loading…</span>)</span>
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
         <span class="m-pill" id="m-updates">Updates: 0</span>
         <span class="m-pill" id="m-reward">Last r: 0.0</span>
         <span class="m-pill" id="m-norm">‖ΔW‖_F: 0.00000</span>
-        <button class="z-cand-btn" id="m-impact-toggle-btn" title="Enable or disable live running ΔW norm, total weight norm, and energy impact tracking (off by default)" style="padding:1px 8px;font-size:10.5px;border-color:rgba(148,163,184,.35);color:#cbd5e1">📊 Impact: Off</button>
+        <button class="z-cand-btn" id="m-impact-toggle-btn" title="Enable or disable live running ΔW norm, total weight norm, and energy impact tracking (off by default)" style="padding:1px 8px;font-size:10.5px;border-color:rgba(94,234,212,.45);color:#99f6e4">⚡ Energy &amp; Norm: Off</button>
         <button class="z-cand-btn" id="m-reset-btn" title="Reset live weights back to checkpoint anchor" style="padding:1px 8px;font-size:10.5px">↺ Reset ΔW</button>
       </div>
     </div>
@@ -673,6 +811,28 @@
       </div>
     </div>
     <div id="m-tokens" style="font-size:10.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Top next BPE tokens: awaiting turn…</div>
+  </div>
+  <div id="rl-eval-strip" title="Chess-style cumulative Positive (+RL) vs Negative (-RL) Reinforcement Learning evaluation bar &amp; trajectory">
+    <div id="rl-eval-hdr">
+      <div style="display:flex;align-items:center;gap:6px">
+        <span style="color:#f8fafc;font-weight:700">♟️ RL EVAL</span>
+        <span class="rl-move-grade" id="rl-last-grade">0.00 · Even</span>
+      </div>
+      <div class="rl-tally">
+        <span class="rl-chip pos" id="rl-pos-chip">+RL: +0.0 (0)</span>
+        <span class="rl-chip neg" id="rl-neg-chip">−RL: -0.0 (0)</span>
+        <span class="rl-chip net" id="rl-net-chip">Eval: 0.00</span>
+      </div>
+    </div>
+    <div id="rl-chess-bar">
+      <div id="rl-chess-white-fill" style="width:50%"></div>
+      <div id="rl-chess-midtick" title="0.00 Neutral RL Balance"></div>
+      <span id="rl-chess-score-lbl">0.00</span>
+    </div>
+    <div id="rl-eval-line-wrap">
+      <canvas id="rl-eval-line-cv" width="480" height="42"></canvas>
+      <div id="rl-eval-tooltip"></div>
+    </div>
   </div>
   <div id="chess-board-wrap" style="display:none;padding:8px 14px;border-bottom:1px solid rgba(111,220,203,.16);background:rgba(7,14,22,.72);align-items:center;gap:14px;flex-wrap:wrap"></div>
   <div id="zork-log"></div>
@@ -741,9 +901,14 @@ function syncRendererViewport() {
   camera.updateProjectionMatrix();
   renderer.setSize(Math.max(1, w), innerHeight);
 }
-const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 100);
-camera.position.set(0, 0, 4.2); // frames the built-in face; reframed if/when a VRM mesh loads
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.08, 100);
+camera.position.set(0, 0, 4.2); // frames the built-in face; reframed to 85mm portrait FOV when VRM loads
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 renderer.domElement.style.position = "fixed";
@@ -776,14 +941,568 @@ renderer.domElement.addEventListener("dblclick", () => {
   orbitControls.update();
 });
 
-// --- lights --------------------------------------------------------------
-// Tuned for the built-in teal face's own emissive glow (its actual "lighting" is
-// mostly the material's emissive color, this just keeps it from reading as flat).
-// A dropped-in VRM mesh gets these too for now — likely wants its own tuning pass
-// once a real one is in (still deferred, see notes).
-scene.add(new THREE.AmbientLight(0x0a2b2a, 1.4));
-const key = new THREE.PointLight(0x7fffe8, 1.6, 20); key.position.set(2, 2.5, 3.5); scene.add(key);
-const rim = new THREE.PointLight(0x0e7c7b, 1.1, 20); rim.position.set(-3, -1, -2); scene.add(rim);
+// --- lights & procedural studio PMREM environment -------------------------
+const primitiveLights = new THREE.Group();
+primitiveLights.add(new THREE.AmbientLight(0x0a2b2a, 1.4));
+const key = new THREE.PointLight(0x7fffe8, 1.6, 20); key.position.set(2, 2.5, 3.5); primitiveLights.add(key);
+const rim = new THREE.PointLight(0x0e7c7b, 1.1, 20); rim.position.set(-3, -1, -2); primitiveLights.add(rim);
+scene.add(primitiveLights);
+
+function buildStudioEnvironment(glRenderer) {
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x0b1118);
+  const mkPanel = (color, intensity, w, h, pos, look) => {
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(intensity),
+      side: THREE.DoubleSide,
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    m.position.set(pos[0], pos[1], pos[2]);
+    m.lookAt(look[0], look[1], look[2]);
+    envScene.add(m);
+  };
+  // Studio light tent: warm key softbox, cool fill softbox, top diffuser, warm floor bounce, crisp eye catchlights
+  mkPanel(0xfff3e6, 2.6, 4.2, 3.4, [2.6, 2.1, 3.2], [0, 1.4, 0]);
+  mkPanel(0xd4e8ff, 1.25, 4.4, 3.4, [-3.0, 1.6, 2.6], [0, 1.4, 0]);
+  mkPanel(0xf5f0ea, 1.35, 5.0, 5.0, [0.0, 4.5, 0.8], [0, 1.4, 0]);
+  mkPanel(0xffe8d6, 0.55, 5.0, 5.0, [0.0, -1.5, 1.2], [0, 1.4, 0]);
+  mkPanel(0x7ee8dc, 1.55, 3.2, 2.4, [2.2, 2.0, -3.2], [0, 1.4, 0]);
+  mkPanel(0xffdfc2, 1.65, 3.2, 2.4, [-2.0, 2.4, -3.0], [0, 1.4, 0]);
+  // Dedicated high-intensity catchlight cards for crisp specular reflections on the eyes
+  mkPanel(0xffffff, 7.5, 0.55, 0.55, [0.85, 1.85, 2.4], [0, 1.5, 0]);
+  mkPanel(0xe6f4ff, 3.8, 0.32, 0.32, [-0.95, 1.38, 2.3], [0, 1.5, 0]);
+  const pmrem = new THREE.PMREMGenerator(glRenderer);
+  const rt = pmrem.fromScene(envScene, 0.035);
+  pmrem.dispose();
+  return rt.texture;
+}
+const studioEnvTexture = buildStudioEnvironment(renderer);
+
+let cachedMicroDetailNormal = null;
+function getMicroDetailNormalMap() {
+  if (cachedMicroDetailNormal) return cachedMicroDetailNormal;
+  const sz = 128;
+  const data = new Uint8Array(sz * sz * 4);
+  let seed = 1337;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const h = new Float32Array(sz * sz);
+  for (let i = 0; i < h.length; i++) h[i] = rnd();
+  for (let y = 0; y < sz; y++) {
+    for (let x = 0; x < sz; x++) {
+      const xm = (x - 1 + sz) % sz, xp = (x + 1) % sz;
+      const ym = (y - 1 + sz) % sz, yp = (y + 1) % sz;
+      const dx = (h[y * sz + xp] - h[y * sz + xm]) * 0.45;
+      const dy = (h[yp * sz + x] - h[ym * sz + x]) * 0.45;
+      const idx = (y * sz + x) * 4;
+      data[idx] = Math.round(clamp(0.5 + dx, 0, 1) * 255);
+      data[idx + 1] = Math.round(clamp(0.5 + dy, 0, 1) * 255);
+      data[idx + 2] = 255;
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, sz, sz, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(22, 22);
+  tex.needsUpdate = true;
+  cachedMicroDetailNormal = tex;
+  return tex;
+}
+
+/**
+ * Curved Cubic PN-Triangle SkinnedMesh Subdivider (Vlachos et al. 2001).
+ *
+ * Smoothly subdivides low-poly VRM body/suit/hair/skin meshes 1->4 per level along their
+ * C1 cubic surface curvature while preserving UV seams (via welded-3D-position smooth normals),
+ * 4-bone skeletal skinning weights (`skinIndex` + `skinWeight`), and VRM morph targets!
+ */
+function subdivideGeometryCurvedPNOnce(geo, curvature = 0.88, weldNormalsAcrossSeams = true) {
+  const posAttr = geo.getAttribute("position");
+  const nrmAttr = geo.getAttribute("normal");
+  if (!posAttr || !nrmAttr) return geo;
+
+  const V = posAttr.count;
+  const srcIdx = geo.index ? geo.index.array : null;
+  const triCount = (srcIdx ? srcIdx.length : V) / 3;
+  if (triCount < 1 || triCount > 160000) return geo;
+
+  const uvAttr = geo.getAttribute("uv");
+  const siAttr = geo.getAttribute("skinIndex");
+  const swAttr = geo.getAttribute("skinWeight");
+  const morphPosList = (geo.morphAttributes && Array.isArray(geo.morphAttributes.position))
+    ? geo.morphAttributes.position
+    : null;
+
+  // 1. Build welded 3D position -> smooth averaged unit normal so UV seams never crack!
+  const weldMap = new Map();
+  const vertToWeld = new Int32Array(V);
+  const weldNx = [];
+  const weldNy = [];
+  const weldNz = [];
+  for (let i = 0; i < V; i++) {
+    const qx = Math.round(posAttr.getX(i) * 20000);
+    const qy = Math.round(posAttr.getY(i) * 20000);
+    const qz = Math.round(posAttr.getZ(i) * 20000);
+    const key = `${qx},${qy},${qz}`;
+    let wid = weldMap.get(key);
+    if (wid === undefined) {
+      wid = weldNx.length;
+      weldMap.set(key, wid);
+      weldNx.push(0);
+      weldNy.push(0);
+      weldNz.push(0);
+    }
+    vertToWeld[i] = wid;
+    weldNx[wid] += nrmAttr.getX(i);
+    weldNy[wid] += nrmAttr.getY(i);
+    weldNz[wid] += nrmAttr.getZ(i);
+  }
+  for (let w = 0; w < weldNx.length; w++) {
+    const len = Math.hypot(weldNx[w], weldNy[w], weldNz[w]) || 1;
+    weldNx[w] /= len;
+    weldNy[w] /= len;
+    weldNz[w] /= len;
+  }
+
+  // Upper bound on new vertices: V + 3 * triCount (typically V + 1.5 * triCount)
+  const maxV = V + triCount * 3;
+  const outPos = new Float32Array(maxV * 3);
+  const outNrm = new Float32Array(maxV * 3);
+  const outUv = uvAttr ? new Float32Array(maxV * 2) : null;
+  const outSi = siAttr ? new Uint16Array(maxV * 4) : null;
+  const outSw = swAttr ? new Float32Array(maxV * 4) : null;
+  const outMorphs = morphPosList ? morphPosList.map(() => new Float32Array(maxV * 3)) : null;
+
+  for (let i = 0; i < V; i++) {
+    const i3 = i * 3;
+    outPos[i3] = posAttr.getX(i);
+    outPos[i3 + 1] = posAttr.getY(i);
+    outPos[i3 + 2] = posAttr.getZ(i);
+    const wid = vertToWeld[i];
+    if (weldNormalsAcrossSeams) {
+      outNrm[i3] = weldNx[wid];
+      outNrm[i3 + 1] = weldNy[wid];
+      outNrm[i3 + 2] = weldNz[wid];
+    } else {
+      outNrm[i3] = nrmAttr.getX(i);
+      outNrm[i3 + 1] = nrmAttr.getY(i);
+      outNrm[i3 + 2] = nrmAttr.getZ(i);
+    }
+    if (outUv) {
+      outUv[i * 2] = uvAttr.getX(i);
+      outUv[i * 2 + 1] = uvAttr.getY(i);
+    }
+    if (outSi && outSw) {
+      const i4 = i * 4;
+      outSi[i4] = siAttr.getX(i); outSi[i4 + 1] = siAttr.getY(i); outSi[i4 + 2] = siAttr.getZ(i); outSi[i4 + 3] = siAttr.getW(i);
+      outSw[i4] = swAttr.getX(i); outSw[i4 + 1] = swAttr.getY(i); outSw[i4 + 2] = swAttr.getZ(i); outSw[i4 + 3] = swAttr.getW(i);
+    }
+    if (outMorphs) {
+      for (let m = 0; m < morphPosList.length; m++) {
+        const ma = morphPosList[m];
+        outMorphs[m][i3] = ma.getX(i);
+        outMorphs[m][i3 + 1] = ma.getY(i);
+        outMorphs[m][i3 + 2] = ma.getZ(i);
+      }
+    }
+  }
+
+  let nextV = V;
+  const edgeCache = new Map();
+  const tmpJ = new Int32Array(8);
+  const tmpW = new Float32Array(8);
+
+  function getMidVertex(a, b) {
+    const lo = a < b ? a : b;
+    const hi = a < b ? b : a;
+    const eKey = lo * V + hi;
+    const hit = edgeCache.get(eKey);
+    if (hit !== undefined) return hit;
+
+    const id = nextV++;
+    const a3 = a * 3, b3 = b * 3, id3 = id * 3;
+    const pax = outPos[a3], pay = outPos[a3 + 1], paz = outPos[a3 + 2];
+    const pbx = outPos[b3], pby = outPos[b3 + 1], pbz = outPos[b3 + 2];
+    const wa = vertToWeld[a], wb = vertToWeld[b];
+    const nax = weldNx[wa], nay = weldNy[wa], naz = weldNz[wa];
+    const nbx = weldNx[wb], nby = weldNy[wb], nbz = weldNz[wb];
+
+    const ndot = clamp(nax * nbx + nay * nby + naz * nbz, 0, 1);
+    const effCurv = curvature * ndot;
+    const dx = pbx - pax, dy = pby - pay, dz = pbz - paz;
+    const wab = dx * nax + dy * nay + dz * naz;
+    const wba = (-dx) * nbx + (-dy) * nby + (-dz) * nbz;
+
+    // Exact Cubic PN-Triangle midpoint: 0.5*(Pa + Pb) - (effCurv/8)*(wab*Na + wba*Nb)
+    const k8 = effCurv * 0.125;
+    outPos[id3]     = 0.5 * (pax + pbx) - k8 * (wab * nax + wba * nbx);
+    outPos[id3 + 1] = 0.5 * (pay + pby) - k8 * (wab * nay + wba * nby);
+    outPos[id3 + 2] = 0.5 * (paz + pbz) - k8 * (wab * naz + wba * nbz);
+
+    let mnx = nax + nbx, mny = nay + nby, mnz = naz + nbz;
+    const mnLen = Math.hypot(mnx, mny, mnz) || 1;
+    outNrm[id3] = mnx / mnLen;
+    outNrm[id3 + 1] = mny / mnLen;
+    outNrm[id3 + 2] = mnz / mnLen;
+
+    if (outUv) {
+      const a2 = a * 2, b2 = b * 2, id2 = id * 2;
+      outUv[id2] = 0.5 * (outUv[a2] + outUv[b2]);
+      outUv[id2 + 1] = 0.5 * (outUv[a2 + 1] + outUv[b2 + 1]);
+    }
+
+    if (outSi && outSw) {
+      let nUnique = 0;
+      const a4 = a * 4, b4 = b * 4, id4 = id * 4;
+      for (let k = 0; k < 4; k++) {
+        const ja = outSi[a4 + k], waVal = outSw[a4 + k] * 0.5;
+        if (waVal > 1e-6) {
+          let found = -1;
+          for (let u = 0; u < nUnique; u++) if (tmpJ[u] === ja) { found = u; break; }
+          if (found >= 0) tmpW[found] += waVal;
+          else { tmpJ[nUnique] = ja; tmpW[nUnique] = waVal; nUnique++; }
+        }
+        const jb = outSi[b4 + k], wbVal = outSw[b4 + k] * 0.5;
+        if (wbVal > 1e-6) {
+          let found = -1;
+          for (let u = 0; u < nUnique; u++) if (tmpJ[u] === jb) { found = u; break; }
+          if (found >= 0) tmpW[found] += wbVal;
+          else { tmpJ[nUnique] = jb; tmpW[nUnique] = wbVal; nUnique++; }
+        }
+      }
+      // Selection-sort top 4 bone weights
+      for (let s = 0; s < Math.min(4, nUnique); s++) {
+        let best = s;
+        for (let r = s + 1; r < nUnique; r++) if (tmpW[r] > tmpW[best]) best = r;
+        if (best !== s) {
+          const tj = tmpJ[s]; tmpJ[s] = tmpJ[best]; tmpJ[best] = tj;
+          const tw = tmpW[s]; tmpW[s] = tmpW[best]; tmpW[best] = tw;
+        }
+      }
+      let wSum = 0;
+      const lim = Math.min(4, nUnique);
+      for (let s = 0; s < lim; s++) wSum += tmpW[s];
+      const invSum = wSum > 1e-8 ? (1 / wSum) : 0;
+      for (let s = 0; s < 4; s++) {
+        outSi[id4 + s] = s < lim ? tmpJ[s] : 0;
+        outSw[id4 + s] = s < lim ? tmpW[s] * invSum : (s === 0 && lim === 0 ? 1 : 0);
+      }
+    }
+
+    if (outMorphs) {
+      for (let m = 0; m < outMorphs.length; m++) {
+        const arr = outMorphs[m];
+        arr[id3]     = 0.5 * (arr[a3]     + arr[b3]);
+        arr[id3 + 1] = 0.5 * (arr[a3 + 1] + arr[b3 + 1]);
+        arr[id3 + 2] = 0.5 * (arr[a3 + 2] + arr[b3 + 2]);
+      }
+    }
+
+    edgeCache.set(eKey, id);
+    return id;
+  }
+
+  const outIndices = new Uint32Array(triCount * 12);
+  let ptr = 0;
+  for (let t = 0; t < triCount; t++) {
+    const t3 = t * 3;
+    const i0 = srcIdx ? srcIdx[t3] : t3;
+    const i1 = srcIdx ? srcIdx[t3 + 1] : t3 + 1;
+    const i2 = srcIdx ? srcIdx[t3 + 2] : t3 + 2;
+    const m01 = getMidVertex(i0, i1);
+    const m12 = getMidVertex(i1, i2);
+    const m20 = getMidVertex(i2, i0);
+
+    outIndices[ptr++] = i0;  outIndices[ptr++] = m01; outIndices[ptr++] = m20;
+    outIndices[ptr++] = i1;  outIndices[ptr++] = m12; outIndices[ptr++] = m01;
+    outIndices[ptr++] = i2;  outIndices[ptr++] = m20; outIndices[ptr++] = m12;
+    outIndices[ptr++] = m01; outIndices[ptr++] = m12; outIndices[ptr++] = m20;
+  }
+
+  // Recompute smooth area-weighted normals welded across 3D positions so zero polygon facets remain!
+  if (weldNormalsAcrossSeams) {
+    const wMap2 = new Map();
+    const v2w = new Int32Array(nextV);
+    const accX = [], accY = [], accZ = [];
+    for (let i = 0; i < nextV; i++) {
+      const i3 = i * 3;
+      const k = `${Math.round(outPos[i3] * 20000)},${Math.round(outPos[i3 + 1] * 20000)},${Math.round(outPos[i3 + 2] * 20000)}`;
+      let wid = wMap2.get(k);
+      if (wid === undefined) {
+        wid = accX.length;
+        wMap2.set(k, wid);
+        accX.push(0); accY.push(0); accZ.push(0);
+      }
+      v2w[i] = wid;
+    }
+    const newTriCount = outIndices.length / 3;
+    for (let t = 0; t < newTriCount; t++) {
+      const a = outIndices[t * 3] * 3, b = outIndices[t * 3 + 1] * 3, c = outIndices[t * 3 + 2] * 3;
+      const e1x = outPos[b] - outPos[a], e1y = outPos[b + 1] - outPos[a + 1], e1z = outPos[b + 2] - outPos[a + 2];
+      const e2x = outPos[c] - outPos[a], e2y = outPos[c + 1] - outPos[a + 1], e2z = outPos[c + 2] - outPos[a + 2];
+      const fnx = e1y * e2z - e1z * e2y;
+      const fny = e1z * e2x - e1x * e2z;
+      const fnz = e1x * e2y - e1y * e2x;
+      const wa = v2w[outIndices[t * 3]], wb = v2w[outIndices[t * 3 + 1]], wc = v2w[outIndices[t * 3 + 2]];
+      accX[wa] += fnx; accY[wa] += fny; accZ[wa] += fnz;
+      accX[wb] += fnx; accY[wb] += fny; accZ[wb] += fnz;
+      accX[wc] += fnx; accY[wc] += fny; accZ[wc] += fnz;
+    }
+    for (let w = 0; w < accX.length; w++) {
+      const l = Math.hypot(accX[w], accY[w], accZ[w]) || 1;
+      accX[w] /= l; accY[w] /= l; accZ[w] /= l;
+    }
+    for (let i = 0; i < nextV; i++) {
+      const wid = v2w[i], i3 = i * 3;
+      outNrm[i3] = accX[wid]; outNrm[i3 + 1] = accY[wid]; outNrm[i3 + 2] = accZ[wid];
+    }
+  }
+
+  const nextGeo = new THREE.BufferGeometry();
+  nextGeo.setAttribute("position", new THREE.BufferAttribute(outPos.subarray(0, nextV * 3), 3));
+  nextGeo.setAttribute("normal", new THREE.BufferAttribute(outNrm.subarray(0, nextV * 3), 3));
+  if (outUv) nextGeo.setAttribute("uv", new THREE.BufferAttribute(outUv.subarray(0, nextV * 2), 2));
+  if (outSi) nextGeo.setAttribute("skinIndex", new THREE.BufferAttribute(outSi.subarray(0, nextV * 4), 4));
+  if (outSw) nextGeo.setAttribute("skinWeight", new THREE.BufferAttribute(outSw.subarray(0, nextV * 4), 4));
+  nextGeo.setIndex(new THREE.BufferAttribute(outIndices, 1));
+
+  if (outMorphs && morphPosList) {
+    nextGeo.morphTargetsRelative = !!geo.morphTargetsRelative;
+    nextGeo.morphAttributes.position = outMorphs.map((arr, idx) => {
+      const ba = new THREE.BufferAttribute(arr.subarray(0, nextV * 3), 3);
+      ba.name = morphPosList[idx].name || "";
+      return ba;
+    });
+  }
+  nextGeo.computeBoundingBox();
+  nextGeo.computeBoundingSphere();
+  return nextGeo;
+}
+
+function subdivideMeshCurvedPN(mesh, levels = 1, curvature = 0.88, weldSeams = true) {
+  if (!mesh || !mesh.geometry || mesh.userData?.pnSubdivided) return;
+  let g = mesh.geometry;
+  for (let lv = 0; lv < levels; lv++) {
+    const nextG = subdivideGeometryCurvedPNOnce(g, curvature, weldSeams);
+    if (nextG !== g && lv > 0) g.dispose();
+    g = nextG;
+  }
+  if (g !== mesh.geometry) {
+    const oldG = mesh.geometry;
+    mesh.geometry = g;
+    oldG.dispose();
+  }
+  mesh.userData = mesh.userData || {};
+  mesh.userData.pnSubdivided = levels;
+}
+
+function upgradeVrmMaterials(v) {
+  const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy?.() || 8);
+  const eyeCorneaClones = [];
+
+  v.scene.traverse((obj) => {
+    if (!obj.isMesh || !obj.material || obj.userData?.isCorneaOverlay) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const upgraded = mats.map((m) => {
+      const mName = String(m.name || "").toLowerCase();
+      const oName = String(obj.name || "").toLowerCase();
+      const tag = mName + " " + oName;
+
+      for (const tk of ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap"]) {
+        if (m[tk]) {
+          m[tk].anisotropy = maxAniso;
+          m[tk].needsUpdate = true;
+        }
+      }
+
+      // 1. Face & skin surface: 4x curved PN-triangles + soft matte subsurface wrap finish (zero glossy plastic shine!)
+      if (mName.includes("human.body") || oName === "base") {
+        subdivideMeshCurvedPN(obj, 1, 0.86, true);
+        const phys = new THREE.MeshPhysicalMaterial({
+          name: m.name,
+          map: m.map || null,
+          color: new THREE.Color(0xfffaf7),
+          roughness: 0.89,
+          metalness: 0.0,
+          ior: 1.36,
+          clearcoat: 0.0,
+          specularIntensity: 0.10,
+          sheen: 0.12,
+          sheenRoughness: 0.90,
+          sheenColor: new THREE.Color(0xffdfd4),
+          normalMap: m.normalMap || getMicroDetailNormalMap(),
+          normalScale: m.normalMap ? new THREE.Vector2(0.75, 0.75) : new THREE.Vector2(0.024, 0.024),
+          envMapIntensity: 0.30,
+        });
+        phys.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            "float dotNL = saturate( dot( geometryNormal, directLight.direction ) );",
+            "float rawNL = dot( geometryNormal, directLight.direction );\n" +
+            "float dotNL = saturate( rawNL );\n" +
+            "float wrapNL = saturate( ( rawNL + 0.34 ) / 1.34 );\n" +
+            "vec3 sssTint = vec3( 0.90, 0.28, 0.20 ) * saturate( wrapNL - dotNL ) * 0.42;"
+          ).replace(
+            "reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );",
+            "reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor ) + directLight.color * sssTint * material.diffuseColor;"
+          );
+        };
+        phys.customProgramCacheKey = () => "kindera-sss-v1";
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        return phys;
+      }
+
+      // 2. Dual-shell eye material: inner iris writes solid depth; outer cornea overlay renders glossy catchlights
+      if (mName.includes("green_eyes") || tag.includes("high-poly")) {
+        const irisMat = new THREE.MeshPhysicalMaterial({
+          name: m.name + "_iris",
+          map: m.map || null,
+          color: new THREE.Color(0xffffff),
+          transparent: false,
+          alphaTest: 0.5,
+          depthWrite: true,
+          side: THREE.FrontSide,
+          roughness: 0.14,
+          metalness: 0.0,
+          ior: 1.38,
+          clearcoat: 0.90,
+          clearcoatRoughness: 0.035,
+          envMapIntensity: 1.45,
+        });
+        obj.receiveShadow = true;
+
+        const corneaMat = new THREE.MeshPhysicalMaterial({
+          name: m.name + "_cornea",
+          map: m.map || null,
+          color: new THREE.Color(0xffffff),
+          transparent: true,
+          depthWrite: false,
+          side: THREE.FrontSide,
+          roughness: 0.02,
+          metalness: 0.0,
+          ior: 1.376,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.015,
+          specularIntensity: 1.45,
+          envMapIntensity: 2.15,
+        });
+        corneaMat.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            "#include <map_fragment>",
+            "#include <map_fragment>\n" +
+            "if ( diffuseColor.a > 0.5 ) discard;\n" +
+            "diffuseColor.rgb = vec3( 0.02 );\n" +
+            "diffuseColor.a = 0.025;"
+          ).replace(
+            "#include <opaque_fragment>",
+            "float fres = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.4 );\n" +
+            "float specLum = dot( outgoingLight, vec3( 0.3333 ) );\n" +
+            "float outAlpha = clamp( 0.02 + fres * 0.32 + specLum * 0.95, 0.0, 0.96 );\n" +
+            "gl_FragColor = vec4( outgoingLight / max( outAlpha, 0.06 ), outAlpha );"
+          );
+        };
+        corneaMat.customProgramCacheKey = () => "kindera-cornea-v1";
+        eyeCorneaClones.push({ srcMesh: obj, corneaMat });
+        return irisMat;
+      }
+
+      // 3. Hair material: 4x curved PN-triangle crown smoothing + MSAA alpha-to-coverage bangs + soft matte finish
+      if (tag.includes("hair") || tag.includes("bob") || tag.includes("bangs")) {
+        subdivideMeshCurvedPN(obj, 1, 0.72, false);
+        const hairMat = new THREE.MeshPhysicalMaterial({
+          name: m.name,
+          map: m.map || null,
+          normalMap: m.normalMap || null,
+          normalScale: new THREE.Vector2(0.75, 0.75),
+          roughness: 0.88,
+          metalness: 0.0,
+          clearcoat: 0.0,
+          specularIntensity: 0.12,
+          sheen: 0.16,
+          sheenRoughness: 0.84,
+          sheenColor: new THREE.Color(0xc97b52),
+          alphaTest: 0.33,
+          alphaToCoverage: true,
+          side: THREE.DoubleSide,
+          envMapIntensity: 0.28,
+        });
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        return hairMat;
+      }
+
+      // 4. Eyebrows & eyelashes: pure matte feathered alpha sorting
+      if (tag.includes("eyebrow") || tag.includes("eyelash")) {
+        const lashMat = new THREE.MeshStandardMaterial({
+          name: m.name,
+          map: m.map || null,
+          normalMap: m.normalMap || null,
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          roughness: 0.95,
+          metalness: 0.0,
+          envMapIntensity: 0.20,
+        });
+        obj.renderOrder = 3;
+        return lashMat;
+      }
+
+      // 5. Tailored suit & body silhouette: 16x (2-level: 4,192 -> 67,072 tris!) curved PN-triangle smoothing + pure matte fabric
+      if (tag.includes("suit") || tag.includes("cloth")) {
+        subdivideMeshCurvedPN(obj, 2, 0.90, true);
+        const suitMat = new THREE.MeshPhysicalMaterial({
+          name: m.name,
+          map: m.map || null,
+          normalMap: m.normalMap || null,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          roughness: 0.94,
+          metalness: 0.0,
+          clearcoat: 0.0,
+          specularIntensity: 0.06,
+          sheen: 0.12,
+          sheenRoughness: 0.92,
+          sheenColor: new THREE.Color(0xc8d8e6),
+          envMapIntensity: 0.24,
+        });
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        return suitMat;
+      }
+
+      // 6. Teeth & interior mouth: damp specular highlight without over-bright ambient glow
+      if (tag.includes("teeth") || tag.includes("tongue")) {
+        return new THREE.MeshPhysicalMaterial({
+          name: m.name,
+          map: m.map || null,
+          roughness: 0.28,
+          metalness: 0.0,
+          clearcoat: 0.45,
+          clearcoatRoughness: 0.16,
+          envMapIntensity: 0.38,
+        });
+      }
+
+      return m;
+    });
+    obj.material = Array.isArray(obj.material) ? upgraded : upgraded[0];
+  });
+
+  // Attach synchronized SkinnedMesh cornea domes sharing the exact skeleton of the eyes
+  for (const { srcMesh, corneaMat } of eyeCorneaClones) {
+    let overlay;
+    if (srcMesh.isSkinnedMesh) {
+      overlay = new THREE.SkinnedMesh(srcMesh.geometry, corneaMat);
+      overlay.bind(srcMesh.skeleton, srcMesh.bindMatrix);
+    } else {
+      overlay = new THREE.Mesh(srcMesh.geometry, corneaMat);
+    }
+    overlay.name = srcMesh.name + "_cornea_overlay";
+    overlay.userData = { isCorneaOverlay: true };
+    overlay.frustumCulled = false;
+    overlay.renderOrder = 4;
+    if (srcMesh.parent) srcMesh.parent.add(overlay);
+  }
+}
 
 // --- the interface --------------------------------------------------------
 // Kaldera's affect stream reduces to FIVE weighted expression channels (happy/
@@ -1071,6 +1790,7 @@ function ensureTwinVrmLoaded() {
       VRMUtils.removeUnnecessaryVertices(gltf.scene);
       VRMUtils.combineSkeletons(gltf.scene);
       vt.scene.traverse((o) => { o.frustumCulled = false; });
+      upgradeVrmMaterials(vt);
       vt.scene.position.set(0.27, 0, -0.04);
       vt.scene.rotation.y = -0.20;
       vt.scene.visible = twinOnStage;
@@ -1128,6 +1848,9 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
       VRMUtils.removeUnnecessaryVertices(gltf.scene);
       VRMUtils.combineSkeletons(gltf.scene);
       v.scene.traverse((o) => { o.frustumCulled = false; });
+      upgradeVrmMaterials(v);
+      scene.environment = studioEnvTexture;
+      primitiveLights.visible = false;
       scene.add(v.scene);
       vrm = v;
       primitiveFace.setVisible(false);
@@ -1144,25 +1867,55 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
       if (headBone) {
         const headPos = new THREE.Vector3();
         headBone.getWorldPosition(headPos);
-        camera.position.set(0, headPos.y - 0.14, headPos.z + FACING * 1.15);
-        orbitControls.target.set(0, headPos.y - 0.14, headPos.z);
+        // 85mm portrait prime lens (25.5 deg vertical FOV) for flattering proportions without wide-angle distortion
+        camera.fov = 25.5;
+        camera.updateProjectionMatrix();
+        camera.position.set(0, headPos.y - 0.115, headPos.z + FACING * 1.62);
+        orbitControls.target.set(0, headPos.y - 0.125, headPos.z);
         orbitControls.update();
         defaultCamPos.copy(camera.position);
         defaultCamTarget.copy(orbitControls.target);
-        gazeBase.set(0, headPos.y, headPos.z + FACING * 0.90);
+        gazeBase.set(0, headPos.y, headPos.z + FACING * 1.35);
         gazeTargetObj.position.copy(gazeBase);
         twinGazeTargetObj.position.copy(gazeBase);
 
-        const hemi = new THREE.HemisphereLight(0xe8f4f2, 0x141a1e, 1.0);
+        const hemi = new THREE.HemisphereLight(0xf6f2ee, 0x18222c, 0.48);
         scene.add(hemi);
-        const meshKey = new THREE.DirectionalLight(0xfff1e0, 2.2);
-        meshKey.position.set(0.7, headPos.y + 0.5, headPos.z + FACING * 1.4);
-        meshKey.target.position.set(0, headPos.y - 0.2, headPos.z);
+
+        const meshKey = new THREE.DirectionalLight(0xfff4ea, 1.92);
+        meshKey.position.set(0.82, headPos.y + 0.56, headPos.z + FACING * 1.48);
+        meshKey.target.position.set(0, headPos.y - 0.14, headPos.z);
+        meshKey.castShadow = true;
+        meshKey.shadow.mapSize.set(2048, 2048);
+        meshKey.shadow.camera.near = 0.3;
+        meshKey.shadow.camera.far = 4.2;
+        meshKey.shadow.camera.left = -0.55;
+        meshKey.shadow.camera.right = 0.55;
+        meshKey.shadow.camera.top = 0.55;
+        meshKey.shadow.camera.bottom = -0.65;
+        meshKey.shadow.bias = -0.0003;
+        meshKey.shadow.normalBias = 0.007;
+        meshKey.shadow.radius = 3.2;
         scene.add(meshKey, meshKey.target);
-        const meshFill = new THREE.DirectionalLight(0xbfe8e2, 0.7);
-        meshFill.position.set(-0.9, headPos.y + 0.1, headPos.z + FACING * 1.2);
-        meshFill.target.position.set(0, headPos.y - 0.2, headPos.z);
+
+        const meshFill = new THREE.DirectionalLight(0xd4e8ff, 0.58);
+        meshFill.position.set(-1.05, headPos.y + 0.10, headPos.z + FACING * 1.25);
+        meshFill.target.position.set(0, headPos.y - 0.16, headPos.z);
         scene.add(meshFill, meshFill.target);
+
+        const hairRim = new THREE.DirectionalLight(0xffdfc2, 1.15);
+        hairRim.position.set(-0.38, headPos.y + 0.58, headPos.z - FACING * 1.25);
+        hairRim.target.position.set(0, headPos.y - 0.06, headPos.z);
+        scene.add(hairRim, hairRim.target);
+
+        const tealEdge = new THREE.DirectionalLight(0x7ee8dc, 0.52);
+        tealEdge.position.set(0.92, headPos.y + 0.18, headPos.z - FACING * 1.10);
+        tealEdge.target.position.set(0, headPos.y - 0.12, headPos.z);
+        scene.add(tealEdge, tealEdge.target);
+
+        const chinBounce = new THREE.PointLight(0xffeadb, 0.32, 2.8);
+        chinBounce.position.set(0, headPos.y - 0.52, headPos.z + FACING * 0.72);
+        scene.add(chinBounce);
       }
       if (vrm.lookAt) vrm.lookAt.target = gazeTargetObj;
       if (twinOnStage) ensureTwinVrmLoaded();
@@ -2253,6 +3006,7 @@ function setWorkspaceView(view) {
       gSel0.value = currentMode;
       gSel0.classList.toggle("is-game-active", currentMode !== "chat");
     }
+    if (typeof syncSearchableGamePickerButton === "function") syncSearchableGamePickerButton(currentMode);
   }
   applySplitRatio(splitRatio);
 }
@@ -2309,6 +3063,7 @@ function setActiveTabUI(mode, forceExitCt = false) {
       gSel.value = mode;
       gSel.classList.toggle("is-game-active", mode !== "chat");
     }
+    if (typeof syncSearchableGamePickerButton === "function") syncSearchableGamePickerButton(mode);
   }
   const isChat = mode === "chat";
   const isCorpus = String(mode || "").startsWith("corpus_");
@@ -2447,7 +3202,7 @@ async function switchToGameMode(nextMode) {
       title: nextMode.replace("corpus_", "").toUpperCase() + " CORPUS · TIMED STUDY",
       icon: "📚",
       badge: nextMode.replace("corpus_", ""),
-      provenance: "Connecting to live 943.41M corpus trainer…",
+      provenance: "Connecting to live corpus trainer…",
       targetDurationSec: savedCorpusSeconds,
       remainingSec: 0,
       totalSecondsTrained: 0,
@@ -2465,8 +3220,170 @@ for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
   btn.addEventListener("click", () => void switchToGameMode(btn.getAttribute("data-mode")));
 }
 document.getElementById("game-mode-select")?.addEventListener("change", (e) => {
+  if (typeof syncSearchableGamePickerButton === "function") syncSearchableGamePickerButton(e.target.value);
   void switchToGameMode(e.target.value);
 });
+
+// --- Searchable Game & Corpora Combobox Popover ---
+const gpWrap = document.getElementById("game-picker-wrap");
+const gpBtn = document.getElementById("game-picker-btn");
+const gpLbl = document.getElementById("game-picker-lbl");
+const gpPop = document.getElementById("game-picker-pop");
+const gpSearch = document.getElementById("game-picker-search");
+const gpList = document.getElementById("game-picker-list");
+const gpSelect = document.getElementById("game-mode-select");
+let gpActiveCat = "all";
+let gpFocusIdx = 0;
+let gpVisibleItems = [];
+
+function classifyGamePickerCat(groupLabel, val) {
+  const g = String(groupLabel || "").toLowerCase();
+  const v = String(val || "").toLowerCase();
+  if (v.startsWith("corpus_") || g.includes("corpora")) return "corpora";
+  if (v.startsWith("gt_") || g.includes("game theory")) return "gt";
+  if (v.startsWith("preschool_") || v.startsWith("repeat_") || v === "word_count" || g.includes("preschool")) return "preschool";
+  if (["telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle"].includes(v)) return "lang";
+  if (["chat", "sam_and_lily"].includes(v)) return "chat";
+  return "worlds";
+}
+
+function syncSearchableGamePickerButton(modeVal) {
+  if (!gpSelect || !gpLbl || !gpBtn) return;
+  const opt = Array.from(gpSelect.options).find((o) => o.value === modeVal) || gpSelect.selectedOptions?.[0];
+  if (opt) gpLbl.textContent = opt.textContent.trim();
+  gpBtn.classList.toggle("is-game-active", modeVal !== "chat");
+}
+
+function renderGamePickerList() {
+  if (!gpSelect || !gpList) return;
+  const q = (gpSearch?.value || "").trim().toLowerCase();
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+  gpList.innerHTML = "";
+  gpVisibleItems = [];
+
+  for (const grp of gpSelect.querySelectorAll("optgroup")) {
+    const grpLabel = grp.getAttribute("label") || "";
+    const matchedOpts = [];
+    for (const opt of grp.querySelectorAll("option")) {
+      const val = opt.value;
+      const txt = (opt.textContent || "").trim();
+      const cat = classifyGamePickerCat(grpLabel, val);
+      if (gpActiveCat !== "all" && cat !== gpActiveCat) continue;
+      const hay = `${txt} ${val} ${grpLabel}`.toLowerCase();
+      if (tokens.length && !tokens.every((tk) => hay.includes(tk))) continue;
+      matchedOpts.push({ val, txt });
+    }
+    if (!matchedOpts.length) continue;
+    const hdr = document.createElement("div");
+    hdr.className = "gp-grp-hdr";
+    hdr.textContent = grpLabel;
+    gpList.appendChild(hdr);
+
+    for (const item of matchedOpts) {
+      const row = document.createElement("div");
+      const idx = gpVisibleItems.length;
+      row.className = "gp-opt" + (item.val === currentMode ? " selected" : "");
+      row.setAttribute("role", "option");
+      row.dataset.val = item.val;
+      row.textContent = item.txt;
+      row.addEventListener("mouseenter", () => {
+        gpFocusIdx = idx;
+        updateGpKbdHighlight();
+      });
+      row.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        chooseGameFromPicker(item.val);
+      });
+      gpList.appendChild(row);
+      gpVisibleItems.push({ val: item.val, el: row });
+    }
+  }
+
+  if (!gpVisibleItems.length) {
+    const emp = document.createElement("div");
+    emp.className = "gp-empty";
+    emp.textContent = "No matching games or corpora found.";
+    gpList.appendChild(emp);
+    gpFocusIdx = -1;
+  } else {
+    const selIdx = gpVisibleItems.findIndex((x) => x.val === currentMode);
+    gpFocusIdx = q ? 0 : Math.max(0, selIdx);
+    updateGpKbdHighlight();
+  }
+}
+
+function updateGpKbdHighlight() {
+  gpVisibleItems.forEach((it, idx) => it.el.classList.toggle("kbd-focus", idx === gpFocusIdx));
+  if (gpFocusIdx >= 0 && gpVisibleItems[gpFocusIdx]) {
+    gpVisibleItems[gpFocusIdx].el.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function openGamePicker(open) {
+  if (!gpWrap || !gpBtn) return;
+  const next = typeof open === "boolean" ? open : !gpWrap.classList.contains("open");
+  gpWrap.classList.toggle("open", next);
+  gpBtn.setAttribute("aria-expanded", next ? "true" : "false");
+  if (next) {
+    if (gpSearch) gpSearch.value = "";
+    renderGamePickerList();
+    setTimeout(() => gpSearch?.focus(), 0);
+  }
+}
+
+function chooseGameFromPicker(val) {
+  openGamePicker(false);
+  if (gpSelect) gpSelect.value = val;
+  syncSearchableGamePickerButton(val);
+  void switchToGameMode(val);
+}
+
+gpBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  openGamePicker();
+});
+gpPop?.addEventListener("click", (e) => e.stopPropagation());
+gpPop?.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
+document.querySelectorAll("#game-picker-cats .gp-cat").forEach((cBtn) => {
+  cBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    gpActiveCat = cBtn.getAttribute("data-gpcat") || "all";
+    document.querySelectorAll("#game-picker-cats .gp-cat").forEach((b) => b.classList.toggle("active", b === cBtn));
+    renderGamePickerList();
+    gpSearch?.focus();
+  });
+});
+gpSearch?.addEventListener("input", () => renderGamePickerList());
+gpSearch?.addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    if (gpVisibleItems.length) { gpFocusIdx = (gpFocusIdx + 1) % gpVisibleItems.length; updateGpKbdHighlight(); }
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    if (gpVisibleItems.length) { gpFocusIdx = (gpFocusIdx - 1 + gpVisibleItems.length) % gpVisibleItems.length; updateGpKbdHighlight(); }
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    if (gpFocusIdx >= 0 && gpVisibleItems[gpFocusIdx]) chooseGameFromPicker(gpVisibleItems[gpFocusIdx].val);
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    openGamePicker(false);
+  }
+});
+document.addEventListener("click", () => {
+  if (gpWrap?.classList.contains("open")) openGamePicker(false);
+});
+window.addEventListener("keydown", (e) => {
+  if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    const tag = (document.activeElement?.tagName || "").toUpperCase();
+    if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT" && !document.activeElement?.isContentEditable) {
+      e.preventDefault();
+      if (ctTabActive || ctxTabActive) setWorkspaceView("game");
+      openGamePicker(true);
+    }
+  }
+});
+syncSearchableGamePickerButton(currentMode);
 document.getElementById("game-prev-btn")?.addEventListener("click", () => {
   const idx = Math.max(0, ALL_GAME_MODES.indexOf(currentMode));
   const prev = ALL_GAME_MODES[(idx - 1 + ALL_GAME_MODES.length) % ALL_GAME_MODES.length];
@@ -2569,6 +3486,213 @@ function drawDivergingMatrix(canvas, mat, palette = "signed") {
   ctx2d.putImageData(img, 0, 0);
 }
 
+let latestRlHistory = [];
+let rlHoverIdx = -1;
+
+function classifyRlMoveGrade(delta) {
+  const d = Number(delta || 0);
+  if (d >= 15) return { tag: "!! Brilliant +RL", bg: "rgba(6, 95, 70, 0.78)", col: "#6ee7b7", bdr: "#10b981" };
+  if (d >= 9)  return { tag: "! Great +RL", bg: "rgba(13, 92, 82, 0.72)", col: "#99f6e4", bdr: "#2dd4bf" };
+  if (d > 0.05) return { tag: "✓ Good +RL", bg: "rgba(20, 83, 45, 0.62)", col: "#bbf7d0", bdr: "#22c55e" };
+  if (d <= -38) return { tag: "?? Blunder (Silence)", bg: "rgba(127, 29, 29, 0.85)", col: "#fecaca", bdr: "#ef4444" };
+  if (d <= -16) return { tag: "? Mistake −RL", bg: "rgba(124, 45, 18, 0.78)", col: "#fed7aa", bdr: "#f97316" };
+  if (d < -0.05) return { tag: "?! Inaccuracy −RL", bg: "rgba(113, 63, 18, 0.72)", col: "#fef08a", bdr: "#eab308" };
+  return { tag: "0.00 · Even", bg: "rgba(30, 41, 59, 0.8)", col: "#cbd5e1", bdr: "rgba(148,163,184,.3)" };
+}
+
+function drawRlEvaluationSparkline() {
+  const cv = document.getElementById("rl-eval-line-cv");
+  if (!cv) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const rect = cv.getBoundingClientRect();
+  const cssW = Math.max(200, Math.round(rect.width || 480));
+  const cssH = Math.max(32, Math.round(rect.height || 42));
+  if (cv.width !== Math.round(cssW * dpr) || cv.height !== Math.round(cssH * dpr)) {
+    cv.width = Math.round(cssW * dpr);
+    cv.height = Math.round(cssH * dpr);
+  }
+  const ctx = cv.getContext("2d");
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  const midY = cssH * 0.5;
+  // Subtle Lichess upper (light) / lower (dark) background split
+  ctx.fillStyle = "rgba(241, 245, 249, 0.035)";
+  ctx.fillRect(0, 0, cssW, midY);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+  ctx.fillRect(0, midY, cssW, midY);
+
+  // Dashed 0.00 center balance line
+  ctx.strokeStyle = "rgba(251, 191, 36, 0.42)";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(0, midY);
+  ctx.lineTo(cssW, midY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const pts = [{ e: 0, d: 0, u: 0, lbl: "Start (0.00)" }, ...latestRlHistory];
+  if (pts.length <= 1) {
+    ctx.fillStyle = "rgba(148, 163, 184, 0.65)";
+    ctx.font = "10.5px ui-monospace, Menlo, monospace";
+    ctx.fillText("Play a turn, give +/- feedback, or Zip games to plot live +RL / -RL evaluation curve…", 10, midY + 3.5);
+    ctx.restore();
+    return;
+  }
+
+  let maxAbsE = 2.0;
+  for (const p of pts) maxAbsE = Math.max(maxAbsE, Math.abs(Number(p.e || 0)));
+  const padX = 8, padY = 5;
+  const plotW = Math.max(20, cssW - padX * 2);
+  const halfH = Math.max(10, midY - padY);
+  const xOf = (i) => padX + (i / Math.max(1, pts.length - 1)) * plotW;
+  // Soft hyperbolic scaling so small swings are crisp and huge runs never clip flat
+  const yOf = (eVal) => {
+    const norm = Math.tanh(Number(eVal || 0) / (maxAbsE * 0.85)) / Math.tanh(1 / 0.85);
+    return midY - clamp(norm, -1, 1) * halfH;
+  };
+
+  // Positive advantage fill (above 0.00 midline -> ivory/mint)
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, cssW, midY);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), midY);
+  for (let i = 0; i < pts.length; i++) ctx.lineTo(xOf(i), yOf(pts[i].e));
+  ctx.lineTo(xOf(pts.length - 1), midY);
+  ctx.closePath();
+  const posGrad = ctx.createLinearGradient(0, 0, 0, midY);
+  posGrad.addColorStop(0, "rgba(167, 243, 208, 0.52)");
+  posGrad.addColorStop(1, "rgba(241, 245, 249, 0.12)");
+  ctx.fillStyle = posGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // Negative advantage fill (below 0.00 midline -> crimson)
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, midY, cssW, midY);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), midY);
+  for (let i = 0; i < pts.length; i++) ctx.lineTo(xOf(i), yOf(pts[i].e));
+  ctx.lineTo(xOf(pts.length - 1), midY);
+  ctx.closePath();
+  const negGrad = ctx.createLinearGradient(0, midY, 0, cssH);
+  negGrad.addColorStop(0, "rgba(248, 113, 113, 0.14)");
+  negGrad.addColorStop(1, "rgba(239, 68, 68, 0.52)");
+  ctx.fillStyle = negGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // Crisp chess evaluation trajectory line
+  ctx.strokeStyle = "#f1f5f9";
+  ctx.lineWidth = 1.75;
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    const px = xOf(i), py = yOf(pts[i].e);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  // Step impulse dots (+RL emerald, -RL crimson)
+  const stride = Math.max(1, Math.floor(pts.length / 48));
+  for (let i = 1; i < pts.length; i++) {
+    const d = Number(pts[i].d || 0);
+    const isLast = i === pts.length - 1;
+    const isHover = i === rlHoverIdx;
+    if (!isLast && !isHover && Math.abs(d) < 20 && (i % stride !== 0)) continue;
+    const px = xOf(i), py = yOf(pts[i].e);
+    ctx.beginPath();
+    ctx.arc(px, py, isHover ? 4.2 : (isLast ? 3.5 : 2.1), 0, Math.PI * 2);
+    ctx.fillStyle = d > 0 ? "#34d399" : (d < 0 ? "#f87171" : "#cbd5e1");
+    ctx.fill();
+    if (isLast || isHover) {
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function renderChessRlEvaluation(rl) {
+  if (!rl) return;
+  const posPts = Number(rl.pos_points ?? 0);
+  const negPts = Number(rl.neg_points ?? 0);
+  const posCnt = Number(rl.pos_count ?? 0);
+  const negCnt = Number(rl.neg_count ?? 0);
+  const evalPawns = Number(rl.eval_pawns ?? 0);
+  const whitePct = clamp(Number(rl.white_pct ?? 50), 2, 98);
+  const lastDelta = Number(rl.last_delta ?? 0);
+
+  const fillEl = document.getElementById("rl-chess-white-fill");
+  const scoreLbl = document.getElementById("rl-chess-score-lbl");
+  const posChip = document.getElementById("rl-pos-chip");
+  const negChip = document.getElementById("rl-neg-chip");
+  const netChip = document.getElementById("rl-net-chip");
+  const gradeEl = document.getElementById("rl-last-grade");
+
+  const fmtSign = (v) => (v > 0 ? "+" : "") + v.toFixed(2);
+  if (fillEl) fillEl.style.width = `${whitePct.toFixed(2)}%`;
+  if (scoreLbl) {
+    scoreLbl.textContent = fmtSign(evalPawns);
+    scoreLbl.classList.toggle("neg-lead", whitePct < 38);
+  }
+  if (posChip) posChip.textContent = `+RL: +${posPts.toFixed(1)} (${posCnt})`;
+  if (negChip) negChip.textContent = `−RL: -${negPts.toFixed(1)} (${negCnt})`;
+  if (netChip) {
+    netChip.textContent = `Eval: ${fmtSign(evalPawns)}`;
+    netChip.style.color = evalPawns > 0.05 ? "#86efac" : (evalPawns < -0.05 ? "#fca5a5" : "#f8fafc");
+  }
+  if (gradeEl) {
+    const gr = classifyRlMoveGrade(lastDelta);
+    const dStr = Math.abs(lastDelta) > 0.05 ? ` (${lastDelta > 0 ? "+" : ""}${lastDelta.toFixed(1)})` : "";
+    gradeEl.textContent = `${gr.tag}${dStr}`;
+    gradeEl.style.background = gr.bg;
+    gradeEl.style.color = gr.col;
+    gradeEl.style.borderColor = gr.bdr;
+  }
+
+  latestRlHistory = Array.isArray(rl.history) ? rl.history : [];
+  drawRlEvaluationSparkline();
+}
+
+(() => {
+  const cv = document.getElementById("rl-eval-line-cv");
+  const tip = document.getElementById("rl-eval-tooltip");
+  if (!cv || !tip) return;
+  cv.addEventListener("pointermove", (e) => {
+    if (!latestRlHistory.length) return;
+    const r = cv.getBoundingClientRect();
+    const u = clamp((e.clientX - r.left - 8) / Math.max(1, r.width - 16), 0, 1);
+    const ptsCount = latestRlHistory.length + 1;
+    const idx = Math.round(u * (ptsCount - 1));
+    rlHoverIdx = idx;
+    drawRlEvaluationSparkline();
+    if (idx <= 0) {
+      tip.textContent = "Step #0 · Eval 0.00 (checkpoint anchor)";
+    } else {
+      const item = latestRlHistory[idx - 1];
+      const d = Number(item.d || 0);
+      const ev = Number(item.e || 0);
+      tip.textContent = `#${item.u} · ${d >= 0 ? "+" : ""}${d.toFixed(1)} RL (×${Number(item.f || 1).toFixed(2)}) → Eval ${ev >= 0 ? "+" : ""}${ev.toFixed(2)} · ${item.lbl || ""}`;
+    }
+    tip.style.display = "block";
+  });
+  cv.addEventListener("pointerleave", () => {
+    rlHoverIdx = -1;
+    tip.style.display = "none";
+    drawRlEvaluationSparkline();
+  });
+  window.addEventListener("resize", () => drawRlEvaluationSparkline());
+})();
+
 function renderMechInterp(m) {
   if (!m || !m.ok) return;
   const nParamsNum = Number(m.parameters) || 201940480;
@@ -2622,6 +3746,7 @@ function renderMechInterp(m) {
   // Show cumulative ΔW (or step ΔW if first step) so plastic structure visibly accumulates!
   const dwMat = (m.update_count > 0 && m.delta_w_matrix) ? m.delta_w_matrix : m.step_delta_w_matrix;
   drawDivergingMatrix(document.getElementById("cv-dw"), dwMat, "delta");
+  if (m.rl_eval) renderChessRlEvaluation(m.rl_eval);
 
   if (Array.isArray(m.top_tokens) && m.top_tokens.length) {
     const tStr = m.top_tokens.map((t) => `'${t.token}' ${(t.prob * 100).toFixed(1)}%`).join(" · ");
@@ -2833,7 +3958,7 @@ function renderCorpusState(st) {
         `</div>` +
         `<div style="font-size:11.5px;color:#e2f1fc;background:rgba(8,18,28,.7);padding:6px 9px;border-radius:6px;margin-bottom:7px;border-left:3px solid #2dd4bf">` +
           `<div>🧪 <b>Post-Run Probe:</b> "${escapeHtml(ts.lilyProbePrompt)}"</div>` +
-          `<div style="color:#7fffe8;margin-top:2px">👧 <b>Lily (943M):</b> "${escapeHtml(ts.lilyProbeReply)}"</div>` +
+          `<div style="color:#7fffe8;margin-top:2px">👧 <b>Lily:</b> "${escapeHtml(ts.lilyProbeReply)}"</div>` +
         `</div>` +
         (Array.isArray(ts.sampleTraces) && ts.sampleTraces.length
           ? `<div style="display:grid;gap:5px">` +
@@ -2923,7 +4048,7 @@ function renderChatState(st) {
   zMoves.textContent = `Turns: ${turns.length}`;
 
   zwLbl1.textContent = "🧠 Active Brain:";
-  zInv.textContent = `${st.modelLabel || "Biggest-Lily 943.41M"} (auto-hot-reloading latest DiLoCo checkpoint)`;
+  zInv.textContent = `${st.modelLabel || "Active Lily Checkpoint"} (auto-hot-reloading latest DiLoCo checkpoint)`;
   zwLbl2.textContent = "📜 Context:";
   zRobjs.textContent = `${st.charCount ?? 0} / ${st.maxChars ?? 10000} chars in sliding window`;
   zwLbl3.textContent = "🌱 Active Prompt:";
@@ -2949,7 +4074,7 @@ function renderChatState(st) {
       return `<div class="z-entry"><div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
     }
     if (t.speaker === "twin") {
-      return `<div class="z-entry"><div class="z-sam" style="margin:0;border-left-color:#c084fc;color:#e9d5ff">👯‍♀️🔊 <b>${escapeHtml(t.name || "Lily's Twin (943M)")}:</b> "${escapeHtml(t.text)}"</div></div>`;
+      return `<div class="z-entry"><div class="z-sam" style="margin:0;border-left-color:#c084fc;color:#e9d5ff">👯‍♀️🔊 <b>${escapeHtml(t.name || "Lily's Twin")}:</b> "${escapeHtml(t.text)}"</div></div>`;
     }
     return `<div class="z-entry"><div class="z-ref">ℹ️ ${escapeHtml(t.text)}</div></div>`;
   }).join("");
@@ -3044,7 +4169,7 @@ function renderChessBoardCard(b) {
         `<div style="height:100%;width:${rungPct}%;background:linear-gradient(90deg,#38bdf8,#a855f7)"></div>` +
       `</div>` +
       `<div>📡 <b>Adviser:</b> <span style="color:#e9d5ff">${escapeHtml(brainSrc)}</span></div>` +
-      `<div>🤍 <b>Lily (943M Hand):</b> <span style="color:#6ee7b7">${escapeHtml(wUci || "ready")}</span> · Eval <b>${cp >= 0 ? "+" + cp : cp} cp</b> · 🖤 <b>Engine:</b> <span style="color:#fcd34d">${escapeHtml(bUci || "waiting")}</span></div>` +
+      `<div>🤍 <b>Lily (Hand):</b> <span style="color:#6ee7b7">${escapeHtml(wUci || "ready")}</span> · Eval <b>${cp >= 0 ? "+" + cp : cp} cp</b> · 🖤 <b>Engine:</b> <span style="color:#fcd34d">${escapeHtml(bUci || "waiting")}</span></div>` +
     `</div>`;
 }
 
@@ -3107,7 +4232,7 @@ function renderArenaState(st) {
       return `<div class="z-entry"><div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
     }
     if (t.speaker === "twin") {
-      return `<div class="z-entry"><div class="z-sam" style="margin:0;border-left-color:#c084fc;color:#e9d5ff">👯‍♀️🔊 <b>${escapeHtml(t.name || "Lily's Twin (943M)")}:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
+      return `<div class="z-entry"><div class="z-sam" style="margin:0;border-left-color:#c084fc;color:#e9d5ff">👯‍♀️🔊 <b>${escapeHtml(t.name || "Lily's Twin")}:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
     }
     if (t.speaker === "sam") {
       const spkIcon = String(t.name || "").includes("Twin") ? "👯‍♀️🔊" : "🕵️🔊";
@@ -3521,10 +4646,19 @@ function frame() {
   const effAa = aa * (1 - sleepBlend);
 
   if (vrm) {
+    // Gentle resting attentiveness + subtle prosodic facial articulation while speaking
+    const negAffect = clamp(curExpr.sad + curExpr.angry, 0, 1);
+    const speechSmileMod = speaking ? (0.14 + 0.12 * Math.sin(t * 5.7)) * clamp(effAa * 1.8, 0, 1) : 0;
+    const speechBrowMod = speaking ? (0.10 + 0.08 * Math.sin(t * 3.9 + 0.8)) * clamp(effAa * 1.6, 0, 1) : 0;
     for (const name of EXPR_NAMES) {
-      const baseVal = name === "relaxed"
-        ? lerp(curExpr[name], 0.72, sleepBlend)
+      let baseVal = name === "relaxed"
+        ? lerp(Math.max(curExpr[name], 0.22 * (1 - negAffect)), 0.72, sleepBlend)
         : curExpr[name] * (1 - 0.85 * sleepBlend);
+      if (name === "happy") {
+        baseVal = Math.max(baseVal, (0.09 * (1 - negAffect) + speechSmileMod) * (1 - sleepBlend));
+      } else if (name === "surprised") {
+        baseVal = clamp(baseVal + speechBrowMod * (1 - sleepBlend), 0, 1);
+      }
       vrm.expressionManager?.setValue(name, baseVal * EXPR_DAMP);
     }
     vrm.expressionManager?.setValue("aa", effAa);
