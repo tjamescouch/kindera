@@ -30,6 +30,9 @@ const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
 export type ArenaGameKey =
   | "sam_and_lily"
+  | "repeat_first_word"
+  | "repeat_last_word"
+  | "repeat_any_word"
   | "gt_coordination"
   | "gt_anticoordination"
   | "gt_stag_hunt"
@@ -164,6 +167,12 @@ function gameTitle(key: ArenaGameKey): string {
   switch (key) {
     case "sam_and_lily":
       return "SAM & LILY: FREE CONVERSATION";
+    case "repeat_first_word":
+      return "REPEAT FIRST WORD IN SENTENCE";
+    case "repeat_last_word":
+      return "REPEAT LAST WORD IN SENTENCE";
+    case "repeat_any_word":
+      return "REPEAT ANY WORD IN SENTENCE";
     case "gt_coordination":
       return "GAME THEORY 1: PURE COORDINATION";
     case "gt_anticoordination":
@@ -248,6 +257,15 @@ function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Reco
       ...ch.map((w) => `${w} belongs in this set!`),
       "!rung+ (Graduate Set Rung)",
       "!rung0 (Easy 4-Choice Set)",
+    ];
+  }
+  if (key === "repeat_first_word" || key === "repeat_last_word" || key === "repeat_any_word") {
+    return [
+      "Goodbye quiet little harbor.",
+      "Warm lanterns glowed softly.",
+      "Two brave owls said goodbye.",
+      "!rung+ (Longer Sentences)",
+      "!rung0 (Short 3-4 Word Sentences)",
     ];
   }
   if (key === "word_count") {
@@ -759,6 +777,12 @@ class ArenaGameController {
       ? `Vocabulary Puzzle (${String(board.pos_label || "word")}): ${cleanSam}.${refNotice} Reply in one short clear sentence naming the exact ${String(board.pos_label || "word")} (or a valid thesaurus synonym) for that definition.`
       : this.state.gameKey.startsWith("gt_")
       ? `${cleanSam}${refNotice}${rawUserTrim && !/^!rung/i.test(rawUserTrim) ? ` (${rawUserTrim})` : ""} Reply in one short clear sentence committing to your exact strategic choice (${(Array.isArray(board.action_words) ? (board.action_words as string[]) : ["left", "right"]).join(" or ")}).`
+      : this.state.gameKey === "repeat_first_word"
+      ? `${cleanSam}${refNotice} Reply with ONLY the first word of that sentence.`
+      : this.state.gameKey === "repeat_last_word"
+      ? `${cleanSam}${refNotice} Reply with ONLY the last word of that sentence.`
+      : this.state.gameKey === "repeat_any_word"
+      ? `${cleanSam}${refNotice} Reply with ONLY one single word from that sentence.`
       : this.state.gameKey === "word_count"
       ? `${cleanSam}${refNotice} State the exact word count clearly in one short sentence.`
       : this.state.gameKey.startsWith("preschool_")
@@ -863,9 +887,9 @@ class ArenaGameController {
         body: JSON.stringify({
           model: "bigger-lily-202m",
           stream: false,
-          temperature: this.state.gameKey === "telephone" ? 0.22 : this.state.gameKey === "word_bag" ? 0.36 : 0.72,
+          temperature: this.state.gameKey === "telephone" ? 0.22 : (this.state.gameKey === "repeat_first_word" || this.state.gameKey === "repeat_last_word" || this.state.gameKey === "repeat_any_word") ? 0.30 : this.state.gameKey === "word_bag" ? 0.36 : 0.72,
           top_p: 0.92,
-          max_tokens: (this.state.gameKey === "telephone" || this.state.gameKey === "word_bag" || this.state.gameKey === "sam_and_lily") ? 38 : 30,
+          max_tokens: (this.state.gameKey === "repeat_first_word" || this.state.gameKey === "repeat_last_word" || this.state.gameKey === "repeat_any_word") ? 14 : (this.state.gameKey === "telephone" || this.state.gameKey === "word_bag" || this.state.gameKey === "sam_and_lily") ? 38 : 30,
           messages: this.state.gameKey === "telephone"
             ? [
                 ...sysPrefix,
@@ -895,6 +919,36 @@ class ArenaGameController {
                 { role: "assistant", content: "I choose south so we take different doors without colliding!" },
                 { role: "user", content: "Iterated Share vs Keep: Mutual share wins +12 each, while mutual keep loses -8 each. I choose share! Reply in one short clear sentence committing to your exact strategic choice (share or keep)." },
                 { role: "assistant", content: "I choose share so we both cooperate and win together!" },
+                ...threadedDialogue,
+                { role: "user", content: prompt },
+              ]
+            : this.state.gameKey === "repeat_first_word"
+            ? [
+                ...sysPrefix,
+                { role: "user", content: "Repeat First Word — repeat ONLY the FIRST word in this sentence: \"Goodbye quiet little owl.\" Reply with ONLY the first word of that sentence." },
+                { role: "assistant", content: "goodbye" },
+                { role: "user", content: "Repeat First Word — repeat ONLY the FIRST word in this sentence: \"Lanterns glowed beside the harbor.\" Reply with ONLY the first word of that sentence." },
+                { role: "assistant", content: "lanterns" },
+                ...threadedDialogue,
+                { role: "user", content: prompt },
+              ]
+            : this.state.gameKey === "repeat_last_word"
+            ? [
+                ...sysPrefix,
+                { role: "user", content: "Repeat Last Word — repeat ONLY the LAST word in this sentence: \"Warm lanterns waved goodbye.\" Reply with ONLY the last word of that sentence." },
+                { role: "assistant", content: "goodbye" },
+                { role: "user", content: "Repeat Last Word — repeat ONLY the LAST word in this sentence: \"Two quiet owls rested softly.\" Reply with ONLY the last word of that sentence." },
+                { role: "assistant", content: "softly" },
+                ...threadedDialogue,
+                { role: "user", content: prompt },
+              ]
+            : this.state.gameKey === "repeat_any_word"
+            ? [
+                ...sysPrefix,
+                { role: "user", content: "Repeat Any Word — repeat ANY ONE word from this sentence: \"Bright lanterns guided our boat.\" Reply with ONLY one single word from that sentence." },
+                { role: "assistant", content: "lanterns" },
+                { role: "user", content: "Repeat Any Word — repeat ANY ONE word from this sentence: \"Friendly neighbors waved goodbye.\" Reply with ONLY one single word from that sentence." },
+                { role: "assistant", content: "goodbye" },
                 ...threadedDialogue,
                 { role: "user", content: prompt },
               ]

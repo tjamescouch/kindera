@@ -68,6 +68,26 @@ Measuring actual **training updates** relative to Step 0 (rather than comparing 
 
 ---
 
+## 3.5 Counterfactual Proof of the `4 × 8` Attention Diagonal Streaking (`act0.attn`)
+
+When viewing live attention activations (`act0.attn`, shape `[32, 64, 64]`), `kindera_server.py` reshapes the `32` heads into a **`4 rows × 8 columns`** grid (`arr.reshape(4, 8, 64, 64).transpose(0, 2, 1, 3).reshape(256, 512)`), producing `32` lower-triangular tiles against a uniform sky-blue background with sharp gold diagonal streaks and dark diffuse wedges.
+
+Every visual element in that mosaic is explained—and separated into two distinct diagonal mechanisms—by three exact tests:
+
+1. **Why every tile has a flat sky-blue upper-right triangle (`j > i`)**:
+   - Causal masking sets $P_{h,i,j} = 0$ for all future keys $j > i$. Because each row $i \in 0..63$ sums to $1$, the mean of *any* `[32, 64, 64]` attention probability tensor is identically $\mu = 1/64 = 0.015625$ ($\sigma = 0.08610$ in `act0.attn`). Centering the diverging Cyan–Black–Amber colormap at $WL = \mu = +0.015625$ places `0.0` at $-0.1815\sigma$ on the negative **cyan/sky-blue** side, uniform diffuse attention ($P \approx 1/64$) at **black**, and concentrated attention ($P \gg 1/64$) in **gold**.
+2. **Why Rows `2–3` repeat Rows `0–1`**:
+   - Row `0` (`H0..H7`) and Row `1` (`H8..H15`) are the `16` primary heads; Row `2` (`H16..H23`) and Row `3` (`H24..H31`) are their Twin-Cloned partners directly two rows below. In `L0`, primary and twin attention maps correlate at **`r = 1.0000`** (`cos(ΔWq_A, ΔWq_B) = 0.9889`).
+3. **Two opposite algebraic mechanisms generate the gold diagonals (Counterfactual Decomposition, Plate 17)**:
+   - Although `12` of the `16` primary heads in `act0.attn` look like similar gold diagonal streaks in a normal forward pass ($h_0 = E_{x} + P$, **Panel 1**), running two counterfactual passes—**Positional-Only** ($E = 0, h_0 = P$, **Panel 2**) vs. **Content-Only** ($P = 0$ on `64` *distinct* non-repeating tokens $x_0 \neq \dots \neq x_{63}$, **Panel 3**)—splits them cleanly into three disjoint head classes:
+     - **Positional Previous-Token Shift Heads (`H0, H3, H8, H11` and twins `H16, H19, H24, H27` in Cols 0 & 3)**: Put `46.2%–62.0%` mass on the **first sub-diagonal $j = i - 1$** (shifted 1 pixel below/left of the corner) on real text. Setting **$E = 0$ (Panel 2)** sharpens their $j = i - 1$ sub-diagonal to **`91.6%–97.5%`** even with zero words in the input, whereas setting **$P = 0$ (Panel 3)** destroys their diagonal completely (`lag-1` collapses to `4.2%–8.3%`; $\frac{1}{\sqrt{d_k}}\operatorname{Tr}(W_q^\top W_k) = 0.16–0.63$). Their streak is a pure positional shift operator $P_i W_q^\top W_k P_{i-1}^\top$.
+     - **Content Self-Affinity Diagonal Heads (`H2, H4, H5, H7, H10, H12, H13, H15` and twins in Cols 2, 4, 5, 7)**: Put `48.5%–76.5%` mass on the **main diagonal $j = i$**. Setting **$P = 0$ on 64 distinct tokens (Panel 3)** sharpens their $j = i$ main diagonal to **`88.3%–99.88%`** (`99.85%` in `H2`, `99.88%` in `H10`), whereas setting **$E = 0$ (Panel 2)** breaks Col 2 (`H2, H10`) into blocky positional patches (`lag-0` drops to `10.8%–13.0%`). Algebraically, these heads have large positive bilinear trace $\frac{1}{\sqrt{d_k}}\operatorname{Tr}(W_q^{(h)\top} W_k^{(h)}) = +1.03\text{ to }+2.03$ (`13×` `H8`), so every token embedding $e_x$ aligns strongly with itself ($e_x^\top W_q^\top W_k e_x \gg e_x^\top W_q^\top W_k e_y$ for $x \neq y$, also lighting up off-diagonal dots whenever the same token repeats earlier in the window).
+     - **Broad Context-Wedge Heads (`H1, H6, H14` and twins `H17, H22, H30` in Cols 1 & 6)**: Small bilinear trace (`0.12–0.59`) and high normalized row entropy (`0.58–0.87`), spreading probability near `1/64` across the causal prefix (rendering as dark black/blue lower triangles with vertical stripes on shared anchor tokens).
+
+![Plate 17: Three-panel counterfactual decomposition of act0.attn proving Positional Shift (j=i-1) vs Content Self-Affinity (j=i) diagonals](images/17_attention_mosaic_counterfactual_proof.png)
+
+---
+
 ## 4. Complete 24-Layer Norm, Genealogy & Step-0 Movement Table
 
 All norms below are exact `float64` Frobenius norms over the full `3D`/`2D` tensors (`[32, 1792, 56]` for `attn.Wo`, `[1792, 7168]` for `ffn.W2`, `[32, 56, 1792]` for `attn.Wq`) comparing Step 0 (`biggest_lily_943m_init.npz`) against DiLoCo Round 39 (`round_000039/shared_weights.npz`):

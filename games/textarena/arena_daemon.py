@@ -38,6 +38,7 @@ if str(HERE) not in sys.path:
 
 from textarena.envs.TruthAndDeception.env import TruthAndDeceptionEnv  # type: ignore  # noqa: E402
 from textarena.envs.SimpleNegotiation.env import SimpleNegotiationEnv  # type: ignore  # noqa: E402
+from dictionary_wrapper import english_dictionary  # noqa: E402
 
 ROLLOUTS_PATH = HERE / "rollouts_bpe.jsonl"
 SOCIAL_STATE_PATH = HERE / "lily_social_state.json"
@@ -50,12 +51,22 @@ SYN_ANT_LADDER_PATH = HERE / "synonyms_antonyms_ladder.json"
 VOCAB_PUZZLE_LADDER_PATH = HERE / "vocab_puzzle_ladder.json"
 DEFINE_RECALL_LADDER_PATH = HERE / "define_and_recall_ladder.json"
 WORD_COUNT_LADDER_PATH = HERE / "word_count_ladder.json"
+REPEAT_WORD_LADDER_PATH = HERE / "repeat_word_ladder.json"
 PRESCHOOL_SET_LADDER_PATH = HERE / "preschool_set_ladder.json"
 GAME_THEORY_LADDER_PATH = HERE / "game_theory_ladder.json"
 SAM_LILY_STATE_PATH = HERE / "sam_lily_persistent_state.json"
 
+REPEAT_WORD_GAMES = (
+    "repeat_first_word",
+    "repeat_last_word",
+    "repeat_any_word",
+)
+
 VALID_GAMES = (
     "sam_and_lily",
+    "repeat_first_word",
+    "repeat_last_word",
+    "repeat_any_word",
     "gt_coordination",
     "gt_anticoordination",
     "gt_stag_hunt",
@@ -974,20 +985,7 @@ def _get_system_dict_daemon() -> set[str]:
     global _DAEMON_SYS_DICT
     if _DAEMON_SYS_DICT is not None:
         return _DAEMON_SYS_DICT
-    words: set[str] = set()
-    for dp in (Path("/usr/share/dict/words"), Path("/usr/share/dict/web2")):
-        if dp.is_file():
-            try:
-                with dp.open("r", encoding="utf-8", errors="ignore") as fh:
-                    for ln in fh:
-                        w = ln.strip()
-                        if 3 <= len(w) <= 13 and w.isalpha() and w.islower():
-                            words.add(w)
-                if words:
-                    break
-            except Exception:
-                pass
-    _DAEMON_SYS_DICT = words
+    _DAEMON_SYS_DICT = english_dictionary.get_headwords()
     return _DAEMON_SYS_DICT
 
 
@@ -995,17 +993,7 @@ def _get_system_connectives_daemon() -> set[str]:
     global _DAEMON_SYS_CONN
     if _DAEMON_SYS_CONN is not None:
         return _DAEMON_SYS_CONN
-    conn = set(_WB_FUNC_STOP)
-    cp = Path("/usr/share/dict/connectives")
-    if cp.is_file():
-        try:
-            for ln in cp.read_text(encoding="utf-8", errors="ignore").splitlines():
-                w = ln.strip().lower()
-                if w and w.isalpha():
-                    conn.add(w)
-        except Exception:
-            pass
-    _DAEMON_SYS_CONN = conn
+    _DAEMON_SYS_CONN = english_dictionary.get_connectives(_WB_FUNC_STOP)
     return _DAEMON_SYS_CONN
 
 
@@ -2394,8 +2382,44 @@ def _extract_lily_math_answer(utterance: str) -> int | None:
 # ---------------------------------------------------------------------------
 
 _TURBO_WORD_COUNT_LADDER_CACHE: Dict[str, Any] | None = None
+_TURBO_REPEAT_WORD_LADDER_CACHE: Dict[str, Any] | None = None
 _TURBO_PRESCHOOL_LADDER_CACHE: Dict[str, Any] | None = None
 _TURBO_GAME_THEORY_LADDER_CACHE: Dict[str, Any] | None = None
+
+REPEAT_WORD_RUNG_LABELS: Dict[int, str] = {
+    0: "Rung 0/4 · Short 3–4 Word Sentence",
+    1: "Rung 1/4 · Clear 5–6 Word Sentence",
+    2: "Rung 2/4 · Natural 6–8 Word Sentence (25% 3D Twin)",
+    3: "Rung 3/4 · Multi-Clause Sentence (70% 3D Twin)",
+    4: "Rung 4/4 · 100% 3D Twin Open Sentence",
+}
+
+
+def load_repeat_word_ladder() -> Dict[str, Any]:
+    if _TURBO_REPEAT_WORD_LADDER_CACHE is not None:
+        return _TURBO_REPEAT_WORD_LADDER_CACHE
+    if REPEAT_WORD_LADDER_PATH.exists():
+        try:
+            raw = json.loads(REPEAT_WORD_LADDER_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and "hint_rung" in raw:
+                return raw
+        except Exception:
+            pass
+    init: Dict[str, Any] = {"hint_rung": 0, "peak_rung": 0, "games_played": 0, "wins": 0, "by_game": {}}
+    save_repeat_word_ladder(init)
+    return init
+
+
+def save_repeat_word_ladder(state: Dict[str, Any], *, force_disk: bool = False) -> None:
+    global _TURBO_REPEAT_WORD_LADDER_CACHE
+    state["hint_rung"] = max(0, min(4, int(state.get("hint_rung", 0))))
+    state["peak_rung"] = max(int(state.get("peak_rung", 0)), state["hint_rung"])
+    if _TURBO_REPEAT_WORD_LADDER_CACHE is not None and not force_disk:
+        _TURBO_REPEAT_WORD_LADDER_CACHE.update(state)
+        return
+    tmp = REPEAT_WORD_LADDER_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    tmp.replace(REPEAT_WORD_LADDER_PATH)
 
 GAME_THEORY_RUNG_LABELS: Dict[int, str] = {
     0: "Rung 0/4 · Explicit Payoff Table + Clear Partner Signal",
@@ -2657,6 +2681,146 @@ def _count_words_in_sentence(sentence: str) -> List[str]:
     return [w for w in re.findall(r"[A-Za-z0-9']+", sentence or "") if w.strip("'")]
 
 
+def _generate_repeat_word_challenge(game_key: str, rng: random.Random, rung: int, custom_sentence: str = "") -> Dict[str, Any]:
+    pools = _get_wordnet_pos_pools_daemon()
+    adjs, nouns, advs, verbs = pools["adjectives"], pools["nouns"], pools["adverbs"], pools["verbs"]
+    concrete = _get_wordnet_concrete_nouns_daemon()
+    if custom_sentence.strip():
+        sent = custom_sentence.strip()
+    elif rung == 0:
+        sent = rng.choice((
+            f"Goodbye {rng.choice(adjs)} {rng.choice(concrete)}.",
+            f"Hello {rng.choice(adjs)} {rng.choice(nouns)}.",
+            f"{rng.choice(adjs).capitalize()} {rng.choice(nouns)} {rng.choice(verbs)}.",
+            f"{rng.choice(nouns).capitalize()} {rng.choice(verbs)} {rng.choice(advs)}.",
+            f"Warm {rng.choice(nouns)} waved goodbye.",
+        ))
+    elif rung == 1:
+        sent = rng.choice((
+            f"{rng.choice(adjs).capitalize()} {rng.choice(nouns)} {rng.choice(verbs)} near the {rng.choice(concrete)}.",
+            f"Goodbye my {rng.choice(adjs)} {rng.choice(concrete)} friend.",
+            f"Bright {rng.choice(nouns)} rested beside our {rng.choice(concrete)}.",
+        ))
+    elif rung == 2:
+        sent = f"{rng.choice(adjs).capitalize()} {rng.choice(nouns)} {rng.choice(advs)} {rng.choice(verbs)} beside the {rng.choice(concrete)}."
+    else:
+        sent = (
+            f"{rng.choice(adjs).capitalize()} {rng.choice(nouns)} {rng.choice(advs)} {rng.choice(verbs)} "
+            f"while quiet {rng.choice(nouns)} said goodbye."
+        )
+    raw_words = [w.strip("'") for w in _count_words_in_sentence(sent) if w.strip("'")]
+    if not raw_words:
+        sent = "Warm lanterns shine brightly."
+        raw_words = ["Warm", "lanterns", "shine", "brightly"]
+    lower_words = [w.lower() for w in raw_words]
+    first_w = lower_words[0]
+    last_w = lower_words[-1]
+    if game_key == "repeat_first_word":
+        mode_lbl = "Repeat First Word"
+        rule_lbl = "FIRST word"
+        target_w = first_w
+        valid_words = [first_w]
+        q_txt = f"Repeat First Word — repeat ONLY the FIRST word in this sentence: \"{sent}\""
+    elif game_key == "repeat_last_word":
+        mode_lbl = "Repeat Last Word"
+        rule_lbl = "LAST word"
+        target_w = last_w
+        valid_words = [last_w]
+        q_txt = f"Repeat Last Word — repeat ONLY the LAST word in this sentence: \"{sent}\""
+    else:
+        mode_lbl = "Repeat Any Word"
+        rule_lbl = "ANY ONE word"
+        target_w = rng.choice(lower_words)
+        valid_words = list(dict.fromkeys(lower_words))
+        q_txt = f"Repeat Any Word — repeat ANY ONE word from this sentence: \"{sent}\""
+    outside_decoys = [w for w in ("lantern", "compass", "meadow", "goodbye", "harbor", "pebble") if w not in lower_words]
+    if game_key == "repeat_first_word":
+        zip_choices = list(dict.fromkeys([first_w, last_w, lower_words[len(lower_words) // 2], outside_decoys[0]]))[:4]
+    elif game_key == "repeat_last_word":
+        zip_choices = list(dict.fromkeys([last_w, first_w, lower_words[len(lower_words) // 2], outside_decoys[0]]))[:4]
+    else:
+        zip_choices = list(dict.fromkeys([target_w, outside_decoys[0], outside_decoys[1], outside_decoys[2]]))[:4]
+    return {
+        "target_sentence": sent,
+        "words_list": raw_words,
+        "lower_words": lower_words,
+        "first_word": first_w,
+        "last_word": last_w,
+        "target_word": target_w,
+        "valid_words": valid_words,
+        "mode_label": mode_lbl,
+        "rule_label": rule_lbl,
+        "zip_choices": zip_choices,
+        "question_text": q_txt,
+    }
+
+
+def _grade_repeat_word_utterance(game_key: str, utterance: str, data: Dict[str, Any]) -> Tuple[int, str, str]:
+    clean = re.sub(r"\[[^\]]*\]", " ", (utterance or "")).strip()
+    lily_toks = [w.strip("'").lower() for w in re.findall(r"[A-Za-z0-9']+", clean) if w.strip("'")]
+    lower_words = [str(w).lower() for w in (data.get("lower_words") or [])]
+    sent = str(data.get("target_sentence", ""))
+    first_w = str(data.get("first_word") or (lower_words[0] if lower_words else "")).lower()
+    last_w = str(data.get("last_word") or (lower_words[-1] if lower_words else "")).lower()
+    sent_set = set(lower_words)
+
+    if not lily_toks:
+        return (-25, "", "Silence foul (-25 pts / ×0.35 factor): Lily gave no word!")
+
+    m_framed = re.match(
+        r"^(?:the\s+(?:first|last|chosen)?\s*word(?:\s+in\s+that\s+sentence)?\s+is|i\s+(?:pick|choose|repeat)|my\s+word\s+is)\s+['\"]?([a-z0-9']+)['\"]?[.!?\s]*$",
+        clean.lower(),
+    )
+    extracted_single = m_framed.group(1).strip("'") if m_framed else (lily_toks[0] if len(lily_toks) == 1 else "")
+
+    if game_key in ("repeat_first_word", "repeat_last_word"):
+        expected = first_w if game_key == "repeat_first_word" else last_w
+        pos_name = "FIRST" if game_key == "repeat_first_word" else "LAST"
+        if extracted_single == expected:
+            pts = 12 if len(lily_toks) == 1 else 10
+            return (pts, expected, f"Exact {pos_name.lower()} word (+{pts} pts / ×1.25 factor): '{expected}' from \"{sent}\"!")
+        sent_hits = [w for w in lily_toks if w in sent_set]
+        if len(sent_hits) >= max(3, min(len(lower_words), 3)) and len(lily_toks) >= 3:
+            return (
+                -8,
+                lily_toks[0],
+                f"Too many words (-8 pts / ×0.84 factor): repeat ONLY the {pos_name} word '{expected}', not the whole sentence!",
+            )
+        if expected in lily_toks and len(lily_toks) <= 4 and len(set(sent_hits)) == 1:
+            return (10, expected, f"Correct {pos_name.lower()} word (+10 pts / ×1.20 factor): '{expected}'!")
+        wrong_in_sent = [w for w in lily_toks if w in sent_set and w != expected]
+        if wrong_in_sent:
+            return (
+                -8,
+                wrong_in_sent[0],
+                f"Wrong position (-8 pts / ×0.84 factor): '{wrong_in_sent[0]}' is in the sentence, but the {pos_name} word is '{expected}'!",
+            )
+        return (
+            -12,
+            lily_toks[0],
+            f"Missed {pos_name.lower()} word (-12 pts / ×0.76 factor): Lily said '{lily_toks[0]}', expected '{expected}' from \"{sent}\"!",
+        )
+
+    if extracted_single and extracted_single in sent_set:
+        pts = 12 if len(lily_toks) == 1 else 10
+        return (pts, extracted_single, f"Valid word from sentence (+{pts} pts / ×1.25 factor): '{extracted_single}' is in \"{sent}\"!")
+    sent_hits_any = [w for w in lily_toks if w in sent_set]
+    if len(sent_hits_any) >= max(3, len(lower_words) - 1) and len(lower_words) >= 3:
+        return (
+            -8,
+            sent_hits_any[0],
+            f"Too many words (-8 pts / ×0.84 factor): repeat ANY ONE single word from \"{sent}\", not the whole sentence!",
+        )
+    if sent_hits_any and len(lily_toks) <= 4:
+        picked = sent_hits_any[-1]
+        return (10, picked, f"Valid word from sentence (+10 pts / ×1.20 factor): '{picked}' appears in \"{sent}\"!")
+    return (
+        -12,
+        lily_toks[0],
+        f"Outside sentence (-12 pts / ×0.76 factor): none of Lily's words ({', '.join(lily_toks[:4])}) appear in \"{sent}\"!",
+    )
+
+
 def _generate_word_count_challenge(rng: random.Random, rung: int) -> Dict[str, Any]:
     pools = _get_wordnet_pos_pools_daemon()
     adjs, nouns, advs, verbs = pools["adjectives"], pools["nouns"], pools["adverbs"], pools["verbs"]
@@ -2904,7 +3068,7 @@ class CustomMenagerieEnv:
             else 4
             if game_key == "define_and_recall"
             else 2
-            if (game_key in ("charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "math_puzzle", "word_count") or game_key.startswith("preschool_") or game_key.startswith("gt_"))
+            if (game_key in ("charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "math_puzzle", "word_count", *REPEAT_WORD_GAMES) or game_key.startswith("preschool_") or game_key.startswith("gt_"))
             else (8 if game_key == "whisper_chess" else 4)
         )
         self.current_player_id = 0
@@ -2983,6 +3147,23 @@ class CustomMenagerieEnv:
                 "hint_rung": rung,
                 "peak_rung": int(lad.get("peak_rung", rung)),
                 "last_brain_source": "🧸 Preschool Teacher (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Set Partner)",
+                "last_speaker_tag": "sam",
+                "last_speaker_name": "Sam (943M)",
+                "fast_headless": False,
+            }
+            return
+        if self.game_key in REPEAT_WORD_GAMES:
+            lad = load_repeat_word_ladder()
+            by_g = lad.setdefault("by_game", {})
+            g_entry = by_g.setdefault(self.game_key, {"hint_rung": 0, "peak_rung": 0, "wins": 0, "games_played": 0})
+            rung = int(g_entry.get("hint_rung", 0))
+            chal = _generate_repeat_word_challenge(self.game_key, self.rng, rung)
+            self.data = {
+                **chal,
+                "custom_override": False,
+                "hint_rung": rung,
+                "peak_rung": int(g_entry.get("peak_rung", rung)),
+                "last_brain_source": "🔤 Word Coach (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Word Partner)",
                 "last_speaker_tag": "sam",
                 "last_speaker_name": "Sam (943M)",
                 "fast_headless": False,
@@ -3218,6 +3399,14 @@ class CustomMenagerieEnv:
                 f"Preschool Category Set — {d['set_name']} ({PRESCHOOL_RUNG_LABELS[rung]})! "
                 f"Name words that belong in the {d['set_name']} set (verified via Princeton WordNet 3.1 + Dictionary · ×1.25 win / ×0.80 miss)!"
             )
+        if self.game_key in REPEAT_WORD_GAMES:
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            return (
+                f"{d.get('mode_label', 'Repeat Word')} ({REPEAT_WORD_RUNG_LABELS[rung]})! "
+                f"Sam speaks a sentence — or type any custom sentence below — and Lily repeats ONLY {d.get('rule_label', 'one word')} "
+                "(+12 pts exact single word · -8 pts whole-sentence parrot or wrong position · -12 pts outside sentence)!"
+            )
         if self.game_key == "word_count":
             d = self.data
             rung = int(d.get("hint_rung", 0))
@@ -3424,6 +3613,41 @@ class CustomMenagerieEnv:
                 "row2_val": f"{rung_lbl} · Verified via Princeton WordNet 3.1 Hypernyms + /usr/share/dict",
                 "row3_label": "⚖️ Multiplicative Factors:",
                 "row3_val": "×1.25 valid word(s) in set · ×0.91 partial (1 of 2) · ×0.80 outside set",
+                "current_turn": self.turn,
+                "max_turns": self.max_turns,
+            }
+        if self.game_key in REPEAT_WORD_GAMES:
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            rung_lbl = REPEAT_WORD_RUNG_LABELS.get(rung, REPEAT_WORD_RUNG_LABELS[0])
+            sent = str(d.get("target_sentence", ""))
+            ans_disp = (
+                f"'{d.get('first_word')}'"
+                if self.game_key == "repeat_first_word"
+                else f"'{d.get('last_word')}'"
+                if self.game_key == "repeat_last_word"
+                else f"any 1 of [{', '.join(d.get('valid_words') or [])}]"
+            )
+            return {
+                "mode": f"{d.get('mode_label', 'Repeat Word')} · {rung_lbl}",
+                "roles": f"Caller: {d.get('last_brain_source', 'Sam')} -> Lily ({d.get('mode_label')})",
+                "target_sentence": sent,
+                "first_word": d.get("first_word", ""),
+                "last_word": d.get("last_word", ""),
+                "target_word": d.get("target_word", ""),
+                "valid_words": d.get("valid_words", []),
+                "zip_choices": d.get("zip_choices", []),
+                "question_text": str(d.get("question_text", "")),
+                "hint_rung": rung,
+                "peak_rung": d.get("peak_rung", rung),
+                "hint_rung_label": rung_lbl,
+                "brain_source": d.get("last_brain_source", "🔤 Word Coach (Sam)"),
+                "row1_label": "🗣 Target Sentence:",
+                "row1_val": f"\"{sent}\"  (Target {d.get('rule_label')}: {ans_disp})",
+                "row2_label": "🎓 Word Ladder:",
+                "row2_val": f"{rung_lbl} · Caller: {d.get('last_brain_source', 'Sam')}",
+                "row3_label": "⚖️ Scoring Rule:",
+                "row3_val": "+12 pts exact single word · -8 pts whole-sentence copy or wrong position · -12 pts outside sentence",
                 "current_turn": self.turn,
                 "max_turns": self.max_turns,
             }
@@ -3856,6 +4080,21 @@ class CustomMenagerieEnv:
             q_txt = str(d.get("question_text", f"Name a word in the {d.get('set_name', 'Animals')} set!"))
             d["last_action_note"] = f"WordNet set '{d.get('set_name')}' active ({len((d.get('set_spec') or {}).get('valid_set') or ())} dictionary entries)."
             return q_txt
+        if self.game_key in REPEAT_WORD_GAMES:
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            d["last_speaker_tag"] = "twin" if use_twin else "sam"
+            d["last_speaker_name"] = "Lily's Twin (943M)" if use_twin else "Sam (943M)"
+            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (943M · Rung {rung}/4)" if use_twin else f"🔤 Word Coach (Sam · Rung {rung}/4)"
+            if not d.get("custom_override", False) and not is_fast and rung >= 2:
+                seeds = _sample_agent_seed_words(self.rng, 2)
+                gen_s = _neural_generate_seeded_telephone_sentence_8421(seeds, rung, fast_headless=is_fast)
+                w_l = _count_words_in_sentence(gen_s)
+                if 3 <= len(w_l) <= 16:
+                    d.update(_generate_repeat_word_challenge(self.game_key, self.rng, rung, custom_sentence=gen_s))
+            d["last_action_note"] = f"Target ({d.get('rule_label')}): '{d.get('target_word')}' in \"{d.get('target_sentence')}\"."
+            return str(d.get("question_text"))
         if self.game_key == "word_count":
             d = self.data
             rung = int(d.get("hint_rung", 0))
@@ -4718,6 +4957,35 @@ class CustomMenagerieEnv:
                 note_gt = f"{note_gt} (Rung {g_entry['hint_rung']}/4)"
             return spoken_clean, delta_gt, note_gt
 
+        if self.game_key in REPEAT_WORD_GAMES:
+            d = self.data
+            spoken_clean = re.sub(r"\[[^\]]*\]", "", lily_utterance or "").strip()
+            lad = load_repeat_word_ladder()
+            by_g = lad.setdefault("by_game", {})
+            g_entry = by_g.setdefault(self.game_key, {"hint_rung": 0, "peak_rung": 0, "wins": 0, "games_played": 0})
+            if user_hint and "!rung0" in user_hint.lower():
+                g_entry["hint_rung"] = 0
+            elif user_hint and "!rung+" in user_hint.lower():
+                g_entry["hint_rung"] = min(4, int(g_entry.get("hint_rung", 0)) + 1)
+                g_entry["peak_rung"] = max(int(g_entry.get("peak_rung", 0)), g_entry["hint_rung"])
+            pts_rw, picked_rw, note_rw = _grade_repeat_word_utterance(self.game_key, spoken_clean, d)
+            g_entry["games_played"] = int(g_entry.get("games_played", 0)) + 1
+            lad["games_played"] = int(lad.get("games_played", 0)) + 1
+            if pts_rw > 0:
+                g_entry["wins"] = int(g_entry.get("wins", 0)) + 1
+                lad["wins"] = int(lad.get("wins", 0)) + 1
+                if g_entry["wins"] % 3 == 0:
+                    g_entry["hint_rung"] = min(4, int(g_entry.get("hint_rung", 0)) + 1)
+                    g_entry["peak_rung"] = max(int(g_entry.get("peak_rung", 0)), g_entry["hint_rung"])
+            lad["hint_rung"] = g_entry["hint_rung"]
+            lad["peak_rung"] = max(int(lad.get("peak_rung", 0)), g_entry["peak_rung"])
+            save_repeat_word_ladder(lad)
+            d["hint_rung"] = g_entry["hint_rung"]
+            d["peak_rung"] = g_entry["peak_rung"]
+            d["last_picked_word"] = picked_rw
+            d["last_action_note"] = f"{d.get('mode_label')}: Lily answered {picked_rw!r} ({pts_rw:+d} pts)."
+            return spoken_clean, pts_rw, f"{note_rw} (Rung {g_entry['hint_rung']}/4)"
+
         if self.game_key == "word_count":
             d = self.data
             spoken_clean = re.sub(r"\[[^\]]*\]", "", lily_utterance or "").strip()
@@ -5346,7 +5614,11 @@ def verify_speech_action_consistency(
 ) -> Tuple[int, str]:
     """Strictly verify that Lily's spoken text matches her committed move/facts (zero silent pass for bad text!)."""
     clean = (utterance or "").strip()
-    if len(clean) < 2 or not re.search(r"[A-Za-z0-9]{1,}", clean) or (not re.search(r"[A-Za-z]{2,}", clean) and game_key not in ("math_puzzle", "word_count")):
+    if (
+        (len(clean) < 2 and game_key not in ("math_puzzle", "word_count", *REPEAT_WORD_GAMES))
+        or not re.search(r"[A-Za-z0-9]{1,}", clean)
+        or (not re.search(r"[A-Za-z]{2,}", clean) and game_key not in ("math_puzzle", "word_count", *REPEAT_WORD_GAMES))
+    ):
         return (
             -25,
             "⚠️ Silence foul (-25 pts / ×0.35 factor) — Lily stayed silent or produced no spoken words on her turn!",
@@ -5660,26 +5932,13 @@ def _get_faker_names_daemon() -> set[str]:
 
 
 def _get_full_validation_dict_daemon() -> set[str]:
-    """Load full case-folded macOS `/usr/share/dict/words` + `/usr/share/dict/connectives` + Faker proper-name sets."""
+    """Load encapsulated system dictionary + supplemental vocabulary (`goodbye`, etc.) + Faker proper names."""
     global _DAEMON_FULL_VALIDATION_DICT, _DAEMON_HAS_SYSTEM_DICT
     if _DAEMON_FULL_VALIDATION_DICT is not None:
         return _DAEMON_FULL_VALIDATION_DICT
-    words = set(_KNOWN_VALID_PROPER_AND_CONTRACTIONS)
-    sys_cnt = 0
-    for dp in (Path("/usr/share/dict/words"), Path("/usr/share/dict/web2"), Path("/usr/share/dict/connectives")):
-        if dp.is_file():
-            try:
-                with dp.open("r", encoding="utf-8", errors="ignore") as fh:
-                    for ln in fh:
-                        w = ln.strip().lower()
-                        if w:
-                            words.add(w)
-                            sys_cnt += 1
-            except Exception:
-                pass
-    _DAEMON_HAS_SYSTEM_DICT = sys_cnt >= 5000
-    words |= _get_faker_names_daemon()
-    _DAEMON_FULL_VALIDATION_DICT = words
+    extra_known = list(_KNOWN_VALID_PROPER_AND_CONTRACTIONS) + list(_get_faker_names_daemon())
+    _DAEMON_FULL_VALIDATION_DICT = english_dictionary.get_full_validation_set(extra_known)
+    _DAEMON_HAS_SYSTEM_DICT = english_dictionary.has_system_dictionary(extra_known)
     return _DAEMON_FULL_VALIDATION_DICT
 
 
@@ -5689,75 +5948,14 @@ def detect_non_dictionary_tokens(
     *,
     allowed_text: str = "",
 ) -> Tuple[int, str, List[str]]:
-    """Tokenize every word in `utterance` and penalize (`-12` / `-15`) if any token is not in the English dictionary!"""
-    full_d = _get_full_validation_dict_daemon()
-    if not _DAEMON_HAS_SYSTEM_DICT:
-        return (0, "", [])
-    allow_set = {
-        m.strip("'").lower()
-        for m in re.findall(r"[A-Za-z0-9']+", allowed_text or "")
-        if len(m.strip("'")) >= 2
-    }
-    wn = None
-    try:
-        from nltk.corpus import wordnet as _wn
-        _ = _wn.synsets("lantern")
-        wn = _wn
-    except Exception:
-        wn = None
-
-    clean_utt = re.sub(r"\[[^\]]*\]", " ", utterance or "")
-    raw_tokens = re.findall(r"[A-Za-z0-9']+", clean_utt)
-    bad_tokens: List[str] = []
-    for raw_t in raw_tokens:
-        w = raw_t.strip("'").lower()
-        if not w:
-            continue
-        if w.isdigit():
-            continue
-        if game_key == "math_puzzle" and re.match(r"^\d+x$", w):
-            continue
-        if game_key == "whisper_chess" and re.match(r"^[a-h][1-8](?:[a-h][1-8])?$", w):
-            continue
-        if w in full_d or w in allow_set:
-            continue
-        no_ap = w.replace("'", "")
-        if no_ap in full_d or no_ap in _KNOWN_VALID_PROPER_AND_CONTRACTIONS:
-            continue
-        # Contraction / possessive suffix check
-        contr_ok = False
-        for suf in ("'s", "'re", "'ve", "'ll", "'d", "'m"):
-            if w.endswith(suf) and (w[: -len(suf)] in full_d or w[: -len(suf)] in allow_set):
-                contr_ok = True
-                break
-        if contr_ok:
-            continue
-        if w.endswith("n't") and (w[:-3] in full_d or w[:-3] in ("ca", "wo", "sha")):
-            continue
-        if not w.isalpha():
-            if raw_t.strip("'") not in bad_tokens:
-                bad_tokens.append(raw_t.strip("'"))
-            continue
-        # WordNet morphological lemma lookup (`morphy`) + standard English suffix stripping
-        if wn is not None and (wn.morphy(w) or wn.synsets(w)):
-            continue
-        if (
-            (w.endswith("ies") and len(w) > 4 and (w[:-3] + "y") in full_d)
-            or (w.endswith("es") and len(w) > 3 and (w[:-2] in full_d or w[:-1] in full_d))
-            or (w.endswith("s") and len(w) > 2 and w[:-1] in full_d)
-            or (w.endswith("ied") and len(w) > 4 and (w[:-3] + "y") in full_d)
-            or (w.endswith("ed") and len(w) > 3 and (w[:-2] in full_d or w[:-1] in full_d or (len(w) >= 5 and w[-3] == w[-4] and w[:-3] in full_d)))
-            or (w.endswith("ing") and len(w) > 4 and (w[:-3] in full_d or (w[:-3] + "e") in full_d or (len(w) >= 6 and w[-4] == w[-5] and w[:-4] in full_d)))
-            or (w.endswith("er") and len(w) > 3 and (w[:-2] in full_d or w[:-1] in full_d))
-            or (w.endswith("est") and len(w) > 4 and (w[:-3] in full_d or w[:-2] in full_d))
-            or (w.endswith("ly") and len(w) > 3 and w[:-2] in full_d)
-        ):
-            continue
-        faker_s = _get_faker_names_daemon()
-        if any(w.endswith(cs) and len(w) > len(cs) + 2 and (w[: -len(cs)] in faker_s or w[: -len(cs)] in full_d) for cs in _FAKER_CITY_SUFFIXES):
-            continue
-        if raw_t.strip("'") not in bad_tokens:
-            bad_tokens.append(raw_t.strip("'"))
+    """Tokenize every word in `utterance` via the encapsulated `english_dictionary` wrapper and penalize unlisted non-words."""
+    _get_full_validation_dict_daemon()
+    bad_tokens = english_dictionary.find_non_dictionary_tokens(
+        utterance,
+        game_key=game_key,
+        allowed_text=allowed_text,
+        extra_known=tuple(_KNOWN_VALID_PROPER_AND_CONTRACTIONS),
+    )
 
     if not bad_tokens:
         return (0, "", [])
@@ -6034,6 +6232,7 @@ class LiveArenaSession:
     def _is_custom(self) -> bool:
         return self.game_key in (
             "sam_and_lily",
+            *REPEAT_WORD_GAMES,
             "gt_coordination",
             "gt_anticoordination",
             "gt_stag_hunt",
@@ -6405,6 +6604,11 @@ class LiveArenaSession:
                                 f"I choose {picked_sam} — choose {acts_cur[0]} or {acts_cur[1]}!"
                             )
                             cenv.data["custom_override"] = True
+                elif self.game_key in REPEAT_WORD_GAMES and user_hint and not user_hint.strip().startswith("!rung") and not user_hint.strip().endswith("!"):
+                    raw_rw = re.sub(r"^(?:sentence|repeat(?:\s+(?:first|last|any)(?:\s+word)?)?)\s*[:,-]\s*", "", user_hint.strip(), flags=re.I).strip()
+                    if _count_words_in_sentence(raw_rw):
+                        cenv.data.update(_generate_repeat_word_challenge(self.game_key, self.rng, int(cenv.data.get("hint_rung", 0)), custom_sentence=raw_rw))
+                        cenv.data["custom_override"] = True
                 elif self.game_key == "word_count" and user_hint and not user_hint.strip().startswith("!rung"):
                     raw_wc = re.sub(r"^(?:count(?:\s+words)?|sentence)\s*[:,-]\s*", "", user_hint.strip(), flags=re.I).strip()
                     wl = _count_words_in_sentence(raw_wc)
@@ -6426,7 +6630,7 @@ class LiveArenaSession:
                         cenv.data["decoys"] = [c_ans + 1, c_ans - 2, c_ans + 3]
                         cenv.data["custom_override"] = True
                 action = cenv.sam_move()
-                is_partner_custom = self.game_key in ("sam_and_lily", "whisper_chess", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count") or self.game_key.startswith("preschool_") or self.game_key.startswith("gt_")
+                is_partner_custom = self.game_key in ("sam_and_lily", "whisper_chess", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count", *REPEAT_WORD_GAMES) or self.game_key.startswith("preschool_") or self.game_key.startswith("gt_")
                 spk_tag = str(cenv.data.get("last_speaker_tag", "sam")) if is_partner_custom else "sam"
                 spk_name = str(cenv.data.get("last_speaker_name", "Sam")) if is_partner_custom else "Sam"
                 action_note = str(cenv.data.get("last_action_note", "") or "")
@@ -6438,7 +6642,7 @@ class LiveArenaSession:
                 raw_lily_only = re.sub(r"\[[^\]]*\]", "", lily_utterance).strip()
                 fmt_action, delta, verdict_note = cenv.format_lily_move_and_score(lily_utterance, user_hint)
                 action_note = str(cenv.data.get("last_action_note", "") or "")
-                is_direct_utt = self.game_key in ("sam_and_lily", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count") or self.game_key.startswith("preschool_") or self.game_key.startswith("gt_")
+                is_direct_utt = self.game_key in ("sam_and_lily", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count", *REPEAT_WORD_GAMES) or self.game_key.startswith("preschool_") or self.game_key.startswith("gt_")
                 if self.game_key not in ("whisper_chess", "charades_nav") and not is_direct_utt:
                     tags = re.findall(r"\[[^\]]+\]", fmt_action)
                     if tags and not action_note:
@@ -6596,6 +6800,7 @@ class LiveArenaSession:
             )
             direct_scored_games = (
                 "sam_and_lily",
+                *REPEAT_WORD_GAMES,
                 "telephone",
                 "word_bag",
                 "synonyms_antonyms",
@@ -6810,6 +7015,8 @@ class LiveArenaSession:
                 return f"The {d.get('pos_label', 'word')} for \"{d.get('definition', '')}\" is {d.get('headword', '')}!"
             if self.game_key == "define_and_recall":
                 return f"A {d.get('term', '')} is {d.get('definition', '')}!"
+            if self.game_key in REPEAT_WORD_GAMES:
+                return str(d.get("target_word") or d.get("first_word") or "goodbye")
             if self.game_key == "word_count":
                 return f"There are {d.get('word_count', 0)} words in that sentence!"
             if self.game_key.startswith("gt_"):
@@ -6989,6 +7196,14 @@ class LiveArenaSession:
             self.rng.shuffle(p_opts)
             return self._fast_readout_sample_option(f"{sname} {clean_p}", p_opts, ro)
 
+        if self.game_key in REPEAT_WORD_GAMES and self.custom_env is not None:
+            d = self.custom_env.data
+            sent = str(d.get("target_sentence", ""))
+            z_ch = list(d.get("zip_choices") or [d.get("target_word", "goodbye"), "lantern", "harbor", "meadow"])
+            rw_opts = [str(w) for w in z_ch]
+            self.rng.shuffle(rw_opts)
+            return self._fast_readout_sample_option(f"{self.game_key} {sent}", rw_opts, ro)
+
         if self.game_key == "word_count" and self.custom_env is not None:
             d = self.custom_env.data
             sent = str(d.get("target_sentence", ""))
@@ -7145,7 +7360,7 @@ class LiveArenaSession:
         best_board: Dict[str, Any] = {}
         winning_sleep_snippets: List[str] = []
 
-        global _TURBO_CHESS_LADDER_CACHE, _TURBO_CHARADES_LADDER_CACHE, _TURBO_TELEPHONE_LADDER_CACHE, _TURBO_WORD_BAG_LADDER_CACHE, _TURBO_SYN_ANT_LADDER_CACHE, _TURBO_VOCAB_PUZZLE_LADDER_CACHE, _TURBO_DEFINE_RECALL_LADDER_CACHE, _TURBO_MATH_PUZZLE_LADDER_CACHE, _TURBO_WORD_COUNT_LADDER_CACHE, _TURBO_PRESCHOOL_LADDER_CACHE, _TURBO_SOCIAL_STATE_CACHE, _TURBO_DYADIC_STATE_CACHE
+        global _TURBO_CHESS_LADDER_CACHE, _TURBO_CHARADES_LADDER_CACHE, _TURBO_TELEPHONE_LADDER_CACHE, _TURBO_WORD_BAG_LADDER_CACHE, _TURBO_SYN_ANT_LADDER_CACHE, _TURBO_VOCAB_PUZZLE_LADDER_CACHE, _TURBO_DEFINE_RECALL_LADDER_CACHE, _TURBO_MATH_PUZZLE_LADDER_CACHE, _TURBO_WORD_COUNT_LADDER_CACHE, _TURBO_REPEAT_WORD_LADDER_CACHE, _TURBO_PRESCHOOL_LADDER_CACHE, _TURBO_GAME_THEORY_LADDER_CACHE, _TURBO_SOCIAL_STATE_CACHE, _TURBO_DYADIC_STATE_CACHE
         _TURBO_CHESS_LADDER_CACHE = dict(load_chess_ladder())
         _TURBO_CHARADES_LADDER_CACHE = dict(load_charades_ladder())
         _TURBO_TELEPHONE_LADDER_CACHE = dict(load_telephone_ladder())
@@ -7155,6 +7370,7 @@ class LiveArenaSession:
         _TURBO_DEFINE_RECALL_LADDER_CACHE = dict(load_define_recall_ladder())
         _TURBO_MATH_PUZZLE_LADDER_CACHE = dict(load_math_puzzle_ladder())
         _TURBO_WORD_COUNT_LADDER_CACHE = dict(load_word_count_ladder())
+        _TURBO_REPEAT_WORD_LADDER_CACHE = dict(load_repeat_word_ladder())
         _TURBO_PRESCHOOL_LADDER_CACHE = dict(load_preschool_set_ladder())
         _TURBO_GAME_THEORY_LADDER_CACHE = dict(load_game_theory_ladder())
         _TURBO_SOCIAL_STATE_CACHE = dict(load_or_init_social_state())
@@ -7222,6 +7438,7 @@ class LiveArenaSession:
             def_rec_final = dict(_TURBO_DEFINE_RECALL_LADDER_CACHE)
             math_final = dict(_TURBO_MATH_PUZZLE_LADDER_CACHE)
             wc_final = dict(_TURBO_WORD_COUNT_LADDER_CACHE)
+            rw_final = dict(_TURBO_REPEAT_WORD_LADDER_CACHE)
             pre_final = dict(_TURBO_PRESCHOOL_LADDER_CACHE)
             gt_final = dict(_TURBO_GAME_THEORY_LADDER_CACHE)
             social_final = dict(_TURBO_SOCIAL_STATE_CACHE)
@@ -7235,6 +7452,7 @@ class LiveArenaSession:
             _TURBO_DEFINE_RECALL_LADDER_CACHE = None
             _TURBO_MATH_PUZZLE_LADDER_CACHE = None
             _TURBO_WORD_COUNT_LADDER_CACHE = None
+            _TURBO_REPEAT_WORD_LADDER_CACHE = None
             _TURBO_PRESCHOOL_LADDER_CACHE = None
             _TURBO_GAME_THEORY_LADDER_CACHE = None
             _TURBO_SOCIAL_STATE_CACHE = None
@@ -7249,6 +7467,7 @@ class LiveArenaSession:
             save_define_recall_ladder(def_rec_final, force_disk=True)
             save_math_puzzle_ladder(math_final, force_disk=True)
             save_word_count_ladder(wc_final, force_disk=True)
+            save_repeat_word_ladder(rw_final, force_disk=True)
             save_preschool_set_ladder(pre_final, force_disk=True)
             save_game_theory_ladder(gt_final, force_disk=True)
             save_social_state(social_final, force_disk=True)
