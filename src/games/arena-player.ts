@@ -89,6 +89,7 @@ export interface ArenaGameState {
   stats: ArenaTurboStats;
   candidates: string[];
   transcript: ArenaTranscriptTurn[];
+  historyTranscript?: ArenaTranscriptTurn[];
   zipping?: boolean;
   zipRemaining?: number;
   zipTotal?: number;
@@ -338,6 +339,8 @@ class ArenaGameController {
   private watchdogTimer: ReturnType<typeof setInterval> | null = null;
   private lastStepFinishedAt = 0;
   private preSleepTranscriptCutoff = 0;
+  private archivedTranscriptByGame: Partial<Record<ArenaGameKey, ArenaTranscriptTurn[]>> = {};
+  private completedMatchesByGame: Partial<Record<ArenaGameKey, number>> = {};
 
   /** Snapshot active Arena working context for synaptic weight consolidation WITHOUT flushing the KV window! */
   public async exportWorkingContextForSleep(): Promise<string> {
@@ -409,11 +412,23 @@ class ArenaGameController {
   };
 
   getState(): ArenaGameState {
-    return this.state;
+    const gk = this.state.gameKey;
+    const arch = this.archivedTranscriptByGame[gk] || [];
+    return {
+      ...this.state,
+      historyTranscript: arch.length > 0 ? [...arch, ...this.state.transcript] : this.state.transcript,
+    };
   }
 
   private emitState(): void {
-    bodyStream.publishGame({ ...this.state, transcript: this.state.transcript.slice(-20) });
+    const gk = this.state.gameKey;
+    const arch = this.archivedTranscriptByGame[gk] || [];
+    const combined = arch.length > 0 ? [...arch, ...this.state.transcript] : this.state.transcript;
+    bodyStream.publishGame({
+      ...this.state,
+      transcript: this.state.transcript.slice(-24),
+      historyTranscript: combined.slice(-220),
+    });
   }
 
   private async ensureDaemon(): Promise<ArenaDaemonResponse | null> {
@@ -524,7 +539,32 @@ class ArenaGameController {
     gameKey: ArenaGameKey = "truth_and_deception",
     voiceIntro = false,
     preserveAuto = false,
+    clearHistory = false,
   ): Promise<ArenaGameState> {
+    if (clearHistory) {
+      this.archivedTranscriptByGame[gameKey] = [];
+      this.completedMatchesByGame[gameKey] = 0;
+    } else if (
+      this.state.active &&
+      this.state.gameKey === gameKey &&
+      this.state.transcript.length > 1
+    ) {
+      const prevArch = this.archivedTranscriptByGame[gameKey] || [];
+      const matchIdx = (this.completedMatchesByGame[gameKey] || 0) + 1;
+      this.completedMatchesByGame[gameKey] = matchIdx;
+      const nextMatchBanner: ArenaTranscriptTurn = {
+        speaker: "narrator",
+        name: "Round Divider",
+        text: `── Completed Match #${matchIdx} · Next Round Below ──`,
+        delta: 0,
+        factor: 1.0,
+      };
+      this.archivedTranscriptByGame[gameKey] = [
+        ...prevArch,
+        ...this.state.transcript,
+        nextMatchBanner,
+      ].slice(-200);
+    }
     this.matchGeneration += 1;
     if (this.stepAbort) {
       try { this.stepAbort.abort(); } catch { /* ignore */ }
@@ -554,7 +594,7 @@ class ArenaGameController {
   }
 
   async reset(): Promise<ArenaGameState> {
-    return this.start(this.state.gameKey, true);
+    return this.start(this.state.gameKey, true, false, true);
   }
 
   setAutoPlay(enabled: boolean, initialDelayMs = 600, emit = true): ArenaGameState {

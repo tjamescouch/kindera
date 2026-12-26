@@ -84,6 +84,7 @@
   body.left-collapsed #hud { display: none; }
   #zork-pane {
     position: fixed; top: 0; right: 0; width: var(--pane-width, 50vw); height: 100vh;
+    overflow: hidden;
     background: linear-gradient(180deg, #071014 0%, #05090d 100%);
     border-left: 1px solid #153c37; display: none; flex-direction: column;
     font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #d5ece8; z-index: 25;
@@ -127,6 +128,7 @@
   body.ct-tab-open #mech-panel,
   body.ct-tab-open #chess-board-wrap,
   body.ct-tab-open #zork-log,
+  body.ct-tab-open #z-jump-latest,
   body.ct-tab-open #zork-cands,
   body.ct-tab-open #zork-controls,
   body.ctx-tab-open #zork-header,
@@ -135,6 +137,7 @@
   body.ctx-tab-open #mech-panel,
   body.ctx-tab-open #chess-board-wrap,
   body.ctx-tab-open #zork-log,
+  body.ctx-tab-open #z-jump-latest,
   body.ctx-tab-open #zork-cands,
   body.ctx-tab-open #zork-controls { display: none !important; }
   body.ct-tab-open #game-tabs,
@@ -364,12 +367,33 @@
   .z-pill { background: rgba(20,56,51,.55); border: 1px solid #1c524b; padding: 2px 9px; border-radius: 999px; }
   .z-score { color: #fde68a; border-color: rgba(251,191,36,.45); background: rgba(55,40,10,.45); font-weight: 600; }
   #zork-log {
-    flex: 1; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px;
+    flex: 1 1 0%; min-height: 0; overflow-y: scroll; overscroll-behavior: contain;
+    padding: 14px 16px; display: flex; flex-direction: column; gap: 11px;
   }
+  #zork-log::-webkit-scrollbar { width: 9px; }
+  #zork-log::-webkit-scrollbar-track { background: rgba(4, 12, 15, 0.85); }
+  #zork-log::-webkit-scrollbar-thumb {
+    background: rgba(45, 212, 191, 0.36); border-radius: 999px; border: 2px solid rgba(4, 12, 15, 0.85);
+  }
+  #zork-log::-webkit-scrollbar-thumb:hover { background: rgba(45, 212, 191, 0.62); }
   .z-entry {
+    flex-shrink: 0;
     border: 1px solid rgba(25,68,62,.65); background: rgba(9,19,23,.78);
-    border-radius: 10px; padding: 12px 14px;
+    border-radius: 10px; padding: 11px 13px;
   }
+  .z-round-div {
+    flex-shrink: 0; text-align: center; font-size: 10.8px; font-weight: 700; letter-spacing: .07em;
+    color: #5eead4; opacity: 0.72; padding: 3px 8px; border-top: 1px dashed rgba(45,212,191,.28);
+    border-bottom: 1px dashed rgba(45,212,191,.28); background: rgba(13,38,36,.32); border-radius: 5px;
+  }
+  #z-jump-latest {
+    display: none; align-self: center; flex-shrink: 0; margin: -6px 0 4px;
+    background: rgba(13, 56, 52, 0.94); color: #7fffe8; border: 1px solid #2dd4bf;
+    border-radius: 999px; padding: 3px 12px; font: 700 11px ui-monospace, Menlo, monospace;
+    cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.55); z-index: 5;
+  }
+  #z-jump-latest.visible { display: inline-flex; align-items: center; gap: 5px; }
+  #z-jump-latest:hover { background: rgba(20, 184, 166, 0.34); color: #ffffff; }
   .z-lily {
     color: #7fffe8; background: rgba(14,124,123,.16); border-left: 3px solid #14b8a6;
     padding: 7px 10px; border-radius: 6px; margin-bottom: 8px; font-size: 12.5px;
@@ -615,6 +639,7 @@
   </div>
   <div id="chess-board-wrap" style="display:none;padding:8px 14px;border-bottom:1px solid rgba(111,220,203,.16);background:rgba(7,14,22,.72);align-items:center;gap:14px;flex-wrap:wrap"></div>
   <div id="zork-log"></div>
+  <button id="z-jump-latest" type="button" title="Jump back to the newest live spoken turn">⬇ Scroll paused · Jump to latest</button>
   <div id="zork-cands"></div>
   <div id="zork-controls">
     <button class="z-btn primary" id="z-auto">▶ Auto-Play</button>
@@ -2456,6 +2481,65 @@ function escapeHtml(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+let lastLogHtml = "";
+let lastLogScope = "";
+let userScrolledUpLog = false;
+let suppressLogScrollEvent = false;
+const zJumpLatestBtn = document.getElementById("z-jump-latest");
+
+function syncJumpLatestBtn() {
+  if (zJumpLatestBtn) {
+    zJumpLatestBtn.classList.toggle("visible", userScrolledUpLog);
+  }
+}
+
+if (zLog) {
+  zLog.addEventListener("scroll", () => {
+    if (suppressLogScrollEvent) return;
+    const distFromBottom = zLog.scrollHeight - zLog.scrollTop - zLog.clientHeight;
+    userScrolledUpLog = distFromBottom > 72;
+    syncJumpLatestBtn();
+  }, { passive: true });
+}
+if (zJumpLatestBtn && zLog) {
+  zJumpLatestBtn.addEventListener("click", () => {
+    userScrolledUpLog = false;
+    suppressLogScrollEvent = true;
+    zLog.scrollTop = zLog.scrollHeight;
+    requestAnimationFrame(() => { suppressLogScrollEvent = false; });
+    syncJumpLatestBtn();
+  });
+}
+const zPaneRootEl = document.getElementById("zork-pane");
+if (zPaneRootEl) {
+  zPaneRootEl.addEventListener("wheel", (ev) => {
+    ev.stopPropagation();
+  }, { passive: true });
+}
+
+function updateScrollableLog(html, scopeKey) {
+  if (!zLog) return;
+  const scopeChanged = scopeKey !== lastLogScope;
+  if (!scopeChanged && html === lastLogHtml) {
+    return; // skip redundant DOM innerHTML writes on SSE heartbeats to eliminate flicker
+  }
+  const prevTop = zLog.scrollTop;
+  suppressLogScrollEvent = true;
+  zLog.innerHTML = html;
+  lastLogHtml = html;
+  lastLogScope = scopeKey;
+  if (scopeChanged) {
+    userScrolledUpLog = false;
+    zLog.scrollTop = zLog.scrollHeight;
+  } else if (!userScrolledUpLog) {
+    zLog.scrollTop = zLog.scrollHeight;
+  } else {
+    zLog.scrollTop = prevTop;
+  }
+  requestAnimationFrame(() => { suppressLogScrollEvent = false; });
+  syncJumpLatestBtn();
+}
+
 function setGamePaneOpen(open) {
   document.body.classList.toggle("game-open", !!open);
   if (open && splitRatio > 0.96) {
@@ -2585,37 +2669,40 @@ function renderCorpusState(st) {
       `</div>`
     : "";
 
-  if (!entries.length) {
-    zLog.innerHTML = controlCardHtml + traceSummaryHtml;
-  } else {
-    zLog.innerHTML = controlCardHtml + traceSummaryHtml + entries.slice().reverse().map((en) =>
-      `<div class="z-entry">` +
-        `<div class="z-dm-hdr">📖 Trace #${en.idx} · ${escapeHtml(en.sourceBadge)} · <span style="color:#6ee7b7">NLL ${Number(en.nll).toFixed(3)} (EMA ${Number(en.emaNll).toFixed(3)}${en.perplexity ? ` · PPL ${en.perplexity}` : ""})</span> · ${Math.round(en.tokensPerSec)} tok/s</div>` +
-        `<div class="z-text" style="white-space:pre-wrap">${escapeHtml(en.passage)}</div>` +
-      `</div>`
-    ).join("");
-  }
-  for (const btn of zLog.querySelectorAll("[data-hero-corpus-sec]")) {
-    btn.addEventListener("click", () => {
-      const sec = Number(btn.getAttribute("data-hero-corpus-sec") || 30);
-      savedCorpusSeconds = sec;
-      zTurboCount.value = String(sec);
-      void sendGameAction("train_time", undefined, ck, undefined, undefined, sec);
-    });
-  }
-  for (const btn of zLog.querySelectorAll("[data-hero-corpus-stop]")) {
-    btn.addEventListener("click", () => void sendGameAction("stop", undefined, ck));
-  }
-  for (const btn of zLog.querySelectorAll("[data-hero-corpus-one]")) {
-    btn.addEventListener("click", () => void sendGameAction("step", undefined, ck));
-  }
-  for (const chk of zLog.querySelectorAll("[data-toggle-corpus-code]")) {
-    chk.addEventListener("change", (ev) => {
-      const nextVal = !!ev.target.checked;
-      syncGlobalCodeToggleUI(nextVal);
-      try { localStorage.setItem("kindera_include_code_corpora", nextVal ? "1" : "0"); } catch {}
-      void sendGameAction("toggle_code", undefined, ck, undefined, undefined, undefined, { includeCode: nextVal });
-    });
+  const corpusHtml = !entries.length
+    ? (controlCardHtml + traceSummaryHtml)
+    : (controlCardHtml + traceSummaryHtml + entries.slice().reverse().map((en) =>
+        `<div class="z-entry">` +
+          `<div class="z-dm-hdr">📖 Trace #${en.idx} · ${escapeHtml(en.sourceBadge)} · <span style="color:#6ee7b7">NLL ${Number(en.nll).toFixed(3)} (EMA ${Number(en.emaNll).toFixed(3)}${en.perplexity ? ` · PPL ${en.perplexity}` : ""})</span> · ${Math.round(en.tokensPerSec)} tok/s</div>` +
+          `<div class="z-text" style="white-space:pre-wrap">${escapeHtml(en.passage)}</div>` +
+        `</div>`
+      ).join(""));
+  const corpusScope = `corpus:${ck}`;
+  const corpusChanged = (corpusScope !== lastLogScope) || (corpusHtml !== lastLogHtml);
+  if (corpusChanged) {
+    updateScrollableLog(corpusHtml, corpusScope);
+    for (const btn of zLog.querySelectorAll("[data-hero-corpus-sec]")) {
+      btn.addEventListener("click", () => {
+        const sec = Number(btn.getAttribute("data-hero-corpus-sec") || 30);
+        savedCorpusSeconds = sec;
+        zTurboCount.value = String(sec);
+        void sendGameAction("train_time", undefined, ck, undefined, undefined, sec);
+      });
+    }
+    for (const btn of zLog.querySelectorAll("[data-hero-corpus-stop]")) {
+      btn.addEventListener("click", () => void sendGameAction("stop", undefined, ck));
+    }
+    for (const btn of zLog.querySelectorAll("[data-hero-corpus-one]")) {
+      btn.addEventListener("click", () => void sendGameAction("step", undefined, ck));
+    }
+    for (const chk of zLog.querySelectorAll("[data-toggle-corpus-code]")) {
+      chk.addEventListener("change", (ev) => {
+        const nextVal = !!ev.target.checked;
+        syncGlobalCodeToggleUI(nextVal);
+        try { localStorage.setItem("kindera_include_code_corpora", nextVal ? "1" : "0"); } catch {}
+        void sendGameAction("toggle_code", undefined, ck, undefined, undefined, undefined, { includeCode: nextVal });
+      });
+    }
   }
 
   const presets = [
@@ -2666,7 +2753,7 @@ function renderChatState(st) {
   zSend.textContent = st.thinking ? "◌ Thinking…" : "Send";
   zSend.disabled = !!st.thinking;
 
-  zLog.innerHTML = turns.map((t) => {
+  const chatHtml = turns.map((t) => {
     const d = Number(t.delta || 0);
     const badge = d > 0
       ? `<span class="z-delta">+${d} ΔW</span>`
@@ -2684,7 +2771,7 @@ function renderChatState(st) {
     }
     return `<div class="z-entry"><div class="z-ref">ℹ️ ${escapeHtml(t.text)}</div></div>`;
   }).join("");
-  zLog.scrollTop = zLog.scrollHeight;
+  updateScrollableLog(chatHtml, "chat");
 
   const starters = [
     "Who is in your family and extended family?",
@@ -2820,8 +2907,11 @@ function renderArenaState(st) {
   zStep.textContent = st.thinking ? "◌ Thinking…" : (st.done ? "↻ Next Match" : `⏭ Step (${st.currentPlayer || "turn"})`);
   zStep.disabled = !!st.thinking;
 
-  const turns = st.transcript || [];
-  zLog.innerHTML = turns.map((t) => {
+  const turns = st.historyTranscript || st.transcript || [];
+  const arenaHtml = turns.map((t) => {
+    if (t.name === "Round Divider") {
+      return `<div class="z-round-div">${escapeHtml(t.text)}</div>`;
+    }
     const f = typeof t.factor === "number" ? t.factor : (Number(t.delta || 0) > 0 ? 1.25 : Number(t.delta || 0) < 0 ? 0.80 : 1.0);
     const badge = f > 1.001
       ? `<span class="z-delta">×${f.toFixed(2)} GAIN!</span>`
@@ -2840,7 +2930,7 @@ function renderArenaState(st) {
     }
     return `<div class="z-entry"><div class="z-ref">⚖️ <b>Referee:</b> ${escapeHtml(t.text)}${badge}</div></div>`;
   }).join("");
-  zLog.scrollTop = zLog.scrollHeight;
+  updateScrollableLog(arenaHtml, `arena:${gk}`);
 
   const cands = st.candidates || [];
   zCands.innerHTML = `<span style="font-size:11px;opacity:.6">Quick coach:</span>` + cands.map((c) =>
@@ -2913,7 +3003,7 @@ function renderGameState(st) {
   zStep.disabled = !!st.thinking;
 
   const entries = st.entries || [];
-  zLog.innerHTML = entries.map((en) => {
+  const zorkHtml = entries.map((en) => {
     const lilyHtml = en.lilySpeech
       ? `<div class="z-lily">🔊 <b>Lily:</b> "${escapeHtml(en.lilySpeech)}"</div>`
       : "";
@@ -2924,7 +3014,7 @@ function renderGameState(st) {
       : "";
     return `<div class="z-entry">${lilyHtml}${cmdHtml}<div class="z-dm-hdr">🎲 Zork Engine (${escapeHtml(en.room)}):</div><div class="z-text">${escapeHtml(en.zorkText)}</div></div>`;
   }).join("");
-  zLog.scrollTop = zLog.scrollHeight;
+  updateScrollableLog(zorkHtml, "zork");
 
   const cands = st.candidates || [];
   zCands.innerHTML = `<span style="font-size:11px;opacity:.6">Quick nudge:</span>` + cands.map((c) =>
