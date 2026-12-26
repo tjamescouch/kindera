@@ -16,6 +16,7 @@
 
 import { createServer, get as httpGet, request as httpRequest } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { PublicDiLoCoWsHub } from "./diloco-ws-hub.js";
 import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -464,10 +465,23 @@ export function startBodyServer(port: number): void {
       return;
     }
 
+    if (url === "/weights/filter" && req.method === "POST") {
+      proxyBigBabyTalkPost("/weights/filter", req, res, () => {
+        void fetchAndBroadcastMechInterp();
+      });
+      return;
+    }
+
     if (url === "/weights/revert" && req.method === "POST") {
       proxyBigBabyTalkPost("/weights/revert", req, res, () => {
         void fetchAndBroadcastMechInterp();
       });
+      return;
+    }
+
+    if (url === "/diloco/status" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(publicDiLoCoHub.getStatus()));
       return;
     }
 
@@ -1081,6 +1095,16 @@ export function startBodyServer(port: number): void {
 
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("not found");
+  });
+
+  const publicDiLoCoHub = new PublicDiLoCoWsHub({ minQuorum: 3, mu: 0.35, eta: 0.65 });
+  server.on("upgrade", (req, socket) => {
+    const u = (req.url || "").split("?")[0];
+    if (u === "/diloco/ws") {
+      publicDiLoCoHub.handleUpgrade(req, socket);
+    } else {
+      socket.destroy();
+    }
   });
 
   let activePort = port;

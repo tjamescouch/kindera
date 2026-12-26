@@ -21,6 +21,7 @@ import { loadNpzTensors, loadNpzTensorsOffThread, exportNpzBytes } from "./npz.m
 import { loadCheckpointFromIdb, saveCheckpointToIdb, savePlasticityTensorsToIdb } from "./idb-store.mjs";
 import { KinderaBrowserEngine } from "./webgpu-bpe-engine.mjs";
 import { BrowserGameCoordinator } from "./browser-arena.mjs";
+import { BrowserDiLoCoSwarmClient } from "./diloco-swarm.mjs";
 
 const nativeFetch = (typeof window !== "undefined" && window.fetch)
   ? window.fetch.bind(window)
@@ -214,13 +215,40 @@ export async function bootKinderaInBrowser() {
     if (!el) return;
     if (statusMsg) {
       el.textContent = statusMsg;
+      el.style.color = "#fde68a";
       return;
     }
     const h = engine.health();
     const mStr = (h.parameters / 1e6).toFixed(2);
     const gpuTag = h.backend.startsWith("sel2metal") ? "⚡sel2metal-WebGPU" : (h.backend.startsWith("webgpu") ? "⚡WebGPU" : "CPU-f32");
-    el.textContent = `${h.persona} · ${mStr}M · ${gpuTag}`;
+    if (h.is_bootstrap) {
+      el.textContent = `${h.persona} · ${mStr}M · ${gpuTag}`;
+      el.style.color = "#ccfbf1";
+    } else {
+      const shortFile = String(h.checkpoint_path || "loaded.npz").split("/").pop();
+      el.textContent = `✓ ${shortFile} · ${mStr}M (${h.layers}L×${h.d_model}d) · ${gpuTag}`;
+      el.style.color = "#6ee7b7";
+    }
   };
+
+  const swarmClient = new BrowserDiLoCoSwarmClient(engine, {
+    syncEveryUpdates: 4,
+    onStatus: (st) => {
+      const btn = document.getElementById("kw-diloco-swarm");
+      if (btn) {
+        if (st.connected) {
+          btn.textContent = `🌐 Swarm R${st.round} (${st.peersOnline}p · 🛡️${st.rejectedPoisonCount})`;
+          btn.style.borderColor = "#34d399";
+          btn.style.background = "rgba(16,185,129,0.28)";
+        } else {
+          btn.textContent = "🌐 Public DiLoCo";
+          btn.style.borderColor = "rgba(56,189,248,0.55)";
+          btn.style.background = "rgba(14,116,144,0.25)";
+        }
+      }
+      broadcastSseNamed("mech", engine.getMechInterp());
+    },
+  });
 
   async function loadNpzBlobIntoRuntime(fileOrBlob, filename = "lily_checkpoint.npz", persistIdb = true) {
     const memCheck = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
@@ -248,8 +276,13 @@ export async function bootKinderaInBrowser() {
       onProgress: (msg) => updateHudPill(msg),
     });
     updateHudPill();
+    coordinator.clearKvOnSwap = engine.clearKvCache("checkpoint_hot_swap");
     broadcastSseNamed("mech", engine.getMechInterp());
     broadcastSseNamed("game", coordinator.getState());
+    try {
+      const ctIframe = document.getElementById("ct-iframe");
+      ctIframe?.contentWindow?.postMessage({ type: "kindera-checkpoint-swapped", checkpointName: filename, parameters: info.parameters }, "*");
+    } catch {}
     // Persist asynchronously in background (only auto-cache <= 180M checkpoints to avoid 1.5 GB IndexedDB IPC thrashing)
     if (persistIdb && info.parameters <= 180_000_000) {
       void saveCheckpointToIdb({ checkpointName: filename, parameters: info.parameters }, tensors, shapes).catch(() => {});
@@ -357,11 +390,33 @@ export async function bootKinderaInBrowser() {
       broadcastSseNamed("mech", engine.getMechInterp());
       return jsonResponse(res, res.ok ? 200 : 400);
     }
+    if (route === "/weights/filter" && method === "POST") {
+      const body = await parseBodyJson(init);
+      const res = engine.applyWeightFilter({
+        name: body.name || "",
+        filter: body.filter || "contrast",
+        strength: Number(body.strength ?? 0.45),
+        radius: Number(body.radius ?? 2),
+        scope: body.scope || "tensor",
+        preserveNorm: body.preserve_norm !== false && body.preserveNorm !== false,
+      });
+      broadcastSseNamed("mech", engine.getMechInterp());
+      return jsonResponse(res, res.ok ? 200 : 400);
+    }
     if (route === "/weights/revert" && method === "POST") {
       const body = await parseBodyJson(init);
       const res = engine.revertEditedWeights({ name: body.name || "", all: Boolean(body.all) });
       broadcastSseNamed("mech", engine.getMechInterp());
       return jsonResponse(res);
+    }
+    if (route === "/diloco/swarm") {
+      if (method === "POST") {
+        const body = await parseBodyJson(init);
+        if (body.disconnect) swarmClient.disconnect();
+        else if (body.url) swarmClient.connect(body.url);
+        else if (body.push) swarmClient.maybePushOuterDelta(true);
+      }
+      return jsonResponse({ ok: true, ...swarmClient.getState() });
     }
 
     if (route === "/game/state") return jsonResponse(coordinator.getState());
@@ -521,7 +576,14 @@ export async function bootKinderaInBrowser() {
 
   window.fetch = interceptFetch;
 
-  const runtime = { engine, coordinator, tokenizer, interceptFetch, EventSource: InBrowserEventSource, loadNpzBlobIntoRuntime };
+  const origApplyReward = engine.applyRewardWeightUpdate.bind(engine);
+  engine.applyRewardWeightUpdate = (opts) => {
+    const out = origApplyReward(opts);
+    swarmClient.maybePushOuterDelta(false);
+    return out;
+  };
+
+  const runtime = { engine, coordinator, tokenizer, swarmClient, interceptFetch, EventSource: InBrowserEventSource, loadNpzBlobIntoRuntime };
   window.__KINDERA_WEB_RUNTIME__ = runtime;
 
   const isScannerIframe = window.parent !== window || /weights\.html/i.test(window.location.pathname);
@@ -616,9 +678,29 @@ export async function bootKinderaInBrowser() {
         <input id="kw-ckpt-input" type="file" accept=".npz" style="display:none" />
       </label>
       <button id="kw-ckpt-export" type="button" style="cursor:pointer;padding:2px 8px;border-radius:999px;background:rgba(99,102,241,0.24);border:1px solid rgba(165,180,252,0.55);color:#e0e7ff;font:600 11px ui-monospace,Menlo,monospace" title="Download current weights (including live ΔW &amp; Sleep Consolidations) as a .npz checkpoint">💾 Save .npz</button>
+      <button id="kw-diloco-swarm" type="button" style="cursor:pointer;padding:2px 8px;border-radius:999px;background:rgba(14,116,144,0.25);border:1px solid rgba(56,189,248,0.55);color:#e0f2fe;font:600 11px ui-monospace,Menlo,monospace" title="Join or disconnect Byzantine-resistant Public WebSocket DiLoCo Swarm (Multi-Krum + Norm-Clip + Trimmed-Mean + Canary Anti-Poisoning)">🌐 Public DiLoCo</button>
     `;
     document.body.appendChild(bar);
     updateHudPill();
+
+    document.getElementById("kw-diloco-swarm")?.addEventListener("click", () => {
+      if (swarmClient.connected) {
+        if (window.confirm(`Connected to DiLoCo Swarm (${swarmClient.url}) on Round ${swarmClient.round} (${swarmClient.peersOnline} peers, ${swarmClient.rejectedPoisonCount} poisoned submissions blocked).\n\nDisconnect from swarm?`)) {
+          swarmClient.disconnect();
+        }
+        return;
+      }
+      const defaultWs = window.location.protocol.startsWith("http")
+        ? `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/diloco/ws`
+        : "ws://localhost:5174/diloco/ws";
+      const targetUrl = window.prompt(
+        "Connect to Byzantine-Protected Public DiLoCo WebSocket Hub (5-layer anti-poisoning: L2 trust-region clip, Multi-Krum cosine quarantine, coordinate trimmed-mean, canary NLL gate):",
+        defaultWs,
+      );
+      if (targetUrl && targetUrl.trim()) {
+        swarmClient.connect(targetUrl.trim());
+      }
+    });
 
     const inp = document.getElementById("kw-ckpt-input");
     inp?.addEventListener("change", async (e) => {

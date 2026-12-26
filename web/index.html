@@ -2151,7 +2151,8 @@ function inferVoluntaryGestureFromText(txt) {
 window.setVoluntaryBodyGesture = function(gestureKey, holdSec = 7.5, postureLbl = "") {
   if (!gestureKey || gestureKey === "hold_still") return;
   activeBodyGesture = gestureKey;
-  activeBodyGestureUntil = (performance.now() * 0.001) + (gestureKey === "hands_down" ? 0.5 : holdSec);
+  const nowSec = (typeof clock !== "undefined" && clock) ? clock.getElapsedTime() : 0;
+  activeBodyGestureUntil = nowSec + (gestureKey === "hands_down" ? 0.35 : holdSec);
   activeBodyPostureText = postureLbl || gestureKey.replace(/_/g, " ");
 };
 
@@ -4229,14 +4230,27 @@ function setGamePaneOpen(open) {
 
 async function sendGameAction(action, hint, modeOverride, episodes, reward, durationSec, extraBody) {
   unlockVoice();
+  const effMode = modeOverride || currentMode;
+  if (effMode === "chat" && action === "send" && hint) {
+    if (zSend) { zSend.textContent = "◌ Thinking…"; zSend.disabled = true; }
+    if (zLog) {
+      const userBubble = `<div class="z-entry"><div class="z-user">🧑 <b>You:</b> "${escapeHtml(hint)}"</div></div>`;
+      zLog.insertAdjacentHTML("beforeend", userBubble);
+      lastLogHtml = zLog.innerHTML;
+      zLog.scrollTop = zLog.scrollHeight;
+    }
+  }
   try {
     const r = await fetch("/game/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, hint, mode: modeOverride || currentMode, episodes, durationSec, reward, ...(extraBody || {}) }),
+      body: JSON.stringify({ action, hint, mode: effMode, episodes, durationSec, reward, ...(extraBody || {}) }),
     });
     if (r.ok) renderGameState(await r.json());
-  } catch (e) { console.error("game:", e); }
+  } catch (e) {
+    console.error("game:", e);
+    if (effMode === "chat" && zSend) { zSend.textContent = "Send"; zSend.disabled = false; }
+  }
 }
 
 function renderCorpusState(st) {
@@ -5223,49 +5237,69 @@ function frame() {
       chestBone.rotation.z = lerp(chestBone.rotation.z, sway * 0.006, kBody);
     }
 
-    // Relaxed shoulders + subtle breathing lift
-    if (bodyBones.leftShoulder) {
-      bodyBones.leftShoulder.rotation.z = lerp(bodyBones.leftShoulder.rotation.z, -0.022 + breathe * 0.006, kBody);
-    }
-    if (bodyBones.rightShoulder) {
-      bodyBones.rightShoulder.rotation.z = lerp(bodyBones.rightShoulder.rotation.z, 0.025 - breathe * 0.006, kBody);
-    }
-
-    // Balanced Goldilocks ZYX Arms + Embodied Simon Says Voluntary Arm Gestures!
-    const gWaveR = Math.sin(t * 1.15) * gestureEnv;
-    const gWaveL = Math.sin(t * 0.88 + 1.9) * gestureEnv;
+    // Relaxed shoulders + natural scapular lift on voluntary hand-raise
     const gestArm = (activeBodyGesture && t < activeBodyGestureUntil) ? activeBodyGesture : "hands_down";
     const leftUp = gestArm === "raise_left_hand" || gestArm === "raise_both_arms";
     const rightUp = gestArm === "raise_right_hand" || gestArm === "raise_both_arms" || gestArm === "wave_right_hand";
-    const waveOsc = gestArm === "wave_right_hand" ? Math.sin(t * 6.4) * 0.28 : 0;
-    const kArm = (leftUp || rightUp) ? (1 - Math.exp(-dt * 4.5)) : kBody;
+    const isWaveR = gestArm === "wave_right_hand";
+    const waveOsc = isWaveR ? Math.sin(t * 5.2) : 0;
+    const kArm = (leftUp || rightUp) ? (1 - Math.exp(-dt * 3.4)) : (1 - Math.exp(-dt * 2.2));
+    if (bodyBones.leftShoulder) {
+      bodyBones.leftShoulder.rotation.z = lerp(bodyBones.leftShoulder.rotation.z, leftUp ? 0.08 : (-0.022 + breathe * 0.006), kArm);
+    }
+    if (bodyBones.rightShoulder) {
+      bodyBones.rightShoulder.rotation.z = lerp(bodyBones.rightShoulder.rotation.z, rightUp ? -0.08 : (0.025 - breathe * 0.006), kArm);
+    }
+
+    // Anatomically natural VRM1 (`FACING = +1`, `ZYX`) voluntary hand-raise & wave:
+    // Elbow stays comfortably tucked down & forward (`z = ±0.78`, `y = ±0.28`, `x = -1.36` supination) while
+    // `lowerArm.y = ±1.96` lifts the forearm vertically beside her cheek/shoulder with an open palm facing `+Z`!
+    const gWaveR = Math.sin(t * 1.15) * gestureEnv;
+    const gWaveL = Math.sin(t * 0.88 + 1.9) * gestureEnv;
     if (bodyBones.leftUpperArm) {
-      bodyBones.leftUpperArm.rotation.x = lerp(bodyBones.leftUpperArm.rotation.x, leftUp ? -0.15 : (0.28 - gestureEnv * 0.08), kArm);
-      bodyBones.leftUpperArm.rotation.y = lerp(bodyBones.leftUpperArm.rotation.y, leftUp ? -0.25 : (-0.03 - gestureEnv * 0.05 - gWaveL * 0.02), kArm);
-      bodyBones.leftUpperArm.rotation.z = lerp(bodyBones.leftUpperArm.rotation.z, leftUp ? 0.46 : (-(75.5 * Math.PI / 180) + breathe * 0.006 + gestureEnv * 0.025), kArm);
+      bodyBones.leftUpperArm.rotation.x = lerp(bodyBones.leftUpperArm.rotation.x, leftUp ? -1.36 : (0.28 - gestureEnv * 0.08), kArm);
+      bodyBones.leftUpperArm.rotation.y = lerp(bodyBones.leftUpperArm.rotation.y, leftUp ? -0.30 : (-0.03 - gestureEnv * 0.05 - gWaveL * 0.02), kArm);
+      bodyBones.leftUpperArm.rotation.z = lerp(bodyBones.leftUpperArm.rotation.z, leftUp ? (-0.76 + breathe * 0.015) : (-(75.5 * Math.PI / 180) + breathe * 0.006 + gestureEnv * 0.025), kArm);
     }
     if (bodyBones.rightUpperArm) {
-      bodyBones.rightUpperArm.rotation.x = lerp(bodyBones.rightUpperArm.rotation.x, rightUp ? -0.15 : (0.32 - gestureEnv * 0.10), kArm);
-      bodyBones.rightUpperArm.rotation.y = lerp(bodyBones.rightUpperArm.rotation.y, rightUp ? 0.25 : (0.04 + gestureEnv * 0.07 + gWaveR * 0.03), kArm);
-      bodyBones.rightUpperArm.rotation.z = lerp(bodyBones.rightUpperArm.rotation.z, rightUp ? (-0.46 + waveOsc * 0.14) : ((76.2 * Math.PI / 180) - breathe * 0.006 - gestureEnv * 0.03), kArm);
+      bodyBones.rightUpperArm.rotation.x = lerp(bodyBones.rightUpperArm.rotation.x, rightUp ? -1.36 : (0.32 - gestureEnv * 0.10), kArm);
+      bodyBones.rightUpperArm.rotation.y = lerp(bodyBones.rightUpperArm.rotation.y, rightUp ? 0.30 : (0.04 + gestureEnv * 0.07 + gWaveR * 0.03), kArm);
+      bodyBones.rightUpperArm.rotation.z = lerp(bodyBones.rightUpperArm.rotation.z, rightUp ? (0.76 + waveOsc * 0.08 - breathe * 0.015) : ((76.2 * Math.PI / 180) - breathe * 0.006 - gestureEnv * 0.03), kArm);
     }
     if (bodyBones.leftLowerArm) {
-      bodyBones.leftLowerArm.rotation.x = lerp(bodyBones.leftLowerArm.rotation.x, leftUp ? 0.10 : (0.16 - gestureEnv * 0.06), kArm);
-      bodyBones.leftLowerArm.rotation.y = lerp(bodyBones.leftLowerArm.rotation.y, leftUp ? -0.78 : (-0.14 - gestureEnv * 0.12 - gWaveL * 0.04), kArm);
+      bodyBones.leftLowerArm.rotation.x = lerp(bodyBones.leftLowerArm.rotation.x, leftUp ? 0.06 : (0.16 - gestureEnv * 0.06), kArm);
+      bodyBones.leftLowerArm.rotation.y = lerp(bodyBones.leftLowerArm.rotation.y, leftUp ? -1.96 : (-0.14 - gestureEnv * 0.12 - gWaveL * 0.04), kArm);
       bodyBones.leftLowerArm.rotation.z = 0;
     }
     if (bodyBones.rightLowerArm) {
-      bodyBones.rightLowerArm.rotation.x = lerp(bodyBones.rightLowerArm.rotation.x, rightUp ? 0.10 : (0.18 - gestureEnv * 0.08), kArm);
-      bodyBones.rightLowerArm.rotation.y = lerp(bodyBones.rightLowerArm.rotation.y, rightUp ? 0.78 : (0.17 + gestureEnv * 0.16 + gWaveR * 0.06), kArm);
-      bodyBones.rightLowerArm.rotation.z = lerp(bodyBones.rightLowerArm.rotation.z, waveOsc, kArm);
+      bodyBones.rightLowerArm.rotation.x = lerp(bodyBones.rightLowerArm.rotation.x, rightUp ? 0.06 : (0.18 - gestureEnv * 0.08), kArm);
+      bodyBones.rightLowerArm.rotation.y = lerp(bodyBones.rightLowerArm.rotation.y, rightUp ? (1.96 + waveOsc * 0.06) : (0.17 + gestureEnv * 0.16 + gWaveR * 0.06), kArm);
+      bodyBones.rightLowerArm.rotation.z = lerp(bodyBones.rightLowerArm.rotation.z, isWaveR ? waveOsc * 0.18 : 0, kArm);
     }
     if (bodyBones.leftHand) {
-      bodyBones.leftHand.rotation.x = lerp(bodyBones.leftHand.rotation.x, 0.04 + gestureEnv * 0.04, kBody);
-      bodyBones.leftHand.rotation.z = lerp(bodyBones.leftHand.rotation.z, -0.04 + gWaveL * 0.04, kBody);
+      bodyBones.leftHand.rotation.x = lerp(bodyBones.leftHand.rotation.x, leftUp ? -0.10 : (0.04 + gestureEnv * 0.04), kArm);
+      bodyBones.leftHand.rotation.z = lerp(bodyBones.leftHand.rotation.z, leftUp ? 0.04 : (-0.04 + gWaveL * 0.04), kArm);
     }
     if (bodyBones.rightHand) {
-      bodyBones.rightHand.rotation.x = lerp(bodyBones.rightHand.rotation.x, 0.04 + gestureEnv * 0.05, kBody);
-      bodyBones.rightHand.rotation.z = lerp(bodyBones.rightHand.rotation.z, 0.04 - gWaveR * 0.05, kBody);
+      bodyBones.rightHand.rotation.x = lerp(bodyBones.rightHand.rotation.x, rightUp ? -0.10 : (0.04 + gestureEnv * 0.05), kArm);
+      bodyBones.rightHand.rotation.z = lerp(bodyBones.rightHand.rotation.z, rightUp ? (-0.04 + waveOsc * 0.24) : (0.04 - gWaveR * 0.05), kArm);
+    }
+    // Open fingers smoothly into a relaxed greeting palm when hand is raised, and return to soft drape at rest
+    if (vrm.humanoid) {
+      const fGroups = [["Index", 0.15], ["Middle", 0.21], ["Ring", 0.26], ["Little", 0.31]];
+      for (const [fg, restCurl] of fGroups) {
+        const lTarget = leftUp ? 0.04 : restCurl;
+        const rTarget = rightUp ? 0.04 : restCurl;
+        for (const [seg, mult] of [["Proximal", 1.0], ["Intermediate", 0.75], ["Distal", 0.45]]) {
+          const lN = vrm.humanoid.getNormalizedBoneNode(`left${fg}${seg}`);
+          const rN = vrm.humanoid.getNormalizedBoneNode(`right${fg}${seg}`);
+          if (lN) lN.rotation.z = lerp(lN.rotation.z, -FACING * lTarget * mult, kArm);
+          if (rN) rN.rotation.z = lerp(rN.rotation.z, FACING * rTarget * mult, kArm);
+        }
+      }
+    }
+    if (isWaveR) {
+      vrm.expressionManager?.setValue("happy", Math.max(curExpr.happy, 0.48) * EXPR_DAMP);
     }
 
     const rightRelax = clamp(0.45 - sway * 0.25, 0.15, 0.70);

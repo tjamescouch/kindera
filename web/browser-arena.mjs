@@ -291,7 +291,7 @@ const ZORK_WORLD = {
 };
 
 export class BrowserGameCoordinator {
-  constructor(engine, { onBodyEvent, onSpeakEvent, onGameEvent, onMechEvent }) {
+  constructor(engine, { onBodyEvent, onSpeakEvent, onGameEvent, onMechEvent } = {}) {
     this.engine = engine;
     this.onBodyEvent = onBodyEvent;
     this.onSpeakEvent = onSpeakEvent;
@@ -384,14 +384,31 @@ export class BrowserGameCoordinator {
   // Direct Face-to-Face Chat (with embodied Simon Says & motor gesture reflex!)
   // =========================================================================
 
-  getChatState() {
+  getChatState(thinking = false) {
+    const turns = this.chatMessages.map((m) => ({
+      speaker: m.role === "user" ? "user" : "lily",
+      name: m.role === "user" ? "You" : "Lily",
+      text: m.content,
+      delta: m.delta || 0,
+    }));
+    const charCount = turns.reduce((acc, t) => acc + String(t.text || "").length, 0);
+    const ckptTag = this.engine.isBootstrap
+      ? "Scratch Bootstrap (drop .npz above to load real checkpoint)"
+      : `✓ ${this.engine.checkpointName} (${this.engine.spec.NL}L × ${this.engine.spec.DM}d)`;
+    const modelLabel = `${this.engine.personaTitle()} · ${(this.engine.paramCount / 1e6).toFixed(2)}M params · ${ckptTag} (${this.engine.backendLabel})`;
     return {
       gameKind: "chat",
       gameKey: "chat",
       active: true,
       autoPlay: false,
-      moves: this.chatMessages.length,
+      thinking: Boolean(thinking),
+      moves: turns.length,
       score: Math.round(this.stats.net_points),
+      feedbackScore: Number((this.chatFeedbackScore || 0).toFixed(1)),
+      modelLabel,
+      charCount,
+      maxChars: this.engine.calibratedContextL * 4,
+      systemPrompt: this.systemPrompt,
       board: {
         mode: `💬 Direct Chat · ${this.engine.personaTitle()} (${this.engine.backendLabel})`,
         roles: `You <-> Lily · Posture: ${this.bodyPostureDesc}`,
@@ -402,20 +419,20 @@ export class BrowserGameCoordinator {
         row3_label: "⚡ Compute Backend:",
         row3_val: this.engine.backendLabel,
       },
-      transcript: this.chatMessages.map((m) => ({
-        speaker: m.role === "user" ? "sam" : "lily",
-        name: m.role === "user" ? "You" : "Lily",
-        text: m.content,
-        delta: m.delta || 0,
-      })),
+      turns,
+      transcript: turns,
       stats: { ...this.stats },
     };
   }
 
   async sendChat(userText) {
     const clean = String(userText || "").trim();
-    if (!clean) return this.getChatState();
+    if (!clean) return this.getChatState(false);
     this.chatMessages.push({ role: "user", content: clean, delta: 0 });
+    // Broadcast user turn immediately so it appears at 0 ms before WebGPU finishes decoding!
+    this.onGameEvent?.(this.getChatState(true));
+    await new Promise((r) => setTimeout(r, 0));
+
     const msgs = [
       { role: "system", content: `${this.systemPrompt} Current body posture: ${this.bodyPostureDesc}.` },
       ...this.chatMessages.slice(-14),
@@ -423,10 +440,16 @@ export class BrowserGameCoordinator {
     const reply = await this.engine.generateReply(msgs, { maxNewTokens: 44, temperature: 0.42 });
     this.chatMessages.push({ role: "assistant", content: reply, delta: 0 });
 
-    // Check if user or Lily triggered an embodied gesture!
+    // Check if user, Lily's text, or direct `motor0.Wm` neuron readout triggered an embodied gesture!
     const lilyGest = inferBodyGestureFromUtterance(reply);
     const userSimonGest = /\bsimon\s+says\b/i.test(clean) ? inferBodyGestureFromUtterance(clean) : null;
-    const chosenGest = (lilyGest && lilyGest !== "hold_still") ? lilyGest : userSimonGest;
+    if (userSimonGest && typeof this.engine.trainMotorHead === "function") {
+      this.engine.trainMotorHead(userSimonGest, 2.0);
+    }
+    const motorPred = typeof this.engine.predictMotorGesture === "function" ? this.engine.predictMotorGesture() : null;
+    const chosenGest = (lilyGest && lilyGest !== "hold_still")
+      ? lilyGest
+      : (userSimonGest || (motorPred && motorPred.prob >= 0.42 && motorPred.gesture !== "hold_still" ? motorPred.gesture : null));
     if (chosenGest && chosenGest !== "hold_still") {
       this._emitGestureBody(chosenGest, { joy: 0.65, curiosity: 0.55 }, "joy");
     } else {
@@ -446,7 +469,7 @@ export class BrowserGameCoordinator {
     }
 
     this.onSpeakEvent?.({ text: reply, speaker: "lily" });
-    const st = this.getChatState();
+    const st = this.getChatState(false);
     this.onGameEvent?.(st);
     this.onMechEvent?.(this.engine.getMechInterp());
     return st;
@@ -454,7 +477,9 @@ export class BrowserGameCoordinator {
 
   applyChatFeedback(reward) {
     const r = Number(reward || 2.0);
+    this.chatFeedbackScore = Number(((this.chatFeedbackScore || 0) + r).toFixed(1));
     const lastAsst = [...this.chatMessages].reverse().find((m) => m.role === "assistant");
+    if (lastAsst) lastAsst.delta = Number(((lastAsst.delta || 0) + r).toFixed(1));
     this.stats.net_points = Number((this.stats.net_points + r).toFixed(1));
     this.stats.score_points = this.stats.net_points;
     const mech = this.engine.applyRewardWeightUpdate({
@@ -462,7 +487,7 @@ export class BrowserGameCoordinator {
       actionText: lastAsst?.content || "Hello!",
       factor: r >= 0 ? 1.22 : 0.78,
     });
-    const st = this.getChatState();
+    const st = this.getChatState(false);
     this.onGameEvent?.(st);
     this.onMechEvent?.(mech);
     return st;
@@ -470,7 +495,8 @@ export class BrowserGameCoordinator {
 
   clearChat() {
     this.chatMessages = [];
-    const st = this.getChatState();
+    this.chatFeedbackScore = 0;
+    const st = this.getChatState(false);
     this.onGameEvent?.(st);
     return st;
   }
@@ -839,16 +865,12 @@ export class BrowserGameCoordinator {
         const picked = this.engine.scoreCandidateOptions(sc.partnerPrompt, sc.candidates, 0.25);
         lilyText = picked.bestOption;
       } else {
-        // Score structured candidates via live model readout AND/OR full KV generation on open dialogue
-        if (m.gameKey === "sam_and_lily") {
-          lilyText = await this.engine.generateReply(
-            [{ role: "user", content: sc.partnerPrompt }],
-            { maxNewTokens: 36, temperature: 0.45 },
-          );
-        } else {
-          const picked = this.engine.scoreCandidateOptions(sc.partnerPrompt, sc.candidates, 0.28);
-          lilyText = picked.bestOption;
-        }
+        // Real loaded `.npz` checkpoint (`!isBootstrap`): generate true free-form tokens from the loaded weights
+        // (matching `:8421` parity so loaded checkpoints genuinely speak in their own neural voice rather than canned strings!)
+        lilyText = await this.engine.generateReply(
+          [{ role: "user", content: sc.partnerPrompt }],
+          { maxNewTokens: 32, temperature: 0.34 },
+        );
       }
     }
 
@@ -896,6 +918,10 @@ export class BrowserGameCoordinator {
     this.stats.skill_tier = skillEloLabel(eloAfter);
 
     const factor = effDelta > 0 ? 1.24 : (effDelta < 0 ? 0.72 : 1.0);
+    if (m.gameKey === "simon_says_body" && typeof this.engine.trainMotorHead === "function") {
+      const targetMotor = sc.expectedGesture || "hold_still";
+      this.engine.trainMotorHead(targetMotor, Math.max(1.0, Math.abs(effDelta || 4)), sc.partnerPrompt);
+    }
     if (!headless || (this.stats.episodes_zipped % 8 === 0 && effDelta !== 0)) {
       this.engine.applyRewardWeightUpdate({
         reward: effDelta,

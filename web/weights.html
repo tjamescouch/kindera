@@ -451,6 +451,44 @@
       </div>
     </div>
 
+    <div class="sec-hdr" style="color:#c4b5fd">
+      <span>🎛️ Weight Filter Lab · Sharpen / Dull</span>
+      <button class="btn" id="btn-revert-all-filters" style="padding:1px 6px;font-size:10px" title="Revert all filtered &amp; edited tensors back to exact checkpoint weights">↺ All</button>
+    </div>
+    <div class="r-block" style="background:rgba(13,15,28,.84)">
+      <div style="display:flex;gap:5px;margin-bottom:6px">
+        <select id="wf-family" class="sel" style="flex:1.35;padding:3px 6px;font-size:10.8px" title="Choose mathematical weight filter">
+          <option value="contrast">⚡ Power-Law Contrast (|w|^γ)</option>
+          <option value="spectral">🌈 Spectral SVD Modes (Principal)</option>
+          <option value="spatial">🩻 2D Unsharp / Gaussian Blur</option>
+          <option value="threshold">✂️ Soft-Threshold Sparsity Gate</option>
+        </select>
+        <select id="wf-scope" class="sel" style="flex:1;padding:3px 6px;font-size:10.8px" title="Which weights to filter">
+          <option value="tensor">Active Tensor</option>
+          <option value="layer">Active Layer</option>
+          <option value="all_ffn">All FFN Layers</option>
+          <option value="all_attn">All Attn Layers</option>
+        </select>
+      </div>
+      <div class="wl-row" style="margin-bottom:6px">
+        <div class="wl-top">
+          <span style="font-size:10.5px">Dull ◀ <b id="wf-str-lbl" style="color:#c4b5fd">+0.45 Sharpen</b> ▶</span>
+          <label style="display:flex;align-items:center;gap:3px;font-size:10px;cursor:pointer;color:#a7f3d0" title="Rescale post-filter tensor to preserve exact Frobenius norm ‖W‖_F so logits don't explode">
+            <input type="checkbox" id="wf-norm-chk" checked /> Keep ‖W‖_F
+          </label>
+        </div>
+        <input id="wf-str-slider" type="range" min="-100" max="100" step="5" value="45" />
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:5px">
+        <button class="btn" id="btn-wf-dull" style="justify-content:center;padding:4px 5px;border-color:rgba(251,191,36,.45);color:#fde68a">🌫️ Dull -0.45</button>
+        <button class="btn" id="btn-wf-sharpen" style="justify-content:center;padding:4px 5px;border-color:rgba(167,139,250,.55);color:#ddd6fe">🔪 Sharp +0.45</button>
+        <button class="btn active" id="btn-wf-apply" style="justify-content:center;padding:4px 5px">⚡ Apply</button>
+      </div>
+      <div id="wf-readout" style="font-size:10px;color:var(--muted);margin-top:6px;line-height:1.4">
+        Sharpen amplifies dominant circuits &amp; sparsity; Dull smooths peaks toward uniform magnitude.
+      </div>
+    </div>
+
     <div class="sec-hdr" style="color:#fde68a">
       <span>🕸️ Connect-the-Dots · Circuit Trace</span>
       <button class="btn" id="btn-clear-dots" style="padding:1px 6px;font-size:10px" title="Clear pinned circuit constellation (Esc)">✕ Clear</button>
@@ -2654,6 +2692,11 @@ await bootKinderaInBrowser();
     if (!ev.data || typeof ev.data !== "object") return;
     if (ev.data.type === "kindera-fullpage-state" || ev.data.type === "kindera-split-resize") {
       setTimeout(() => { resizeViewportCanvas(); }, 20);
+    } else if (ev.data.type === "kindera-checkpoint-swapped") {
+      void (async () => {
+        await loadCatalog();
+        await fetchActiveSlice({ resetCamera: true, autoWindow: true });
+      })();
     } else if (ev.data.type === "kindera-mech-update" || ev.data.type === "kindera-scanner-shown") {
       if (typeof ev.data.updateCount === "number") {
         document.getElementById("hdr-updates").textContent = String(ev.data.updateCount);
@@ -2792,6 +2835,69 @@ await bootKinderaInBrowser();
     circuitShow2Hop = !!e.target.checked;
     renderCircuitSidebar();
     renderViewport();
+  });
+
+  // Weight Filter Lab (Sharpen / Dull) UI bindings
+  const wfStrSlider = document.getElementById("wf-str-slider");
+  const wfStrLbl = document.getElementById("wf-str-lbl");
+  const wfReadout = document.getElementById("wf-readout");
+  function syncWfLabel() {
+    const v = (Number(wfStrSlider.value) || 0) / 100;
+    const tag = v > 0.02 ? "Sharpen" : (v < -0.02 ? "Dull" : "Neutral");
+    wfStrLbl.textContent = `${v >= 0 ? "+" : ""}${v.toFixed(2)} ${tag}`;
+    wfStrLbl.style.color = v > 0.02 ? "#c4b5fd" : (v < -0.02 ? "#fde68a" : "#94a3b8");
+    return v;
+  }
+  if (wfStrSlider) wfStrSlider.addEventListener("input", syncWfLabel);
+
+  async function runWeightFilter(overrideStrength = null) {
+    if (overrideStrength !== null && wfStrSlider) {
+      wfStrSlider.value = String(Math.round(overrideStrength * 100));
+    }
+    const strength = syncWfLabel();
+    const filter = document.getElementById("wf-family")?.value || "contrast";
+    const scope = document.getElementById("wf-scope")?.value || "tensor";
+    const preserveNorm = Boolean(document.getElementById("wf-norm-chk")?.checked);
+    if (wfReadout) wfReadout.textContent = `⏳ Applying ${filter} (${strength >= 0 ? "+" : ""}${strength.toFixed(2)}) on ${scope}…`;
+    try {
+      const r = await fetch("/weights/filter", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: activeName, filter, strength, scope, preserve_norm: preserveNorm }),
+      });
+      const out = await r.json();
+      if (!r.ok || !out.ok) {
+        if (wfReadout) wfReadout.textContent = `⚠️ ${out.error || "Filter failed"}`;
+        return;
+      }
+      const m = out.metrics || {};
+      document.getElementById("brush-edit-badge").textContent = `‖ΔW‖₂: ${Number(out.delta_norm || 0).toFixed(4)}`;
+      if (wfReadout) {
+        wfReadout.innerHTML =
+          `<b style="color:#a7f3d0">✓ ${(out.filtered_tensors || []).length} tensor(s)</b> · ` +
+          `Kurtosis <b>${m.kurtosis_before ?? "—"}→${m.kurtosis_after ?? "—"}</b> · ` +
+          `Sparse <b>${m.sparsity_before_pct ?? 0}%→${m.sparsity_after_pct ?? 0}%</b> · ` +
+          `cos(W,W₀)=<b>${m.cosine_to_anchor ?? 1}</b>`;
+      }
+      await loadCatalog();
+      await fetchActiveSlice({ resetCamera: false, autoWindow: !preserveNorm });
+    } catch (err) {
+      if (wfReadout) wfReadout.textContent = `⚠️ ${err?.message || err}`;
+    }
+  }
+  document.getElementById("btn-wf-apply")?.addEventListener("click", () => void runWeightFilter(null));
+  document.getElementById("btn-wf-dull")?.addEventListener("click", () => void runWeightFilter(-0.45));
+  document.getElementById("btn-wf-sharpen")?.addEventListener("click", () => void runWeightFilter(0.45));
+  document.getElementById("btn-revert-all-filters")?.addEventListener("click", async () => {
+    await fetch("/weights/revert", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ all: true }),
+    });
+    document.getElementById("brush-edit-badge").textContent = "‖ΔW‖₂: 0.0000";
+    if (wfReadout) wfReadout.textContent = "↺ All tensors restored bit-for-bit to original checkpoint weights.";
+    await loadCatalog();
+    await fetchActiveSlice({ resetCamera: false, autoWindow: true });
   });
 
   // Keyboard shortcuts (`[` / `]` for axial Z-slices, `C` Connect Dots, `E`/`I`/`P` for brush, `Space` temporary pan)
