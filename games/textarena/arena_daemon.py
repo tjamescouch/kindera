@@ -656,6 +656,8 @@ def build_sam_history_messages(
     live_events: List[Tuple[str, str]] = []
     last_live_lily = ""
     for idx_t, t in enumerate(live_transcript):
+        if t.get("silent"):
+            continue
         spk = t.get("speaker")
         txt = re.sub(r"\s+", " ", str(t.get("text") or "")).strip()
         if not txt:
@@ -6213,6 +6215,17 @@ class LiveArenaSession:
 
         if action:
             self.transcript.append({"speaker": spk_tag, "name": spk_name, "text": action, "delta": delta, "factor": turn_factor})
+        elif spk_tag in ("lily", "sam", "twin") and not is_headless:
+            self.transcript.append(
+                {
+                    "speaker": spk_tag,
+                    "name": spk_name,
+                    "text": "(silent — no answer)",
+                    "delta": delta,
+                    "factor": turn_factor,
+                    "silent": True,
+                }
+            )
         ref_badge_factor = 1.0 if action else turn_factor
         ref_badge_delta = 0 if action else delta
         if bleed_note:

@@ -721,6 +721,7 @@ class ArenaGameController {
       const postCutoff = this.state.transcript.slice(this.preSleepTranscriptCutoff);
       for (let i = 0; i < postCutoff.length; i++) {
         const t = postCutoff[i];
+        if ((t as unknown as Record<string, unknown>).silent) continue;
         if (t.speaker === "sam" || t.speaker === "twin") {
           const cleanP = t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 140);
           pendingPartner = (includeRefInThread && pendingRefs.length > 0)
@@ -768,7 +769,7 @@ class ArenaGameController {
 
     const ctrl = new AbortController();
     this.stepAbort = ctrl;
-    const timeoutTimer = setTimeout(() => ctrl.abort(), 5500);
+    const timeoutTimer = setTimeout(() => ctrl.abort(), 14000);
     timeoutTimer.unref?.();
     try {
       const resp = await fetch(`${baseUrl}/chat/completions`, {
@@ -1036,7 +1037,8 @@ class ArenaGameController {
       }
 
       if (this.state.autoPlaying) {
-        this.scheduleNextAutoStep(refMuted ? Math.max(50, totalWaitMs) : Math.max(2200, totalWaitMs));
+        const minHoldMs = this.state.done ? (refMuted ? 1450 : 2400) : (refMuted ? 220 : 2200);
+        this.scheduleNextAutoStep(Math.max(minHoldMs, totalWaitMs));
       }
       return this.state;
     } catch (err: unknown) {
