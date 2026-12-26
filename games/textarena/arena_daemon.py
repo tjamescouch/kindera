@@ -6754,8 +6754,8 @@ class LiveArenaSession:
             out_zip["target_text"] = self._post_round_teacher_target()
         return out_zip
 
-    def flush_context_for_sleep(self) -> Dict[str, Any]:
-        """Extract active transcript + persistent `dialogue_ring` for sleep consolidation, then FLUSH short-term prompt context!"""
+    def export_context_for_sleep(self) -> Dict[str, Any]:
+        """Extract active transcript + persistent `dialogue_ring` for sleep weight consolidation WITHOUT flushing KV context!"""
         st = load_sam_lily_state()
         ring = list(st.get("dialogue_ring") or [])
         lines: List[str] = []
@@ -6780,6 +6780,12 @@ class LiveArenaSession:
                 rc = _clean_referee_context_note(tx)
                 if rc:
                     lines.append(f'"Referee note: {rc}" said the Referee.')
+        return {"ok": True, "exported_turns": len(lines), "evicted_text": "\n".join(lines[-24:])}
+
+    def flush_kv_only(self) -> Dict[str, Any]:
+        """Independently flush persistent short-term `dialogue_ring` working context without touching weights!"""
+        st = load_sam_lily_state()
+        flushed_n = len(list(st.get("dialogue_ring") or []))
         st["dialogue_ring"] = []
         st["last_lily_by_game"] = {}
         st["last_referee_by_game"] = {}
@@ -6787,7 +6793,13 @@ class LiveArenaSession:
         st["last_partner_speech"] = ""
         st["last_lily_speech"] = ""
         save_sam_lily_state(st, force_disk=True)
-        return {"ok": True, "flushed_turns": len(lines), "evicted_text": "\n".join(lines[-24:])}
+        return {"ok": True, "flushed_turns": flushed_n}
+
+    def flush_context_for_sleep(self) -> Dict[str, Any]:
+        """Combined export + flush (only used when explicit KV flush is requested alongside sleep)."""
+        exp = self.export_context_for_sleep()
+        self.flush_kv_only()
+        return {"ok": True, "flushed_turns": exp["exported_turns"], "evicted_text": exp["evicted_text"]}
 
     def _snapshot(
         self,
@@ -6842,7 +6854,11 @@ def main() -> int:
             op = req.get("op", "step_match")
             if op == "quit":
                 break
-            if op == "sleep_flush":
+            if op == "sleep_export":
+                out = sess.export_context_for_sleep()
+            elif op == "flush_kv":
+                out = sess.flush_kv_only()
+            elif op == "sleep_flush":
                 out = sess.flush_context_for_sleep()
             elif op == "start_match":
                 out = sess.start_match(str(req.get("game", "charades_nav")))

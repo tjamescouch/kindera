@@ -105,6 +105,10 @@
     background: rgba(139, 92, 246, .30); color: #fef08a; border-color: #a78bfa;
     box-shadow: 0 0 14px rgba(139, 92, 246, .35);
   }
+  .g-tab.flush-kv-tog {
+    color: #fdba74; border-color: rgba(251, 146, 60, .44); background: rgba(58, 28, 12, .52);
+  }
+  .g-tab.flush-kv-tog:hover { background: rgba(88, 40, 14, .75); color: #ffedd5; }
   #ct-pane-wrap {
     display: none; flex: 1; min-height: 0; width: 100%; background: #03060a;
   }
@@ -459,7 +463,8 @@
       <button class="ws-btn ctx-ws" id="ctx-tab-btn" title="Inspect everything currently inside Lily's live context window">Context</button>
     </div>
     <div style="display:flex;align-items:center;gap:6px">
-      <button class="g-tab sleep-tog" id="force-sleep-btn" title="Put Lily to sleep immediately: pause active loops, close eyes, save live tensors to disk, and consolidate DiLoCo deltas" style="margin-left:0">🌙 Force Sleep</button>
+      <button class="g-tab sleep-tog" id="force-sleep-btn" title="Consolidate working context into weights & save tensors to disk WITHOUT flushing the active KV window" style="margin-left:0">🌙 Force Sleep</button>
+      <button class="g-tab flush-kv-tog" id="flush-kv-btn" title="Independently flush the active KV working window across Chat & Games without forcing sleep" style="margin-left:0">🧹 Flush KV</button>
       <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight & activation matrices" style="margin-left:0">🧠 W · A · ΔW</button>
     </div>
   </div>
@@ -585,7 +590,6 @@
         <span class="m-pill" id="m-updates">Updates: 0</span>
         <span class="m-pill" id="m-reward">Last r: 0.0</span>
         <span class="m-pill" id="m-norm">‖ΔW‖_F: 0.00000</span>
-        <button class="z-cand-btn" id="m-open-ct-btn" title="Switch to the full-resolution CT Scanner tab" style="padding:1px 8px;font-size:10.5px;color:#7dd3fc;border-color:rgba(56,189,248,.45);background:rgba(12,38,56,.55)">🩻 CT Tab</button>
         <button class="z-cand-btn" id="m-reset-btn" title="Reset live weights back to Round-24 checkpoint anchor" style="padding:1px 8px;font-size:10.5px">↺ Reset ΔW</button>
       </div>
     </div>
@@ -1874,6 +1878,7 @@ const zSend = document.getElementById("z-send");
 const mechPanel = document.getElementById("mech-panel");
 const mechToggleBtn = document.getElementById("mech-toggle-btn");
 const forceSleepBtn = document.getElementById("force-sleep-btn");
+const flushKvBtn = document.getElementById("flush-kv-btn");
 let lilySleeping = false;
 let sleepBlend = 0;
 
@@ -1884,7 +1889,7 @@ function applySleepUI(isSleeping, noteText) {
     forceSleepBtn.textContent = lilySleeping ? "☀️ Wake Lily" : "🌙 Force Sleep";
     forceSleepBtn.title = lilySleeping
       ? "Wake Lily from sleep consolidation"
-      : "Put Lily to sleep immediately: pause active loops, close eyes, and consolidate online DiLoCo deltas";
+      : "Consolidate working context into weights & save tensors to disk WITHOUT flushing the active KV window";
   }
   if (lilySleeping) {
     clearSpeechQueue();
@@ -1908,18 +1913,42 @@ if (forceSleepBtn) {
       const resp = await fetch("/sleep", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sleep: targetSleep }),
+        body: JSON.stringify({ sleep: targetSleep, flushKv: false }),
       });
       const data = await resp.json();
       const exp = data?.consolidation?.exported_diloco;
       const msg = data.sleeping
         ? (exp
-            ? `🌙 Lily is sleeping — flushed active KV context & consolidated ${exp.update_count || 0} online updates (||Δ||=${exp.delta_l2_norm || 0}) to weights & disk.`
-            : "🌙 Lily is sleeping — flushed active KV context, paused loops, & saved weights to disk.")
-        : "☀️ Lily is awake with a fresh post-sleep context window!";
+            ? `🌙 Lily is sleeping — consolidated pre-sleep working context & ${exp.update_count || 0} online updates (||Δ||=${exp.delta_l2_norm || 0}) into weights & disk (active KV window preserved!).`
+            : "🌙 Lily is sleeping — consolidated working context into weights & disk while keeping her KV window live.")
+        : "☀️ Lily is awake — her pre-sleep KV working context remains live and ready!";
       applySleepUI(!!data.sleeping, msg);
     } catch {
       applySleepUI(targetSleep);
+    }
+  });
+}
+if (flushKvBtn) {
+  flushKvBtn.addEventListener("click", async () => {
+    const origTxt = flushKvBtn.textContent;
+    flushKvBtn.textContent = "🧹 Flushing…";
+    try {
+      const resp = await fetch("/context/flush", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await resp.json();
+      const nTurns = Number(data?.flushedChatTurns || 0) + Number(data?.flushedArenaTurns || 0);
+      if (turboBanner) {
+        turboBanner.textContent = `🧹 KV Window Flushed — cleared ${nTurns} working turn${nTurns === 1 ? "" : "s"} from active prompt context (consolidated weights untouched).`;
+        turboBanner.classList.add("visible");
+      }
+      flushKvBtn.textContent = "✓ KV Flushed";
+      if (ctxTabActive) void refreshContextInspector();
+      setTimeout(() => { flushKvBtn.textContent = origTxt; }, 1400);
+    } catch {
+      flushKvBtn.textContent = origTxt;
     }
   });
 }
@@ -1928,7 +1957,6 @@ const ctTabBtn = document.getElementById("ct-tab-btn");
 const ctxTabBtn = document.getElementById("ctx-tab-btn");
 const wsWorldsBtn = document.getElementById("ws-worlds-btn");
 const ctFrame = document.getElementById("ct-frame");
-const mOpenCtBtn = document.getElementById("m-open-ct-btn");
 
 let currentMode = "chat";
 let zorkAutoPlaying = false;
@@ -2110,12 +2138,6 @@ document.getElementById("ctx-live-btn")?.addEventListener("click", () => {
   document.getElementById("ctx-live-btn").textContent = ctxFollowLatest ? "● Live Follow: ON" : "○ Live Follow: PAUSED";
   if (ctxFollowLatest) void refreshContextInspector();
 });
-if (mOpenCtBtn) {
-  mOpenCtBtn.addEventListener("click", () => {
-    setGamePaneOpen(true);
-    setCtTabOpen(true);
-  });
-}
 window.addEventListener("message", (ev) => {
   if (!ev.data || typeof ev.data !== "object") return;
   if (ev.data.type === "kindera-toggle-fullpage") {
