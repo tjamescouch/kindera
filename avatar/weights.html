@@ -354,6 +354,7 @@
         <button class="btn active" data-viewmode="matrix" style="padding:2px 8px" title="2D weight matrix (click any weight to extract its sparse connections)">🩻 Matrix</button>
         <button class="btn" data-viewmode="masked" style="padding:2px 8px" title="Hide all weights below threshold |W| < τ so only the sparse skeleton glows">✨ Sparsified</button>
         <button class="btn" data-viewmode="graph" style="padding:2px 8px" title="Interactive extracted sparse neural network graph around clicked weight">🕸️ Sparse Network</button>
+        <button class="btn" data-viewmode="wordcloud" style="padding:2px 8px" title="Logit-Lens Neural Word Cloud showing exact BPE words promoted vs suppressed by the active concept or clicked neuron">☁️ Word Cloud</button>
       </div>
 
       <div class="ctrl-grp">
@@ -441,8 +442,36 @@
     </div>
   </main>
 
-  <!-- Right Column: Clean 2-Card Layout (Sparse Network + Photo Filters), with Advanced Tools Collapsed -->
+  <!-- Right Column: Clean 3-Card Layout (Concept Probe & Word Cloud + Sparse Network + Photo Filters), with Advanced Tools Collapsed -->
   <aside id="sidebar-right">
+    <div class="sec-hdr" style="color:#6ee7b7">
+      <span>💡 Concept Activation Probe</span>
+      <button class="btn" id="btn-concept-cloud" style="padding:1px 6px;font-size:10px;border-color:rgba(110,231,183,.45);color:#a7f3d0" title="Open Logit-Lens Neural Word Cloud on center canvas">☁️ Cloud</button>
+    </div>
+    <div class="r-block" style="background:rgba(7,20,24,.9)">
+      <div style="display:flex;gap:5px;margin-bottom:6px">
+        <input id="concept-prompt-input" type="text" value="The golden dragon guarded a glowing lantern by the sea." placeholder="Type concept or sentence…" style="flex:1;background:#03080d;color:#ecfeff;border:1px solid var(--border-hi);border-radius:4px;padding:4px 7px;font:11px var(--mono)" />
+        <button class="btn active" id="btn-concept-probe" style="padding:4px 8px;white-space:nowrap" title="Run causal forward pass and isolate thresholded neurons (z ≥ τ) that light up specifically for this prompt">⚡ Probe</button>
+      </div>
+      <div class="wl-row" style="margin-bottom:6px">
+        <div class="wl-top">
+          <span style="font-size:10.5px;color:var(--muted)">Fire Threshold <b id="concept-tau-lbl" style="color:#6ee7b7">z ≥ 2.5σ</b></span>
+          <label style="display:flex;align-items:center;gap:3px;font-size:10px;cursor:pointer;color:#99f6e4" title="Subtract neutral baseline sentence so universal syntax/punctuation neurons cancel out">
+            <input type="checkbox" id="concept-contrast-chk" checked /> Contrastive
+          </label>
+        </div>
+        <input id="concept-tau-slider" type="range" min="120" max="420" step="10" value="250" />
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:6px">
+        <button class="btn" id="btn-concept-boost" style="justify-content:center;padding:4px 5px;border-color:rgba(52,211,153,.55);color:#6ee7b7" title="Amplify ONLY the thresholded z ≥ τ concept neurons in live tensors (+0.75)">➕ Boost Circuit</button>
+        <button class="btn" id="btn-concept-ablate" style="justify-content:center;padding:4px 5px;border-color:rgba(248,113,113,.55);color:#fca5a5" title="Zero-ablate ONLY the thresholded z ≥ τ concept neurons in live tensors (−1.0)">✂️ Ablate Circuit</button>
+      </div>
+      <div id="concept-layer-bars" style="display:none;height:30px;align-items:flex-end;gap:2px;padding:3px 4px;background:#03070b;border:1px solid var(--border);border-radius:4px;margin-bottom:6px" title="Activated FFN neurons (z ≥ τ) per transformer layer — click any bar to jump to that layer"></div>
+      <div id="concept-summary" style="font-size:10.3px;color:var(--muted);line-height:1.42;max-height:132px;overflow-y:auto">
+        Enter a prompt and click <b>⚡ Probe</b> to highlight which layers &amp; neurons light up above <b>z ≥ τ</b>, view its <b>☁️ Word Cloud</b>, or surgically boost/ablate that circuit.
+      </div>
+    </div>
+
     <div class="sec-hdr" style="color:#fde68a">
       <span>🕸️ Sparse Network Extractor</span>
       <button class="btn" id="btn-clear-dots" style="padding:1px 6px;font-size:10px" title="Clear extracted network (Esc)">✕ Clear</button>
@@ -750,8 +779,10 @@
   let circuitShow2Hop = true;
   let sparseSigma = 2.0;
   let sparseMaskMatrix = true;
-  let scannerViewMode = "matrix"; // "matrix" | "masked" | "graph"
-  let sparseGraphNodesHitbox = []; // [{ x, y, r, jumpR, jumpC, label }]
+  let scannerViewMode = "matrix"; // "matrix" | "masked" | "graph" | "wordcloud"
+  let sparseGraphNodesHitbox = []; // [{ x, y, rad, jumpR, jumpC, label }]
+  let activeConceptProbe = null;   // latest response from /weights/concept_probe
+  let wordCloudHitbox = [];        // [{ x, y, w, h, word }]
   let brushRadius = 28;  // screen-normalized voxel radius (1..256)
   let brushIntensitySigma = 0.45; // multiple of tensor std (0.02..3.00)
   let brushFalloff = "smooth"; // "smooth" | "hard"
@@ -1064,6 +1095,13 @@
     ctCtx.fillStyle = "#020407";
     ctCtx.fillRect(0, 0, cw, ch);
 
+    if (scannerViewMode === "wordcloud") {
+      ctCtx.scale(dpr, dpr);
+      drawNeuralWordCloudCanvas(ctCtx, cw / dpr, ch / dpr);
+      ctCtx.restore();
+      return;
+    }
+
     if (scannerViewMode === "graph" && sliceMeta && sliceData) {
       ctCtx.scale(dpr, dpr);
       if (!circuitGraph) {
@@ -1209,6 +1247,11 @@
       // Connect-the-Dots Circuit Constellation Overlay
       if (circuitGraph) {
         drawCircuitConstellationOnBox(ctCtx, camPanX, camPanY, camZoom, aspectStretchY * camZoom);
+      }
+
+      // Thresholded Concept Activation Laser Highlights on FFN W2 (columns) / FFN W1 & act.ffn (rows/cols)
+      if (activeConceptProbe && sliceMeta && sliceMeta.plane === "axial") {
+        drawConceptActivationOnMatrix(ctCtx, camPanX, camPanY, camZoom, aspectStretchY * camZoom, drawW, drawH);
       }
 
       // Neural Brush Circular Reticle Overlay (Excitatory Emerald '+' / Inhibitory Crimson '−')
@@ -2664,7 +2707,17 @@
     lastPaintRow = -1;
     lastPaintCol = -1;
     if (wasPan && !spaceHeld && e && e.button === 0 && clickDist < 4) {
-      if (scannerViewMode === "graph") {
+      if (scannerViewMode === "wordcloud") {
+        const rect = viewportWrap.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const wHit = wordCloudHitbox.find((b) => mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h);
+        if (wHit) {
+          const inpEl = document.getElementById("concept-prompt-input");
+          if (inpEl) inpEl.value = wHit.word;
+          void runConceptProbe();
+        }
+      } else if (scannerViewMode === "graph") {
         const rect = viewportWrap.getBoundingClientRect();
         const mx = e.clientX - rect.left;
         const my = e.clientY - rect.top;
@@ -3124,8 +3177,331 @@
   });
 
   // Minimal Decluttered View Mode, Sparse Threshold, Prune & Advanced Toggle bindings
+  function drawConceptActivationOnMatrix(ctx, originX, originY, stepX, stepY, drawW, drawH) {
+    if (!activeConceptProbe || !sliceMeta) return;
+    const mFfn = /^(?:ffn|act)(\d+)\.(W1|W2|ffn)$/.exec(activeName || "");
+    if (!mFfn) return;
+    const layerIdx = Number(mFfn[1]);
+    const kind = mFfn[2];
+    const layerObj = (activeConceptProbe.layers || []).find((l) => l.layer === layerIdx);
+    if (!layerObj || !layerObj.activeNeurons || !layerObj.activeNeurons.length) return;
+    const stride = Math.max(1, sliceMeta.stride || 1);
+    ctx.save();
+    for (let i = 0; i < Math.min(28, layerObj.activeNeurons.length); i++) {
+      const n = layerObj.activeNeurons[i];
+      const alpha = Math.min(0.85, 0.25 + (n.z - activeConceptProbe.thresholdSigma) * 0.22);
+      ctx.strokeStyle = i < 4 ? `rgba(250, 204, 21, ${Math.min(0.95, alpha + 0.2)})` : `rgba(52, 211, 153, ${alpha})`;
+      ctx.lineWidth = i < 4 ? 1.8 : 1.1;
+      ctx.beginPath();
+      if (kind === "W2" || kind === "ffn") {
+        // Neuron index is Column X in W2 [DM, DH] and act.ffn [T, DH]
+        const cx = originX + ((n.neuron / stride) + 0.5) * stepX;
+        ctx.moveTo(cx, originY);
+        ctx.lineTo(cx, originY + drawH);
+      } else {
+        // Neuron index is Row Y in W1 [DH, DM]
+        const ry = originY + ((n.neuron / stride) + 0.5) * stepY;
+        ctx.moveTo(originX, ry);
+        ctx.lineTo(originX + drawW, ry);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawNeuralWordCloudCanvas(ctx, vw, vh) {
+    wordCloudHitbox = [];
+    ctx.save();
+    const grad = ctx.createRadialGradient(vw * 0.5, vh * 0.5, 16, vw * 0.5, vh * 0.5, Math.max(vw, vh) * 0.65);
+    grad.addColorStop(0, "#06131f");
+    grad.addColorStop(1, "#020509");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, vw, vh);
+
+    let title = "LOGIT-LENS NEURAL WORD CLOUD";
+    let subtitle = "Click any word to probe its activated neural circuit";
+    let promoted = [];
+    let suppressed = [];
+
+    if (activeConceptProbe && (activeConceptProbe.promotedTokens?.length || activeConceptProbe.topNeurons?.length)) {
+      title = `CONCEPT WORD CLOUD · "${activeConceptProbe.prompt.slice(0, 56)}${activeConceptProbe.prompt.length > 56 ? "…" : ""}"`;
+      subtitle = `${activeConceptProbe.activeNeuronCount.toLocaleString()} / ${activeConceptProbe.totalFfnNeurons.toLocaleString()} FFN neurons lit (z ≥ ${activeConceptProbe.thresholdSigma.toFixed(1)}σ · ${activeConceptProbe.activePct}% of network · Peak Layer L${activeConceptProbe.peakLayer})`;
+      promoted = (activeConceptProbe.promotedTokens || []).map((t, i) => ({
+        word: t.token,
+        score: Math.max(0.15, Number(t.deltaLogit ?? t.logit ?? (1.0 - i * 0.04))),
+        detail: `Δlogit ${t.deltaLogit >= 0 ? "+" : ""}${Number(t.deltaLogit || 0).toFixed(2)}`,
+      }));
+      suppressed = (activeConceptProbe.suppressedTokens || []).map((t, i) => ({
+        word: t.token,
+        score: Math.max(0.15, Math.abs(Number(t.deltaLogit ?? (0.8 - i * 0.04)))),
+        detail: `Δlogit ${Number(t.deltaLogit || 0).toFixed(2)}`,
+      }));
+      // Enrich with top lit FFN neurons' direct W2->Wo Logit-Lens words!
+      const seen = new Set(promoted.map((p) => p.word.toLowerCase()));
+      for (const n of (activeConceptProbe.topNeurons || []).slice(0, 8)) {
+        for (const w of (n.promotedWords || [])) {
+          if (!seen.has(w.toLowerCase()) && promoted.length < 28) {
+            seen.add(w.toLowerCase());
+            promoted.push({ word: w, score: Math.max(0.25, n.z * 0.45), detail: `L${n.layer}:n${n.neuron}` });
+          }
+        }
+      }
+    } else if (circuitGraph?.crossLayer) {
+      const cl = circuitGraph.crossLayer;
+      title = `NEURON LOGIT-LENS CLOUD · ${activeName} [r=${circuitGraph.r0 * (sliceMeta?.stride || 1)}, c=${circuitGraph.c0 * (sliceMeta?.stride || 1)}]`;
+      subtitle = "Emerald/Cyan = Output BPE Words Promoted · Amber = Input BPE Words Detected";
+      promoted = (cl.outputTokens || []).map((t) => ({
+        word: t.token,
+        score: Math.max(0.2, Math.abs(t.z || t.weight || 1)),
+        detail: `${t.z >= 0 ? "+" : ""}${t.z}σ`,
+      }));
+      suppressed = (cl.inputTokens || []).map((t) => ({
+        word: t.token,
+        score: Math.max(0.2, Math.abs(t.z || t.weight || 1)),
+        detail: `in ${t.z >= 0 ? "+" : ""}${t.z}σ`,
+      }));
+    }
+
+    ctx.fillStyle = "#e0f2fe";
+    ctx.font = "700 13px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(title, vw * 0.5, 28);
+    ctx.fillStyle = "#7dd3fc";
+    ctx.font = "500 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillText(subtitle, vw * 0.5, 46);
+
+    if (!promoted.length && !suppressed.length) {
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "600 12.5px ui-monospace, Menlo, monospace";
+      ctx.fillText("Click ⚡ Probe in Concept Activation Probe (right panel) or click any weight cell to project its BPE Word Cloud.", vw * 0.5, vh * 0.5);
+      ctx.restore();
+      return;
+    }
+
+    // Legend
+    ctx.font = "600 10.5px ui-monospace, Menlo, monospace";
+    ctx.fillStyle = "#34d399";
+    ctx.fillText("● Promoted Concept / Output Words", vw * 0.34, 66);
+    ctx.fillStyle = "#fb7185";
+    ctx.fillText("● Suppressed / Contrast Words", vw * 0.68, 66);
+
+    const allItems = [
+      ...promoted.slice(0, 24).map((it, idx) => ({ ...it, kind: "pos", rank: idx })),
+      ...suppressed.slice(0, 12).map((it, idx) => ({ ...it, kind: "neg", rank: idx })),
+    ];
+    const maxPos = Math.max(1e-6, ...promoted.map((x) => x.score), 1);
+    const maxNeg = Math.max(1e-6, ...suppressed.map((x) => x.score), 1);
+
+    const placed = [];
+    const cx = vw * 0.5;
+    const cy = Math.max(140, vh * 0.53);
+    const minY = 80;
+    const maxY = vh - 24;
+
+    const overlaps = (box) => {
+      for (const b of placed) {
+        if (box.x < b.x + b.w + 8 && box.x + box.w + 8 > b.x && box.y < b.y + b.h + 6 && box.y + box.h + 6 > b.y) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    ctx.textBaseline = "middle";
+    for (let i = 0; i < allItems.length; i++) {
+      const it = allItems[i];
+      const norm = it.kind === "pos" ? (it.score / maxPos) : (it.score / maxNeg);
+      const fontPx = it.kind === "pos"
+        ? Math.round(14 + Math.pow(Math.max(0, Math.min(1, norm)), 0.75) * 26)
+        : Math.round(12 + Math.pow(Math.max(0, Math.min(1, norm)), 0.8) * 14);
+      ctx.font = `${fontPx >= 24 ? 800 : 600} ${fontPx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+      const tw = Math.ceil(ctx.measureText(it.word).width) + 14;
+      const th = Math.ceil(fontPx * 1.24);
+
+      // Golden-angle Archimedean spiral placement (promoted inner/left-center, suppressed outer halo)
+      let chosen = null;
+      const baseTurn = it.kind === "pos" ? i * 2.39996 : (i * 2.39996 + 1.2);
+      const startStep = it.kind === "pos" ? 0 : 28;
+      for (let step = startStep; step < 520; step++) {
+        const rad = 5.2 * Math.sqrt(step) * (it.kind === "neg" ? 1.18 : 1.0);
+        const ang = baseTurn + step * 0.34;
+        const px = Math.round(cx + Math.cos(ang) * rad * 1.42 - tw * 0.5);
+        const py = Math.round(cy + Math.sin(ang) * rad * 0.86 - th * 0.5);
+        if (px < 14 || px + tw > vw - 14 || py < minY || py + th > maxY) continue;
+        const cand = { x: px, y: py, w: tw, h: th };
+        if (!overlaps(cand)) {
+          chosen = cand;
+          break;
+        }
+      }
+      if (!chosen) continue;
+      placed.push(chosen);
+      wordCloudHitbox.push({ ...chosen, word: it.word });
+
+      // Pill backdrop + crisp word glyph
+      ctx.fillStyle = it.kind === "pos"
+        ? `rgba(16, 185, 129, ${(0.08 + 0.16 * norm).toFixed(3)})`
+        : `rgba(244, 63, 94, ${(0.07 + 0.12 * norm).toFixed(3)})`;
+      ctx.strokeStyle = it.kind === "pos"
+        ? (it.rank < 3 ? "rgba(250, 204, 21, 0.72)" : `rgba(45, 212, 191, ${(0.28 + 0.45 * norm).toFixed(3)})`)
+        : `rgba(251, 113, 133, ${(0.24 + 0.35 * norm).toFixed(3)})`;
+      ctx.lineWidth = it.rank < 3 && it.kind === "pos" ? 1.5 : 1.0;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(chosen.x, chosen.y, chosen.w, chosen.h, 7);
+      else ctx.rect(chosen.x, chosen.y, chosen.w, chosen.h);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = it.kind === "pos"
+        ? (it.rank === 0 ? "#fef08a" : (it.rank < 5 ? "#6ee7b7" : "#bae6fd"))
+        : "#fda4af";
+      ctx.fillText(it.word, chosen.x + chosen.w * 0.5, chosen.y + chosen.h * 0.52);
+    }
+    ctx.restore();
+  }
+
+  function renderConceptProbePanel(data, steerNotice = "") {
+    const sumEl = document.getElementById("concept-summary");
+    const barsEl = document.getElementById("concept-layer-bars");
+    if (!sumEl || !data || !data.ok) return;
+
+    if (barsEl && Array.isArray(data.layers) && data.layers.length) {
+      barsEl.style.display = "flex";
+      const maxCnt = Math.max(1, ...data.layers.map((l) => l.activeCount || 0));
+      barsEl.innerHTML = data.layers.map((l) => {
+        const hPct = Math.max(8, Math.round(((l.activeCount || 0) / maxCnt) * 100));
+        const isPeak = l.layer === data.peakLayer;
+        const col = isPeak ? "#facc15" : (l.activeCount > 0 ? "#34d399" : "#1e293b");
+        return `<div data-jump-layer="${l.layer}" title="Layer L${l.layer}: ${l.activeCount} neurons ≥ ${data.thresholdSigma}σ (max +${l.maxZ}σ)" style="flex:1;height:${hPct}%;background:${col};border-radius:2px 2px 0 0;cursor:pointer;min-width:3px"></div>`;
+      }).join("");
+      barsEl.querySelectorAll("[data-jump-layer]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const lay = Number(el.getAttribute("data-jump-layer") || 0);
+          const targetT = tensors.find((t) => t.name === `ffn${lay}.W2`) || tensors.find((t) => t.name === `act${lay}.ffn`);
+          if (targetT) void selectTensor(targetT.name, { resetCamera: false, autoWindow: true });
+        });
+      });
+    }
+
+    const wordsHtml = (data.promotedTokens || []).slice(0, 7).map((t) =>
+      `<span style="display:inline-block;padding:1px 5px;margin:1px 2px;border-radius:4px;background:rgba(16,185,129,.18);border:1px solid rgba(52,211,153,.42);color:#a7f3d0;font-weight:600">${t.token}</span>`
+    ).join("");
+
+    const neuronsHtml = (data.topNeurons || []).slice(0, 6).map((n) => {
+      const wStr = (n.promotedWords || []).slice(0, 3).join(", ") || "—";
+      const pk = n.peakToken ? ` on "${n.peakToken}"` : "";
+      return `<div data-jump-ffn="${n.layer}:${n.neuron}" style="cursor:pointer;padding:2px 4px;margin-top:2px;border-radius:4px;background:rgba(15,23,42,.75);border:1px solid rgba(56,189,248,.25);color:#e2e8f0" title="Click to jump to ffn${n.layer}.W2 column ${n.neuron}">` +
+        `<b style="color:#fde047">L${n.layer}:n${n.neuron}</b> <span style="color:#6ee7b7">(+${n.z}σ${pk})</span> → <span style="color:#93c5fd">${wStr}</span></div>`;
+    }).join("");
+
+    sumEl.innerHTML =
+      (steerNotice ? `<div style="margin-bottom:4px;padding:3px 6px;border-radius:4px;background:rgba(52,211,153,.14);border:1px solid rgba(52,211,153,.4);color:#ecfdf5">${steerNotice}</div>` : "") +
+      `<div>Lit <b style="color:#6ee7b7">${data.activeNeuronCount.toLocaleString()}</b> / ${data.totalFfnNeurons.toLocaleString()} FFN units (<b>${data.activePct}%</b>) · Peak <b style="color:#fde047">L${data.peakLayer}</b></div>` +
+      `<div style="margin:3px 0">${wordsHtml}</div>` +
+      `<div>${neuronsHtml}</div>`;
+
+    sumEl.querySelectorAll("[data-jump-ffn]").forEach((rowEl) => {
+      rowEl.addEventListener("click", async () => {
+        const [layS, neuS] = String(rowEl.getAttribute("data-jump-ffn") || "0:0").split(":");
+        const lay = Number(layS), neu = Number(neuS);
+        const tName = `ffn${lay}.W2`;
+        if (tensors.some((t) => t.name === tName)) {
+          if (scannerViewMode === "wordcloud" || scannerViewMode === "graph") setScannerViewMode("matrix");
+          await selectTensor(tName, { resetCamera: true, autoWindow: true });
+          const cScaled = Math.max(0, Math.min((sliceMeta?.cols || 1) - 1, Math.floor(neu / Math.max(1, sliceMeta?.stride || 1))));
+          let bestR = 0, bestA = -1;
+          if (sliceData && sliceMeta) {
+            for (let r = 0; r < sliceMeta.rows; r++) {
+              const a = Math.abs(sliceData[r * sliceMeta.cols + cScaled]);
+              if (a > bestA) { bestA = a; bestR = r; }
+            }
+          }
+          traceCircuitAt(bestR, cScaled);
+        }
+      });
+    });
+  }
+
+  async function runConceptProbe() {
+    const prompt = document.getElementById("concept-prompt-input")?.value?.trim() || "The golden dragon guarded a glowing lantern by the sea.";
+    const tau = Math.max(0.8, Math.min(4.5, (Number(document.getElementById("concept-tau-slider")?.value) || 250) / 100));
+    const contrastive = Boolean(document.getElementById("concept-contrast-chk")?.checked);
+    const sumEl = document.getElementById("concept-summary");
+    if (sumEl) sumEl.textContent = `⏳ Probing "${prompt.slice(0, 38)}" at z ≥ ${tau.toFixed(1)}σ…`;
+    try {
+      const r = await fetch("/weights/concept_probe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, threshold_sigma: tau, contrastive }),
+      });
+      const out = await r.json();
+      if (!r.ok || !out.ok) {
+        if (sumEl) sumEl.textContent = `⚠️ ${out.error || "Concept probe failed"}`;
+        return;
+      }
+      activeConceptProbe = out;
+      renderConceptProbePanel(out);
+      if (activeName && activeName.startsWith("act")) {
+        await fetchActiveSlice({ resetCamera: false, autoWindow: true });
+      } else {
+        renderViewport();
+      }
+    } catch (err) {
+      if (sumEl) sumEl.textContent = `⚠️ ${err?.message || err}`;
+    }
+  }
+
+  async function runConceptSteer(gain) {
+    const prompt = document.getElementById("concept-prompt-input")?.value?.trim() || "The golden dragon guarded a glowing lantern by the sea.";
+    const tau = Math.max(0.8, Math.min(4.5, (Number(document.getElementById("concept-tau-slider")?.value) || 250) / 100));
+    const contrastive = Boolean(document.getElementById("concept-contrast-chk")?.checked);
+    const sumEl = document.getElementById("concept-summary");
+    const verb = gain >= 0 ? "Boosting" : "Ablating";
+    if (sumEl) sumEl.textContent = `⏳ ${verb} z ≥ ${tau.toFixed(1)}σ circuit for "${prompt.slice(0, 32)}"…`;
+    try {
+      const r = await fetch("/weights/concept_steer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, threshold_sigma: tau, gain, contrastive }),
+      });
+      const out = await r.json();
+      if (!r.ok || !out.ok) {
+        if (sumEl) sumEl.textContent = `⚠️ ${out.error || "Concept steering failed"}`;
+        return;
+      }
+      activeConceptProbe = out.probe || activeConceptProbe;
+      const badge = gain >= 0 ? "➕ Boosted" : "✂️ Ablated";
+      const notice = `<b>${badge} ${out.modifiedNeuronsCount} neurons</b> (${out.touchedPct}% of FFN · ‖ΔW‖=${out.deltaNorm})`;
+      renderConceptProbePanel(activeConceptProbe, notice);
+      document.getElementById("brush-edit-badge").textContent = `‖ΔW‖₂: ${Number(out.deltaNorm || 0).toFixed(4)}`;
+      await loadCatalog();
+      await fetchActiveSlice({ resetCamera: false, autoWindow: false });
+    } catch (err) {
+      if (sumEl) sumEl.textContent = `⚠️ ${err?.message || err}`;
+    }
+  }
+
+  document.getElementById("btn-concept-probe")?.addEventListener("click", () => void runConceptProbe());
+  document.getElementById("concept-prompt-input")?.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") { ev.preventDefault(); void runConceptProbe(); }
+  });
+  document.getElementById("concept-tau-slider")?.addEventListener("input", (ev) => {
+    const v = (Number(ev.target.value) || 250) / 100;
+    const lbl = document.getElementById("concept-tau-lbl");
+    if (lbl) lbl.textContent = `z ≥ ${v.toFixed(1)}σ`;
+  });
+  document.getElementById("concept-tau-slider")?.addEventListener("change", () => {
+    if (activeConceptProbe) void runConceptProbe();
+  });
+  document.getElementById("btn-concept-cloud")?.addEventListener("click", async () => {
+    if (!activeConceptProbe) await runConceptProbe();
+    setScannerViewMode(scannerViewMode === "wordcloud" ? "matrix" : "wordcloud");
+  });
+  document.getElementById("btn-concept-boost")?.addEventListener("click", () => void runConceptSteer(0.75));
+  document.getElementById("btn-concept-ablate")?.addEventListener("click", () => void runConceptSteer(-1.0));
+
   function setScannerViewMode(mode) {
-    scannerViewMode = (mode === "masked" || mode === "graph") ? mode : "matrix";
+    scannerViewMode = (mode === "masked" || mode === "graph" || mode === "wordcloud") ? mode : "matrix";
     document.querySelectorAll("[data-viewmode]").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-viewmode") === scannerViewMode);
     });
@@ -3133,6 +3509,11 @@
     if (openBtn) {
       openBtn.textContent = scannerViewMode === "graph" ? "🩻 Back to Matrix" : "🕸️ Show Sparse Graph";
       openBtn.classList.toggle("active", scannerViewMode === "graph");
+    }
+    const cloudBtn = document.getElementById("btn-concept-cloud");
+    if (cloudBtn) cloudBtn.classList.toggle("active", scannerViewMode === "wordcloud");
+    if (scannerViewMode === "wordcloud" && !activeConceptProbe && !circuitGraph?.crossLayer) {
+      void runConceptProbe();
     }
     applyWindowToBitmap();
     renderViewport();

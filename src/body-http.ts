@@ -466,6 +466,26 @@ export function startBodyServer(port: number): void {
       return;
     }
 
+    if (url === "/weights/concept_probe" && req.method === "GET") {
+      const qs = (req.url || "").includes("?") ? "?" + (req.url || "").split("?").slice(1).join("?") : "";
+      proxyBigBabyTalkGet(`/weights/concept_probe${qs}`, res);
+      return;
+    }
+
+    if (url === "/weights/concept_probe" && req.method === "POST") {
+      proxyBigBabyTalkPost("/weights/concept_probe", req, res, () => {
+        void fetchAndBroadcastMechInterp();
+      });
+      return;
+    }
+
+    if (url === "/weights/concept_steer" && req.method === "POST") {
+      proxyBigBabyTalkPost("/weights/concept_steer", req, res, () => {
+        void fetchAndBroadcastMechInterp();
+      });
+      return;
+    }
+
     if (url === "/weights/paint" && req.method === "POST") {
       proxyBigBabyTalkPost("/weights/paint", req, res);
       return;

@@ -1,0 +1,524 @@
+Duration: 1m36s
+Command exited with code 0.
+
+Command output:
+{
+  "model": "golden_lily_84m_v1.npz",
+  "parameters": 84288768,
+  "spec": {
+    "V": 4096,
+    "DM": 768,
+    "L": 128,
+    "NH": 12,
+    "DK": 64,
+    "DH": 3072,
+    "NL": 11
+  },
+  "baseline": {
+    "tag": "unmodified_84m",
+    "meanEntropyNats": 3.9879,
+    "samples": [
+      {
+        "prompt": "Once upon a time a little girl found a bright red apple in the garden.",
+        "reply": "Is it a red apple?",
+        "topNext": {
+          "token": "I",
+          "prob": 0.0693
+        },
+        "entropyNats": 4.2394
+      },
+      {
+        "prompt": "What is two plus three?",
+        "reply": "That comes out to four!",
+        "topNext": {
+          "token": "That",
+          "prob": 0.1842
+        },
+        "entropyNats": 3.5224
+      },
+      {
+        "prompt": "The knight opened the wooden door of the dark castle.",
+        "reply": "the central garden.",
+        "topNext": {
+          "token": "t",
+          "prob": 0.1556
+        },
+        "entropyNats": 4.2019
+      }
+    ]
+  },
+  "conceptExperiment": {
+    "prompt": "The friendly dragon breathed warm fire over the mountain castle.",
+    "thresholdSigma": 2.5,
+    "activeNeuronCount": 1073,
+    "totalFfnNeurons": 33792,
+    "activePct": 3.175,
+    "peakLayer": 2,
+    "perLayerCounts": [
+      {
+        "layer": 0,
+        "activeCount": 107,
+        "maxZ": 6.43
+      },
+      {
+        "layer": 1,
+        "activeCount": 114,
+        "maxZ": 7.62
+      },
+      {
+        "layer": 2,
+        "activeCount": 118,
+        "maxZ": 6.45
+      },
+      {
+        "layer": 3,
+        "activeCount": 113,
+        "maxZ": 6.13
+      },
+      {
+        "layer": 4,
+        "activeCount": 110,
+        "maxZ": 5.46
+      },
+      {
+        "layer": 5,
+        "activeCount": 92,
+        "maxZ": 6.56
+      },
+      {
+        "layer": 6,
+        "activeCount": 98,
+        "maxZ": 5.9
+      },
+      {
+        "layer": 7,
+        "activeCount": 88,
+        "maxZ": 5.74
+      },
+      {
+        "layer": 8,
+        "activeCount": 79,
+        "maxZ": 5.43
+      },
+      {
+        "layer": 9,
+        "activeCount": 85,
+        "maxZ": 6.48
+      },
+      {
+        "layer": 10,
+        "activeCount": 69,
+        "maxZ": 5.19
+      }
+    ],
+    "wordCloudPromotedTop12": [
+      {
+        "tokenId": 1379,
+        "token": "amp",
+        "logit": 5.3449,
+        "deltaLogit": 6.7901,
+        "prob": 0.00024
+      },
+      {
+        "tokenId": 3676,
+        "token": "hus",
+        "logit": -1.1217,
+        "deltaLogit": 6.725,
+        "prob": 0
+      },
+      {
+        "tokenId": 1480,
+        "token": "astle",
+        "logit": 2.6235,
+        "deltaLogit": 6.6983,
+        "prob": 0.00002
+      },
+      {
+        "tokenId": 2663,
+        "token": "leton",
+        "logit": -1.6625,
+        "deltaLogit": 6.5545,
+        "prob": 0
+      },
+      {
+        "tokenId": 824,
+        "token": "ched",
+        "logit": 4.6204,
+        "deltaLogit": 6.5502,
+        "prob": 0.00012
+      },
+      {
+        "tokenId": 4055,
+        "token": "web",
+        "logit": -0.5599,
+        "deltaLogit": 6.5379,
+        "prob": 0
+      },
+      {
+        "tokenId": 3461,
+        "token": "ano",
+        "logit": -0.0249,
+        "deltaLogit": 6.4856,
+        "prob": 0
+      },
+      {
+        "tokenId": 1852,
+        "token": "cir",
+        "logit": -2.8302,
+        "deltaLogit": 6.4844,
+        "prob": 0
+      },
+      {
+        "tokenId": 3422,
+        "token": "aer",
+        "logit": -1.6842,
+        "deltaLogit": 6.4209,
+        "prob": 0
+      },
+      {
+        "tokenId": 915,
+        "token": "unex",
+        "logit": -1.8637,
+        "deltaLogit": 6.295,
+        "prob": 0
+      },
+      {
+        "tokenId": 3731,
+        "token": "aky",
+        "logit": 1.6453,
+        "deltaLogit": 6.2808,
+        "prob": 0.00001
+      },
+      {
+        "tokenId": 890,
+        "token": "uddenly",
+        "logit": -2.7256,
+        "deltaLogit": 6.258,
+        "prob": 0
+      }
+    ],
+    "wordCloudSuppressedTop6": [
+      {
+        "tokenId": 389,
+        "token": "so",
+        "logit": -3.1543,
+        "deltaLogit": -5.8084,
+        "prob": 0
+      },
+      {
+        "tokenId": 307,
+        "token": "it",
+        "logit": -2.1213,
+        "deltaLogit": -5.3908,
+        "prob": 0
+      },
+      {
+        "tokenId": 1667,
+        "token": "today",
+        "logit": -3.4561,
+        "deltaLogit": -5.1185,
+        "prob": 0
+      },
+      {
+        "tokenId": 1103,
+        "token": "going",
+        "logit": -1.4725,
+        "deltaLogit": -4.7477,
+        "prob": 0
+      },
+      {
+        "tokenId": 572,
+        "token": "from",
+        "logit": -1.9718,
+        "deltaLogit": -4.7323,
+        "prob": 0
+      },
+      {
+        "tokenId": 2450,
+        "token": "tomorrow",
+        "logit": 0.2309,
+        "deltaLogit": -4.6736,
+        "prob": 0
+      }
+    ],
+    "topLitNeuronsWithWords": [
+      {
+        "layer": 1,
+        "neuron": 138,
+        "act": 2.62243,
+        "diff": 2.62243,
+        "z": 7.62,
+        "peakToken": "bre",
+        "promotedWords": [
+          "ust",
+          "pt",
+          "az",
+          "ot"
+        ]
+      },
+      {
+        "layer": 5,
+        "neuron": 1046,
+        "act": 3.36503,
+        "diff": 3.36503,
+        "z": 6.56,
+        "peakToken": "over",
+        "promotedWords": [
+          "things",
+          "you",
+          "other",
+          "town"
+        ]
+      },
+      {
+        "layer": 9,
+        "neuron": 2342,
+        "act": 3.43957,
+        "diff": 3.26367,
+        "z": 6.48,
+        "peakToken": "mountain",
+        "promotedWords": [
+          "it",
+          "could",
+          "ible",
+          "cannot"
+        ]
+      },
+      {
+        "layer": 2,
+        "neuron": 1736,
+        "act": 2.66347,
+        "diff": 2.66347,
+        "z": 6.45,
+        "peakToken": "fire",
+        "promotedWords": [
+          "every",
+          "everywhere",
+          "when",
+          "blow"
+        ]
+      },
+      {
+        "layer": 0,
+        "neuron": 489,
+        "act": 3.41826,
+        "diff": 3.41826,
+        "z": 6.43,
+        "peakToken": "dragon",
+        "promotedWords": [
+          "with",
+          "who",
+          "al",
+          "and"
+        ]
+      },
+      {
+        "layer": 3,
+        "neuron": 1860,
+        "act": 2.81163,
+        "diff": 2.81163,
+        "z": 6.13,
+        "peakToken": "bre",
+        "promotedWords": [
+          "am",
+          "ire",
+          "um",
+          "ut"
+        ]
+      }
+    ],
+    "storyBaseline": "And now the story of how it looks.",
+    "boostedCircuit": {
+      "modifiedNeurons": 352,
+      "touchedPct": 1.042,
+      "deltaNorm": 9.19817,
+      "afterTopTokens": [
+        {
+          "tokenId": 3676,
+          "token": "hus",
+          "logit": 0.0544,
+          "deltaLogit": 8.6671,
+          "prob": 0
+        },
+        {
+          "tokenId": 1379,
+          "token": "amp",
+          "logit": 6.2785,
+          "deltaLogit": 8.4956,
+          "prob": 0.00061
+        },
+        {
+          "tokenId": 1852,
+          "token": "cir",
+          "logit": -1.6262,
+          "deltaLogit": 8.4135,
+          "prob": 0
+        },
+        {
+          "tokenId": 2663,
+          "token": "leton",
+          "logit": -0.5573,
+          "deltaLogit": 8.3873,
+          "prob": 0
+        },
+        {
+          "tokenId": 1480,
+          "token": "astle",
+          "logit": 3.5291,
+          "deltaLogit": 8.3628,
+          "prob": 0.00004
+        }
+      ],
+      "storyReply": "And now the story of how it looks.",
+      "mathControlReply": "That comes out to four!"
+    },
+    "ablatedCircuit": {
+      "modifiedNeurons": 352,
+      "touchedPct": 1.042,
+      "deltaNorm": 18.14181,
+      "afterTopTokens": [
+        {
+          "tokenId": 1887,
+          "token": "ible",
+          "logit": 4.7489,
+          "deltaLogit": 6.0195,
+          "prob": 0.00016
+        },
+        {
+          "tokenId": 925,
+          "token": "ture",
+          "logit": 3.9289,
+          "deltaLogit": 5.961,
+          "prob": 0.00007
+        },
+        {
+          "tokenId": 4053,
+          "token": "fa",
+          "logit": 4.7848,
+          "deltaLogit": 5.7035,
+          "prob": 0.00016
+        },
+        {
+          "tokenId": 3806,
+          "token": "aid",
+          "logit": 5.0883,
+          "deltaLogit": 5.477,
+          "prob": 0.00022
+        },
+        {
+          "tokenId": 1590,
+          "token": "rag",
+          "logit": 4.2618,
+          "deltaLogit": 5.4384,
+          "prob": 0.0001
+        }
+      ],
+      "storyReply": "And the story of how it worked.",
+      "mathControlReply": "That comes out to four!"
+    }
+  },
+  "filterExperiments": [
+    {
+      "label": "Contrast S-Curve (+0.45, all_ffn)",
+      "deltaNorm": 93.299369,
+      "metrics": {
+        "tensor": "ffn10.W2",
+        "frob_before": 56.79319,
+        "frob_after": 56.79319,
+        "kurtosis_before": 3.25,
+        "kurtosis_after": 135.501,
+        "sparsity_before_pct": 12.1,
+        "sparsity_after_pct": 35.72,
+        "cosine_to_anchor": 0.93091
+      },
+      "meanEntropyNats": 6.308,
+      "storyReply": ", and the little girl was very happy.",
+      "mathReply": "said,"
+    },
+    {
+      "label": "Unsharp Mask Sharpen (+0.40, all_ffn)",
+      "deltaNorm": 26.299288,
+      "metrics": {
+        "tensor": "ffn10.W2",
+        "frob_before": 56.79319,
+        "frob_after": 56.79319,
+        "kurtosis_before": 3.25,
+        "kurtosis_after": 3.242,
+        "sparsity_before_pct": 12.1,
+        "sparsity_after_pct": 12.07,
+        "cosine_to_anchor": 0.99547
+      },
+      "meanEntropyNats": 3.9127,
+      "storyReply": "The apple was so bright that it made the little girl smile. She took a bite and said,",
+      "mathReply": "That comes out to four!"
+    },
+    {
+      "label": "Gaussian Blur Dull (-0.50, all_ffn)",
+      "deltaNorm": 52.618774,
+      "metrics": {
+        "tensor": "ffn10.W2",
+        "frob_before": 56.79319,
+        "frob_after": 56.79319,
+        "kurtosis_before": 3.25,
+        "kurtosis_after": 3.242,
+        "sparsity_before_pct": 12.1,
+        "sparsity_after_pct": 12.07,
+        "cosine_to_anchor": 0.98161
+      },
+      "meanEntropyNats": 4.243,
+      "storyReply": "Is it a red apple?",
+      "mathReply": "fourteen."
+    },
+    {
+      "label": "Magnitude Prune |W|<tau (+0.55, all_ffn)",
+      "deltaNorm": 112.865316,
+      "metrics": {
+        "tensor": "ffn10.W2",
+        "frob_before": 56.79319,
+        "frob_after": 56.79319,
+        "kurtosis_before": 3.25,
+        "kurtosis_after": 8.975,
+        "sparsity_before_pct": 12.1,
+        "sparsity_after_pct": 56.25,
+        "cosine_to_anchor": 0.91065
+      },
+      "meanEntropyNats": 4.1641,
+      "storyReply": "The red apple is very special. It was the brightest apple in the world and it was so",
+      "mathReply": "four plus two equals 10."
+    },
+    {
+      "label": "Sobel Edge-Only (+0.85, top_layer)",
+      "deltaNorm": 38.808447,
+      "metrics": {
+        "tensor": "ffn10.W2",
+        "frob_before": 56.79319,
+        "frob_after": 56.79319,
+        "kurtosis_before": 3.25,
+        "kurtosis_after": 1.877,
+        "sparsity_before_pct": 12.1,
+        "sparsity_after_pct": 0.81,
+        "cosine_to_anchor": 0.76653
+      },
+      "meanEntropyNats": 4.0193,
+      "storyReply": "Indeed.",
+      "mathReply": "two."
+    },
+    {
+      "label": "Posterize 5-Level Quantize (+0.60, all_ffn)",
+      "deltaNorm": 65.577589,
+      "metrics": {
+        "tensor": "ffn10.W2",
+        "frob_before": 56.79319,
+        "frob_after": 56.79319,
+        "kurtosis_before": 3.25,
+        "kurtosis_after": 2.951,
+        "sparsity_before_pct": 12.1,
+        "sparsity_after_pct": 33.57,
+        "cosine_to_anchor": 0.96942
+      },
+      "meanEntropyNats": 3.8085,
+      "storyReply": "The apple is bright enough to eat.",
+      "mathReply": "tems."
+    }
+  ]
+}

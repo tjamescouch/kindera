@@ -208,4 +208,54 @@ test("Pure-Browser Direct Chat, Loaded .npz Free-Form Arena, Weight Filter Lab (
   // 6. Verify black hair luminance-desaturated shader is compiled into avatar/index.html
   const idxHtml = readFileSync(join(rootDir, "avatar", "index.html"), "utf-8");
   assert.ok(idxHtml.includes("kindera-black-hair-v1"));
+
+  // 7. Thresholded Concept Activation Probe + Logit-Lens Word Cloud + Surgical Concept Boost/Ablate + Exact Revert
+  engine.revertEditedWeights({ all: true });
+  const snapW2Before = engine.tensors[engine.w2Key].slice();
+  const snapWoBefore = engine.tensors["out0.Wo"].slice();
+
+  const probe = engine.probeConceptActivations({
+    prompt: "The golden dragon guarded a glowing lantern by the sea.",
+    thresholdSigma: 2.2,
+    contrastive: true,
+  });
+  assert.equal(probe.ok, true);
+  assert.ok(probe.activeNeuronCount > 0 && probe.activeNeuronCount < probe.totalFfnNeurons * 0.25);
+  assert.ok(Array.isArray(probe.promotedTokens) && probe.promotedTokens.length >= 10);
+  assert.ok(Array.isArray(probe.suppressedTokens) && probe.suppressedTokens.length >= 8);
+  assert.ok(Array.isArray(probe.topNeurons) && probe.topNeurons.length > 0);
+  assert.ok(Array.isArray(probe.topNeurons[0].promotedWords));
+
+  const topWord = probe.promotedTokens[0].token;
+  const boostRes = engine.steerConceptCircuit({
+    prompt: "The golden dragon guarded a glowing lantern by the sea.",
+    thresholdSigma: 2.2,
+    gain: 0.75,
+    contrastive: true,
+  });
+  assert.equal(boostRes.ok, true);
+  assert.ok(boostRes.modifiedNeuronsCount > 0);
+  assert.ok(boostRes.deltaNorm > 0);
+  const afterBoostTop = boostRes.afterTopTokens.find((t: any) => t.token === topWord);
+  const beforeBoostTop = boostRes.beforeTopTokens.find((t: any) => t.token === topWord);
+  if (afterBoostTop && beforeBoostTop) {
+    assert.ok(afterBoostTop.deltaLogit > beforeBoostTop.deltaLogit, "Concept boost should strengthen top concept token deltaLogit");
+  }
+
+  const ablateRes = engine.steerConceptCircuit({
+    prompt: "The golden dragon guarded a glowing lantern by the sea.",
+    thresholdSigma: 2.2,
+    gain: -1.0,
+    contrastive: true,
+  });
+  assert.equal(ablateRes.ok, true);
+  assert.ok(ablateRes.modifiedNeuronsCount > 0);
+
+  engine.revertEditedWeights({ all: true });
+  for (let i = 0; i < snapW2Before.length; i += 17) {
+    assert.equal(engine.tensors[engine.w2Key][i], snapW2Before[i]);
+  }
+  for (let i = 0; i < snapWoBefore.length; i += 31) {
+    assert.equal(engine.tensors["out0.Wo"][i], snapWoBefore[i]);
+  }
 });
