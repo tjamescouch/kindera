@@ -47,11 +47,14 @@ TELEPHONE_LADDER_PATH = HERE / "telephone_ladder.json"
 WORD_BAG_LADDER_PATH = HERE / "word_bag_ladder.json"
 MATH_PUZZLE_LADDER_PATH = HERE / "math_puzzle_ladder.json"
 SYN_ANT_LADDER_PATH = HERE / "synonyms_antonyms_ladder.json"
+VOCAB_PUZZLE_LADDER_PATH = HERE / "vocab_puzzle_ladder.json"
+DEFINE_RECALL_LADDER_PATH = HERE / "define_and_recall_ladder.json"
 WORD_COUNT_LADDER_PATH = HERE / "word_count_ladder.json"
 PRESCHOOL_SET_LADDER_PATH = HERE / "preschool_set_ladder.json"
 SAM_LILY_STATE_PATH = HERE / "sam_lily_persistent_state.json"
 
 VALID_GAMES = (
+    "sam_and_lily",
     "preschool_animals",
     "preschool_colors",
     "preschool_foods",
@@ -60,6 +63,8 @@ VALID_GAMES = (
     "telephone",
     "word_bag",
     "synonyms_antonyms",
+    "vocab_puzzle",
+    "define_and_recall",
     "math_puzzle",
     "whisper_chess",
     "family_social",
@@ -376,7 +381,7 @@ def _neural_score_options_8421(
     try:
         req = urllib.request.Request(
             f"{base}/score_options",
-            data=json.dumps({"prompt": prompt, "options": list(options), "model": "biggest-lily-943m"}).encode("utf-8"),
+            data=json.dumps({"prompt": prompt, "options": list(options), "model": "biggest-lily-943m", "temperature": 0.68}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
         raw = json.loads(urllib.request.urlopen(req, timeout=3.2).read().decode("utf-8"))
@@ -425,7 +430,7 @@ def _neural_generate_twin_line_8421(
                 {
                     "model": "biggest-lily-943m",
                     "stream": False,
-                    "temperature": 0.30,
+                    "temperature": 0.68,
                     "max_tokens": 26,
                     "messages": msgs,
                 }
@@ -714,7 +719,7 @@ def _neural_generate_charades_twin_clue_8421(
                 {
                     "model": "biggest-lily-943m",
                     "stream": False,
-                    "temperature": 0.30,
+                    "temperature": 0.68,
                     "max_tokens": 28,
                     "messages": [
                         {"role": "user", "content": "We are playing Taboo Charades Navigation together through four doors."},
@@ -1088,7 +1093,7 @@ def _neural_seeded_agent_line_8421(
     examples: Sequence[Tuple[str, str]] = (),
     history_messages: Sequence[Dict[str, str]] = (),
     partner_instruction: str = "",
-    temperature: float = 0.36,
+    temperature: float = 0.72,
     max_tokens: int = 32,
     max_words: int = 18,
     fast_headless: bool = False,
@@ -1114,8 +1119,8 @@ def _neural_seeded_agent_line_8421(
     payload = {
         "model": "biggest-lily-943m",
         "stream": False,
-        "temperature": min(0.42, max(0.20, float(temperature))),
-        "top_p": 0.88,
+        "temperature": min(1.25, max(0.20, float(temperature))),
+        "top_p": 0.92,
         "max_tokens": max_tokens,
         "messages": msgs,
     }
@@ -1419,6 +1424,66 @@ def _parse_lily_word_bag_answer(utterance: str, sentence: str, pos_plural: str) 
     return picked
 
 
+def _detect_wrong_pos_intrusions(
+    picked_words: Sequence[str],
+    target_pos_plural: str,
+    pos_map: Dict[str, List[str]] | None = None,
+    expected_words: Sequence[str] = (),
+) -> List[Tuple[str, str]]:
+    """Return `[(word, actual_pos_singular), ...]` for any picked word that violates `target_pos_plural`!"""
+    tgt_pl = (target_pos_plural or "nouns").lower()
+    if not tgt_pl.endswith("s"):
+        tgt_pl += "s"
+    tgt_sg = tgt_pl[:-1]
+    exp_set = {w.lower() for w in expected_words}
+    pools = _get_wordnet_pos_pools_daemon()
+    pool_sets = {
+        "noun": {w.lower() for w in pools.get("nouns", ())},
+        "verb": {w.lower() for w in pools.get("verbs", ())},
+        "adjective": {w.lower() for w in pools.get("adjectives", ())},
+        "adverb": {w.lower() for w in pools.get("adverbs", ())},
+    }
+    wn = None
+    try:
+        from nltk.corpus import wordnet as _wn
+        _ = _wn.synsets("lantern")
+        wn = _wn
+    except Exception:
+        wn = None
+    wn_pos_to_sg = {"n": "noun", "v": "verb", "a": "adjective", "s": "adjective", "r": "adverb"}
+    intrusions: List[Tuple[str, str]] = []
+    for raw_w in picked_words:
+        w = re.sub(r"[^a-z]", "", (raw_w or "").lower())
+        if not w or w in exp_set or w in _WB_FUNC_STOP:
+            continue
+        if pos_map:
+            if w in [x.lower() for x in (pos_map.get(tgt_pl) or [])]:
+                continue
+            hit_other = next(
+                (ok[:-1] for ok, ov in pos_map.items() if ok != tgt_pl and w in [x.lower() for x in (ov or [])]),
+                "",
+            )
+            if hit_other:
+                intrusions.append((w, hit_other))
+                continue
+        if w not in pool_sets.get(tgt_sg, set()):
+            pool_other = next((psg for psg, pset in pool_sets.items() if psg != tgt_sg and w in pset), "")
+            if pool_other:
+                intrusions.append((w, pool_other))
+                continue
+        if tgt_sg != "adverb" and w.endswith("ly") and len(w) > 4 and w not in ("family", "lily", "early", "friendly", "lovely"):
+            intrusions.append((w, "adverb"))
+            continue
+        if wn is not None:
+            syns = wn.synsets(w)
+            if syns:
+                pos_tags = {wn_pos_to_sg.get(s.pos(), "") for s in syns} - {""}
+                if pos_tags and tgt_sg not in pos_tags:
+                    actual_sg = wn_pos_to_sg.get(syns[0].pos(), next(iter(pos_tags)))
+                    intrusions.append((w, actual_sg))
+    return intrusions
+
+
 # ---------------------------------------------------------------------------
 # Animal 6B: Progressive Synonyms & Antonyms (`synonyms_antonyms`)
 # ---------------------------------------------------------------------------
@@ -1604,6 +1669,395 @@ def _resolve_custom_syn_ant_input(raw_hint: str, rng: random.Random) -> Dict[str
         "context_phrase": f"the word '{word_raw}'",
         "question_text": q_txt,
     }
+
+
+# ---------------------------------------------------------------------------
+# Animal 6C: Reverse-Dictionary Vocabulary Puzzle (`vocab_puzzle`)
+#            + Animal 6D: Define & Recall Across a Sleep Cycle (`define_and_recall`)
+#            + Animal 0: Sam & Lily Open Conversation (`sam_and_lily`)
+# ---------------------------------------------------------------------------
+
+_TURBO_VOCAB_PUZZLE_LADDER_CACHE: Dict[str, Any] | None = None
+_TURBO_DEFINE_RECALL_LADDER_CACHE: Dict[str, Any] | None = None
+_DAEMON_REVERSE_DICT_BANK: List[Tuple[str, str, str, Tuple[str, ...], Tuple[str, ...], int]] | None = None
+
+VOCAB_PUZZLE_RUNG_LABELS: Dict[int, str] = {
+    0: "Rung 0/4 · Core Concrete Definition + 4 Choices (Sam)",
+    1: "Rung 1/4 · Richer Verbs & Adjectives + 4 Choices (Sam)",
+    2: "Rung 2/4 · Open Reverse Dictionary + POS Clue (25% 3D Twin)",
+    3: "Rung 3/4 · Open Reverse Dictionary + Thesaurus Match (70% 3D Twin)",
+    4: "Rung 4/4 · 3D Twin Reverse-Dictionary & Thesaurus Master (100% 943M)",
+}
+
+DEFINE_RECALL_RUNG_LABELS: Dict[int, str] = {
+    0: "Rung 0/4 · Coined Concrete Object Across 1 Sleep Cycle (Sam)",
+    1: "Rung 1/4 · Village Fact & Location Across Sleep Cycle (Sam)",
+    2: "Rung 2/4 · Multi-Detail Definition Across Sleep Cycle (25% Twin)",
+    3: "Rung 3/4 · Rare Concept & Purpose Across Sleep Cycle (70% Twin)",
+    4: "Rung 4/4 · 3D Twin Post-Sleep Memory Consolidation Master",
+}
+
+_CORE_REVERSE_DICT: Tuple[Tuple[str, str, str, Tuple[str, ...], Tuple[str, ...], int], ...] = (
+    ("lantern", "noun", "a portable lamp with a protective glass case and handle for carrying light outdoors", ("lamp", "beacon", "torch", "light"), ("darkness", "shadow"), 0),
+    ("compass", "noun", "a pocket instrument with a magnetized needle that points toward magnetic north", ("navigator", "dial"), (), 0),
+    ("harbor", "noun", "a sheltered coastal body of water where ships and boats dock safely out of storms", ("port", "haven", "anchorage", "cove"), (), 0),
+    ("telescope", "noun", "an optical tube with curved lenses used to observe distant stars and planets", ("spyglass", "scope"), (), 0),
+    ("orchard", "noun", "a planted grove of fruit or nut trees tended in neat rows", ("grove", "plantation"), (), 0),
+    ("blanket", "noun", "a soft woven covering spread over a bed or shoulders for warmth", ("quilt", "coverlet", "throw"), (), 0),
+    ("brave", "adjective", "ready to face danger or difficulty with steady courage", ("bold", "courageous", "fearless", "daring", "heroic", "valiant"), ("timid", "afraid", "cowardly", "fearful"), 0),
+    ("ancient", "adjective", "belonging to the very distant past and existing for many centuries", ("old", "aged", "antique", "archaic"), ("modern", "new", "recent"), 0),
+    ("gentle", "adjective", "mild, kind, and soft in manner without roughness or force", ("tender", "kind", "mild", "calm", "soft"), ("harsh", "rough", "fierce", "stern"), 0),
+    ("sturdy", "adjective", "strongly and solidly built so it will not break or bend under weight", ("strong", "solid", "durable", "tough", "firm", "robust"), ("fragile", "weak", "delicate", "flimsy"), 0),
+    ("gather", "verb", "bring scattered things or people together into one group or basket", ("collect", "assemble", "accumulate"), ("scatter", "disperse", "spread"), 1),
+    ("illuminate", "verb", "light up a dark place so everything inside becomes bright and clear", ("brighten", "light", "lighten"), ("darken", "dim"), 1),
+    ("ascend", "verb", "move upward or climb toward a higher peak or upper floor", ("climb", "rise", "mount", "scale"), ("descend", "drop", "fall", "sink"), 1),
+    ("generous", "adjective", "freely sharing more time, food, or gifts than expected", ("giving", "charitable", "bountiful", "kind"), ("selfish", "greedy", "stingy"), 1),
+    ("tranquil", "adjective", "free from disturbance, noise, or worry like still water at dawn", ("calm", "peaceful", "serene", "quiet", "placid"), ("stormy", "turbulent", "noisy", "wild"), 1),
+    ("swiftly", "adverb", "at high speed and without delay across a distance", ("quickly", "rapidly", "fast", "briskly", "speedily"), ("slowly", "sluggishly"), 1),
+)
+
+_DEFINE_RECALL_FACTS: Tuple[Tuple[str, str, Tuple[str, ...], Tuple[str, ...], int], ...] = (
+    ("silver chime", "a polished harbor bell that rings softly at low tide", ("polished", "harbor", "bell", "tide", "rings"), ("iron anchor", "wool mitten", "wooden broom"), 0),
+    ("cedar scroll", "a warm wooden map tube sealed with golden wax", ("wooden", "map", "tube", "golden", "wax"), ("glass bottle", "stone hammer", "tin whistle"), 0),
+    ("frost lantern", "a pale blue lantern carried by winter lighthouse keepers", ("blue", "lantern", "winter", "lighthouse", "keepers"), ("red wagon", "paper kite", "clay pot"), 0),
+    ("fern compass", "a mossy pocket dial that points toward forest springs", ("mossy", "pocket", "dial", "forest", "springs"), ("brass horn", "silk ribbon", "chalk slate"), 0),
+    ("coral key", "a carved pink key that unlocks the south boathouse", ("carved", "pink", "key", "south", "boathouse"), ("copper coin", "feather pen", "garden rake"), 1),
+    ("cloud kettle", "a copper teapot that whistles softly when mist rolls in", ("copper", "teapot", "whistles", "mist"), ("wooden chair", "velvet hat", "leather boot"), 1),
+    ("star loom", "a brass tabletop frame used to weave constellation threads", ("brass", "frame", "weave", "constellation", "threads"), ("iron anvil", "wicker basket", "snow sled"), 2),
+    ("ember flute", "a polished cherry flute played beside autumn campfires", ("cherry", "flute", "autumn", "campfires"), ("marble statue", "tin bucket", "linen apron"), 2),
+    ("mist chronicle", "a waterproof leather journal kept inside the cliff observatory", ("waterproof", "leather", "journal", "cliff", "observatory"), ("ceramic bowl", "straw broom", "silver spoon"), 3),
+    ("dew prism", "a three-sided crystal glass hung in the greenhouse to catch sunrise rainbows", ("crystal", "glass", "greenhouse", "sunrise", "rainbows"), ("heavy padlock", "iron shovel", "woolen scarf"), 3),
+)
+
+_SAM_LILY_CHAT_TOPICS: Tuple[str, ...] = (
+    "what you noticed by the harbor lanterns this evening and what kind of adventure we should plan tomorrow",
+    "which music instruments or songs feel happiest on a quiet rainy afternoon",
+    "our favorite constellations in the night sky and what it would feel like to build a hilltop observatory",
+    "how sleeping helps dreams settle into memory and what stories we remember best",
+    "baking warm cinnamon bread with Nana Rose and who in our friend circle we should share it with",
+    "inventing a brand-new riddle or board game together on the porch",
+)
+
+
+def load_vocab_puzzle_ladder() -> Dict[str, Any]:
+    if _TURBO_VOCAB_PUZZLE_LADDER_CACHE is not None:
+        return _TURBO_VOCAB_PUZZLE_LADDER_CACHE
+    if VOCAB_PUZZLE_LADDER_PATH.exists():
+        try:
+            raw = json.loads(VOCAB_PUZZLE_LADDER_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and "hint_rung" in raw:
+                return raw
+        except Exception:
+            pass
+    init = {"hint_rung": 0, "peak_rung": 0, "games_played": 0, "wins": 0}
+    save_vocab_puzzle_ladder(init)
+    return init
+
+
+def save_vocab_puzzle_ladder(state: Dict[str, Any], *, force_disk: bool = False) -> None:
+    global _TURBO_VOCAB_PUZZLE_LADDER_CACHE
+    state["hint_rung"] = max(0, min(4, int(state.get("hint_rung", 0))))
+    state["peak_rung"] = max(int(state.get("peak_rung", 0)), state["hint_rung"])
+    if _TURBO_VOCAB_PUZZLE_LADDER_CACHE is not None and not force_disk:
+        _TURBO_VOCAB_PUZZLE_LADDER_CACHE.update(state)
+        return
+    tmp = VOCAB_PUZZLE_LADDER_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    tmp.replace(VOCAB_PUZZLE_LADDER_PATH)
+
+
+def load_define_recall_ladder() -> Dict[str, Any]:
+    if _TURBO_DEFINE_RECALL_LADDER_CACHE is not None:
+        return _TURBO_DEFINE_RECALL_LADDER_CACHE
+    if DEFINE_RECALL_LADDER_PATH.exists():
+        try:
+            raw = json.loads(DEFINE_RECALL_LADDER_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and "hint_rung" in raw:
+                return raw
+        except Exception:
+            pass
+    init = {"hint_rung": 0, "peak_rung": 0, "games_played": 0, "wins": 0}
+    save_define_recall_ladder(init)
+    return init
+
+
+def save_define_recall_ladder(state: Dict[str, Any], *, force_disk: bool = False) -> None:
+    global _TURBO_DEFINE_RECALL_LADDER_CACHE
+    state["hint_rung"] = max(0, min(4, int(state.get("hint_rung", 0))))
+    state["peak_rung"] = max(int(state.get("peak_rung", 0)), state["hint_rung"])
+    if _TURBO_DEFINE_RECALL_LADDER_CACHE is not None and not force_disk:
+        _TURBO_DEFINE_RECALL_LADDER_CACHE.update(state)
+        return
+    tmp = DEFINE_RECALL_LADDER_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    tmp.replace(DEFINE_RECALL_LADDER_PATH)
+
+
+def _get_reverse_dictionary_bank_daemon() -> List[Tuple[str, str, str, Tuple[str, ...], Tuple[str, ...], int]]:
+    """Build Reverse-Dictionary + Sense-Locked Thesaurus bank from Princeton WordNet 3.1 + `/usr/share/dict/words`."""
+    global _DAEMON_REVERSE_DICT_BANK
+    if _DAEMON_REVERSE_DICT_BANK is not None:
+        return _DAEMON_REVERSE_DICT_BANK
+    bank: List[Tuple[str, str, str, Tuple[str, ...], Tuple[str, ...], int]] = list(_CORE_REVERSE_DICT)
+    seen = {(e[0], e[1]) for e in bank}
+    sys_d = _get_system_dict_daemon()
+    pos_map = {"n": "noun", "v": "verb", "a": "adjective", "s": "adjective", "r": "adverb"}
+    try:
+        from nltk.corpus import wordnet as _wn
+        for syn in _wn.all_synsets():
+            p_lbl = pos_map.get(syn.pos(), "")
+            if not p_lbl:
+                continue
+            defn = syn.definition().strip()
+            if len(defn) < 16 or len(defn) > 105 or ";" in defn or "(" in defn:
+                continue
+            def_low = defn.lower()
+            lemmas = [l for l in syn.lemmas() if l.name().isalpha() and l.name().islower()]
+            if not lemmas:
+                continue
+            for lem in lemmas[:2]:
+                hw = lem.name().lower()
+                if (hw, p_lbl) in seen or not (4 <= len(hw) <= 11) or (sys_d and hw not in sys_d):
+                    continue
+                stem = hw[: max(4, len(hw) - 2)]
+                if hw in def_low or stem in def_low:
+                    continue
+                syns: List[str] = []
+                ants: List[str] = []
+                for sl in lemmas:
+                    sw = sl.name().lower()
+                    if sw != hw and (not sys_d or sw in sys_d) and sw not in syns:
+                        syns.append(sw)
+                for sim_s in (syn.similar_tos()[:3] + syn.also_sees()[:2]):
+                    for sl in sim_s.lemmas():
+                        sw = sl.name().lower()
+                        if sw.isalpha() and sw != hw and (not sys_d or sw in sys_d) and sw not in syns:
+                            syns.append(sw)
+                for al in lem.antonyms():
+                    aw = al.name().lower()
+                    if aw.isalpha() and aw != hw and aw not in ants:
+                        ants.append(aw)
+                if syns:
+                    seen.add((hw, p_lbl))
+                    bank.append((hw, p_lbl, defn, tuple(syns[:8]), tuple(ants[:6]), 1))
+                    if len(bank) >= 520:
+                        break
+            if len(bank) >= 520:
+                break
+    except Exception:
+        pass
+    _DAEMON_REVERSE_DICT_BANK = bank
+    return _DAEMON_REVERSE_DICT_BANK
+
+
+def _generate_vocab_puzzle_challenge(rng: random.Random, rung: int) -> Dict[str, Any]:
+    bank = _get_reverse_dictionary_bank_daemon()
+    pool = [e for e in bank if e[5] == 0] if rung == 0 else bank
+    hw, pos_lbl, defn, syns, ants, _ = rng.choice(pool)
+    same_pos_other = [e[0] for e in bank if e[1] == pos_lbl and e[0] != hw and e[0] not in syns and e[0] not in ants]
+    diff_pos_other = [e[0] for e in bank if e[1] != pos_lbl and e[0] != hw and e[0] not in syns and e[0] not in ants]
+    d_same = rng.choice(same_pos_other) if same_pos_other else "meadow"
+    d_diff1 = rng.choice(diff_pos_other) if diff_pos_other else "swiftly"
+    d_trap = ants[0] if ants else (rng.choice(diff_pos_other) if diff_pos_other else "quietly")
+    choices = [hw, d_same, d_diff1, d_trap]
+    dedup_ch: List[str] = []
+    for c in choices:
+        if c not in dedup_ch:
+            dedup_ch.append(c)
+    while len(dedup_ch) < 4:
+        cand = rng.choice(bank)[0]
+        if cand not in dedup_ch and cand not in syns:
+            dedup_ch.append(cand)
+    rng.shuffle(dedup_ch)
+    if rung <= 1:
+        q_txt = f"Vocabulary Puzzle ({pos_lbl}): Which {pos_lbl} matches this dictionary definition — \"{defn}\"? Choices: {', '.join(dedup_ch)}."
+    else:
+        q_txt = f"Vocabulary Puzzle ({pos_lbl}): Name the {pos_lbl} (or a valid thesaurus synonym) for this definition — \"{defn}\"."
+    return {
+        "headword": hw,
+        "pos_label": pos_lbl,
+        "definition": defn,
+        "valid_synonyms": list(syns),
+        "valid_antonyms": list(ants),
+        "choices": dedup_ch if rung <= 1 else [],
+        "zip_choices": dedup_ch,
+        "question_text": q_txt,
+    }
+
+
+def _resolve_custom_vocab_puzzle_input(raw_hint: str, rng: random.Random) -> Dict[str, Any] | None:
+    s = (raw_hint or "").strip()
+    bank = _get_reverse_dictionary_bank_daemon()
+    m_w = re.match(r"^words?\s*[:,-]\s*([A-Za-z]+)\b", s, flags=re.I)
+    if m_w:
+        w = m_w.group(1).lower()
+        found = next((e for e in bank if e[0] == w), None)
+        if found:
+            hw, pos_lbl, defn, syns, ants, _ = found
+        else:
+            pos_lbl, defn, syns_l, ants_l = "noun", "", [], []
+            try:
+                from nltk.corpus import wordnet as _wn
+                pmap = {"n": "noun", "v": "verb", "a": "adjective", "s": "adjective", "r": "adverb"}
+                for syn in _wn.synsets(w):
+                    pos_lbl = pmap.get(syn.pos(), "noun")
+                    raw_d = syn.definition().strip()
+                    defn = re.sub(rf"\b{re.escape(w)}\b", "this term", raw_d, flags=re.I)
+                    syns_l = [l.name().lower() for l in syn.lemmas() if l.name().isalpha() and l.name().lower() != w]
+                    break
+            except Exception:
+                pass
+            if not defn:
+                return None
+            hw, syns, ants = w, tuple(syns_l), tuple(ants_l)
+        decs = rng.sample([e[0] for e in bank if e[0] != hw and e[0] not in syns], 3)
+        ch = [hw, *decs]
+        rng.shuffle(ch)
+        return {
+            "headword": hw,
+            "pos_label": pos_lbl,
+            "definition": defn,
+            "valid_synonyms": list(syns),
+            "valid_antonyms": list(ants),
+            "choices": [],
+            "zip_choices": ch,
+            "question_text": f"Vocabulary Puzzle ({pos_lbl}): Name the {pos_lbl} (or a valid thesaurus synonym) for this definition — \"{defn}\".",
+        }
+
+    m_d = re.match(r"^defin(?:e|ition)\s*[:,-]\s*(.+)$", s, flags=re.I)
+    if m_d:
+        rest = m_d.group(1).strip()
+        if "->" in rest or "=" in rest:
+            sep = "->" if "->" in rest else "="
+            d_part, w_part = [p.strip().strip("\"'") for p in rest.split(sep, 1)]
+            hw = re.sub(r"[^a-z]", "", w_part.lower())
+            if hw and d_part:
+                syns_w, ants_w = _wordnet_syns_ants(hw)
+                pos_lbl = "noun"
+                try:
+                    from nltk.corpus import wordnet as _wn
+                    pmap = {"n": "noun", "v": "verb", "a": "adjective", "s": "adjective", "r": "adverb"}
+                    ss = _wn.synsets(hw)
+                    if ss:
+                        pos_lbl = pmap.get(ss[0].pos(), "noun")
+                except Exception:
+                    pass
+                decs = rng.sample([e[0] for e in bank if e[0] != hw], 3)
+                ch = [hw, *decs]
+                rng.shuffle(ch)
+                return {
+                    "headword": hw,
+                    "pos_label": pos_lbl,
+                    "definition": d_part,
+                    "valid_synonyms": syns_w,
+                    "valid_antonyms": ants_w,
+                    "choices": [],
+                    "zip_choices": ch,
+                    "question_text": f"Vocabulary Puzzle ({pos_lbl}): Name the {pos_lbl} (or a valid thesaurus synonym) for this definition — \"{d_part}\".",
+                }
+        q_toks = set(_content_tokens(rest, 3))
+        if q_toks:
+            best_e = max(bank, key=lambda e: len(q_toks & set(_content_tokens(e[2], 3))))
+            hw, pos_lbl, _, syns, ants, _ = best_e
+            decs = rng.sample([e[0] for e in bank if e[0] != hw and e[0] not in syns], 3)
+            ch = [hw, *decs]
+            rng.shuffle(ch)
+            return {
+                "headword": hw,
+                "pos_label": pos_lbl,
+                "definition": rest,
+                "valid_synonyms": list(syns),
+                "valid_antonyms": list(ants),
+                "choices": [],
+                "zip_choices": ch,
+                "question_text": f"Vocabulary Puzzle ({pos_lbl}): Name the {pos_lbl} (or a valid thesaurus synonym) for this definition — \"{rest}\".",
+            }
+    return None
+
+
+def _generate_define_recall_challenge(rng: random.Random, rung: int) -> Dict[str, Any]:
+    pool = [f for f in _DEFINE_RECALL_FACTS if f[4] <= max(1, rung)]
+    term, full_def, kw_tup, decoy_defs, _ = rng.choice(pool)
+    return {
+        "term": term,
+        "definition": full_def,
+        "keywords": list(kw_tup),
+        "decoy_defs": list(decoy_defs),
+        "teach_text": f"Before your sleep cycle, learn and remember this definition: A '{term}' is {full_def}. Repeat what a '{term}' is before going to sleep!",
+        "recall_question": f"Good morning after your sleep cycle, Lily! Tell me from your consolidated memory: what is a '{term}'?",
+        "sleep_cycle_consolidated": False,
+        "post_sleep_recall_only": False,
+        "sleep_nll_note": "Awaiting Turn 1 pre-sleep teaching",
+    }
+
+
+def _parse_custom_define_recall_input(raw_hint: str) -> Dict[str, Any] | None:
+    s = re.sub(r"^(?:teach|define|remember)\s*[:,-]\s*", "", (raw_hint or "").strip(), flags=re.I).strip()
+    if not s or len(s) < 6:
+        return None
+    m = re.match(r"^(?:an?\s+|the\s+)?['\"]?([A-Za-z0-9_-]{3,28})['\"]?\s+(?:is|means|=|->|:)\s+(.+)$", s, flags=re.I)
+    if m:
+        term = m.group(1).strip().lower()
+        defn = m.group(2).strip().rstrip(".!")
+    else:
+        toks = _content_tokens(s, 4)
+        if len(toks) < 2:
+            return None
+        term = toks[0]
+        defn = s.rstrip(".!")
+    kws = _content_tokens(defn, 3)[:6] or [w.lower() for w in re.findall(r"[A-Za-z0-9]+", defn) if len(w) >= 3][:5]
+    return {
+        "term": term,
+        "definition": defn,
+        "keywords": kws,
+        "decoy_defs": ["a rusty iron anchor by the ferry", "a knitted wool scarf in the drawer", "a clay flowerpot on the porch"],
+        "teach_text": f"Before your sleep cycle, learn and remember this definition: '{term}' means {defn}. Repeat that before going to sleep!",
+        "recall_question": f"Good morning after your sleep cycle, Lily! From your consolidated memory, what is '{term}'?",
+        "sleep_cycle_consolidated": False,
+        "post_sleep_recall_only": False,
+        "sleep_nll_note": "Custom fact staged before sleep cycle",
+    }
+
+
+def _trigger_define_recall_sleep_8421(term: str, definition: str, *, fast_headless: bool = False) -> Tuple[bool, str]:
+    """Consolidate `term -> definition` into `:8421` synaptic weights (`out0.Wo` + `ffn23.W2`) & disk, and flush active KV context!"""
+    if fast_headless:
+        return (True, "batched headless sleep consolidation")
+    base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
+    bpe_rehearsal = (
+        f'"What is a {term}?" asked Sam.\n'
+        f'Lily said, "A {term} is {definition}."\n'
+        f'"Tell me from memory: what is {term}?" asked Sam.\n'
+        f'Lily said, "A {term} is {definition}!"'
+    )
+    try:
+        req = urllib.request.Request(
+            f"{base}/sleep",
+            data=json.dumps(
+                {
+                    "sleep": True,
+                    "evicted_text": bpe_rehearsal,
+                    "reason": "define_and_recall_sleep",
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        raw = json.loads(urllib.request.urlopen(req, timeout=3.5).read().decode("utf-8"))
+        ac = raw.get("auto_consolidation") or {}
+        n0 = ac.get("sleep_nll_start")
+        n1 = ac.get("sleep_nll_end")
+        nll_s = f"NLL {n0} -> {n1}" if (n0 is not None and n1 is not None) else "weights consolidated"
+        wake_req = urllib.request.Request(
+            f"{base}/sleep",
+            data=json.dumps({"sleep": False, "reason": "define_and_recall_wake"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        urllib.request.urlopen(wake_req, timeout=2.0).read()
+        return (True, f"🌙 Sleep Consolidation Cycle complete ({nll_s} · tensors saved to disk · short-term prompt context FLUSHED)")
+    except Exception:
+        return (False, "🌙 Sleep Cycle: short-term prompt context FLUSHED for post-sleep recall test")
 
 
 # ---------------------------------------------------------------------------
@@ -2166,7 +2620,15 @@ class CustomMenagerieEnv:
         self.game_key = game_key
         self.rng = rng
         self.turn = 0
-        self.max_turns = 2 if (game_key in ("charades_nav", "telephone", "word_bag", "synonyms_antonyms", "math_puzzle", "word_count") or game_key.startswith("preschool_")) else (8 if game_key == "whisper_chess" else 4)
+        self.max_turns = (
+            12
+            if game_key == "sam_and_lily"
+            else 4
+            if game_key == "define_and_recall"
+            else 2
+            if (game_key in ("charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "math_puzzle", "word_count") or game_key.startswith("preschool_"))
+            else (8 if game_key == "whisper_chess" else 4)
+        )
         self.current_player_id = 0
         self.done = False
         self.reward_lily = 0
@@ -2175,6 +2637,47 @@ class CustomMenagerieEnv:
         self._setup()
 
     def _setup(self) -> None:
+        if self.game_key == "sam_and_lily":
+            topic = self.rng.choice(_SAM_LILY_CHAT_TOPICS)
+            self.data = {
+                "topic": topic,
+                "custom_topic": "",
+                "last_brain_source": "🗣️ Sam (943M Shared-Brain Partner)",
+                "last_speaker_tag": "sam",
+                "last_speaker_name": "Sam (943M)",
+                "fast_headless": False,
+            }
+            return
+        if self.game_key == "vocab_puzzle":
+            lad = load_vocab_puzzle_ladder()
+            rung = int(lad.get("hint_rung", 0))
+            chal = _generate_vocab_puzzle_challenge(self.rng, rung)
+            self.data = {
+                **chal,
+                "custom_override": False,
+                "hint_rung": rung,
+                "peak_rung": int(lad.get("peak_rung", rung)),
+                "last_brain_source": "📖 Lexicographer (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Reverse Dictionary)",
+                "last_speaker_tag": "sam",
+                "last_speaker_name": "Sam (943M)",
+                "fast_headless": False,
+            }
+            return
+        if self.game_key == "define_and_recall":
+            lad = load_define_recall_ladder()
+            rung = int(lad.get("hint_rung", 0))
+            chal = _generate_define_recall_challenge(self.rng, rung)
+            self.data = {
+                **chal,
+                "custom_override": False,
+                "hint_rung": rung,
+                "peak_rung": int(lad.get("peak_rung", rung)),
+                "last_brain_source": "🧠 Memory Teacher (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Sleep Recall)",
+                "last_speaker_tag": "sam",
+                "last_speaker_name": "Sam (943M)",
+                "fast_headless": False,
+            }
+            return
         if self.game_key.startswith("preschool_"):
             lad = load_preschool_set_ladder()
             rung = int(lad.get("hint_rung", 0))
@@ -2384,6 +2887,27 @@ class CustomMenagerieEnv:
             }
 
     def intro_text(self) -> str:
+        if self.game_key == "sam_and_lily":
+            return (
+                "Sam & Lily Free Conversation! Sam and Lily share the same 943.41M brain and talk freely across turns — "
+                "both unhelpful/off-topic Sam turns AND cross-turn self-repetitions by either speaker are penalized (×0.74 / ×0.68)!"
+            )
+        if self.game_key == "vocab_puzzle":
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            return (
+                f"Vocabulary Puzzle — Reverse Dictionary + Thesaurus ({VOCAB_PUZZLE_RUNG_LABELS[rung]})! "
+                f"Recover the original {d['pos_label'].upper()} (or any valid WordNet Thesaurus synonym) from its definition "
+                "(×1.25 exact headword or Thesaurus synonym · ×0.80 same-POS miss · ×0.68 harsh wrong-POS penalty)!"
+            )
+        if self.game_key == "define_and_recall":
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            return (
+                f"Define & Recall Across a Sleep Cycle ({DEFINE_RECALL_RUNG_LABELS[rung]})! "
+                "Turn 1: Sam defines a new term/fact (or type your own below). Then Lily enters a real Sleep Consolidation Cycle "
+                "that saves into ΔW & disk and FLUSHES short-term prompt context before testing recall on the other side of sleep!"
+            )
         if self.game_key.startswith("preschool_"):
             d = self.data
             rung = int(d.get("hint_rung", 0))
@@ -2411,7 +2935,7 @@ class CustomMenagerieEnv:
             return (
                 f"Word Bag ({WORD_BAG_RUNG_LABELS[rung]})! "
                 f"Pick up all the {d['target_pos_plural'].upper()} in exact left-to-right sentence order "
-                "(+10 pts exact order · +5/-5 partial/out-of-order · -10 pts lost if wrong parts of speech)!"
+                "(×1.25 exact order · ×1.10/×0.91 partial/out-of-order · harsh ×0.68 [-15 pts] penalty if wrong part of speech)!"
             )
         if self.game_key == "synonyms_antonyms":
             d = self.data
@@ -2469,6 +2993,82 @@ class CustomMenagerieEnv:
         )
 
     def board_summary(self) -> Dict[str, Any]:
+        if self.game_key == "sam_and_lily":
+            d = self.data
+            top = str(d.get("custom_topic") or d.get("topic") or "open sibling conversation")
+            return {
+                "mode": "Sam & Lily · Free Multi-Turn Conversation",
+                "roles": "Sam (943M) <-> Lily (943M) · Shared-Brain Accountability + Cross-Turn Anti-Repetition",
+                "topic": top,
+                "row1_label": "🗣️ Active Topic:",
+                "row1_val": top,
+                "row2_label": "🧵 Persistent State:",
+                "row2_val": "Sam hears every word Lily says; sleep consolidation flushes sliding turns to weights & disk",
+                "row3_label": "⚖️ Shared-Brain Rules:",
+                "row3_val": "×1.10 engaged turn · ×0.74 (-12 pts) unhelpful Sam or cross-turn repeat · ×0.68 (-15 pts) 3+ repeat",
+                "current_turn": self.turn,
+                "max_turns": self.max_turns,
+            }
+        if self.game_key == "vocab_puzzle":
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            rung_lbl = VOCAB_PUZZLE_RUNG_LABELS.get(rung, VOCAB_PUZZLE_RUNG_LABELS[0])
+            pos_lbl = str(d.get("pos_label", "noun"))
+            defn = str(d.get("definition", ""))
+            ch = d.get("choices") or []
+            ch_str = f" · Choices: {', '.join(ch)}" if ch else " · Open Dictionary + Thesaurus"
+            return {
+                "mode": f"Vocabulary Puzzle ({pos_lbl}) · {rung_lbl}",
+                "roles": f"Lexicographer: {d.get('last_brain_source', 'Sam')} -> Lily (Reverse Dictionary + Thesaurus)",
+                "pos_label": pos_lbl,
+                "definition": defn,
+                "choices": ch,
+                "question_text": str(d.get("question_text", "")),
+                "hint_rung": rung,
+                "peak_rung": d.get("peak_rung", rung),
+                "hint_rung_label": rung_lbl,
+                "brain_source": d.get("last_brain_source", "📖 Lexicographer (Sam)"),
+                "row1_label": f"📖 Definition ({pos_lbl}):",
+                "row1_val": f"\"{defn}\"{ch_str}",
+                "row2_label": "📕 Reverse Lookup:",
+                "row2_val": f"{rung_lbl} · Accepts exact dictionary word OR any sense-locked WordNet Thesaurus synonym",
+                "row3_label": "⚖️ Multiplicative Factors:",
+                "row3_val": f"×1.25 headword or Thesaurus synonym · ×0.80 same-POS miss · ×0.68 (-15 pts) non-{pos_lbl} POS intrusion!",
+                "current_turn": self.turn,
+                "max_turns": self.max_turns,
+            }
+        if self.game_key == "define_and_recall":
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            rung_lbl = DEFINE_RECALL_RUNG_LABELS.get(rung, DEFINE_RECALL_RUNG_LABELS[0])
+            term = str(d.get("term", "glintbell"))
+            post_sleep = bool(d.get("post_sleep_recall_only", False))
+            phase_str = "☀️ Phase 2: Post-Sleep Recall (Pre-Sleep Prompt Context FLUSHED!)" if post_sleep else "🌙 Phase 1: Teach Before Sleep Cycle"
+            clue_val = (
+                f"Term: '{term}' — recall definition from post-sleep weights (prompt context flushed clean!)"
+                if post_sleep
+                else f"Teach '{term}' = {d.get('definition', '')}"
+            )
+            return {
+                "mode": f"Define & Recall · {phase_str}",
+                "roles": f"Teacher: {d.get('last_brain_source', 'Sam')} -> 🌙 Sleep Consolidation + Context Flush -> Lily Recall",
+                "term": term,
+                "post_sleep_recall_only": post_sleep,
+                "sleep_cycle_consolidated": bool(d.get("sleep_cycle_consolidated", False)),
+                "question_text": str(d.get("recall_question" if post_sleep else "teach_text", "")),
+                "hint_rung": rung,
+                "peak_rung": d.get("peak_rung", rung),
+                "hint_rung_label": rung_lbl,
+                "brain_source": d.get("last_brain_source", "🧠 Memory Teacher (Sam)"),
+                "row1_label": "🧠 Active Phase:",
+                "row1_val": f"{phase_str} · {clue_val}",
+                "row2_label": "🌙 Sleep & Context:",
+                "row2_val": str(d.get("sleep_nll_note", "Consolidates into out0.Wo + ffn23.W2 & flushes pre-sleep prompt")),
+                "row3_label": "⚖️ Post-Sleep Recall:",
+                "row3_val": "×1.25 full post-sleep recall · ×1.10 partial keyword recall · ×0.80 forgotten across sleep",
+                "current_turn": self.turn,
+                "max_turns": self.max_turns,
+            }
         if self.game_key.startswith("preschool_"):
             d = self.data
             rung = int(d.get("hint_rung", 0))
@@ -2567,8 +3167,8 @@ class CustomMenagerieEnv:
                 "row1_val": f"Pick all {pos_p.upper()} in order ({len(tgts)} expected) from: \"{sent}\"",
                 "row2_label": "🎓 Word Bag Ladder:",
                 "row2_val": f"{rung_lbl} · Caller: {d.get('last_brain_source', 'Sam')}",
-                "row3_label": "⚖️ Symmetric Scoring:",
-                "row3_val": "+10 pts exact POS & order · +5 pts partial in-order · -5 pts scrambled order · -10 pts lost wrong POS",
+                "row3_label": "⚖️ Multiplicative Factors:",
+                "row3_val": "×1.25 exact POS & order · ×1.10/×0.91 partial/scrambled · ×0.68 (-15 pts) harsh wrong-POS penalty!",
                 "current_turn": self.turn,
                 "max_turns": self.max_turns,
             }
@@ -2726,6 +3326,82 @@ class CustomMenagerieEnv:
             self.game_key, self.data.get("live_transcript") or ()
         )
         self.data["heard_lily_speech"] = last_lily_utt
+        self.data["sam_unhelpful_pen"] = 0
+        self.data["sam_unhelpful_note"] = ""
+        self.data["sam_teacher_target"] = ""
+        if self.game_key == "sam_and_lily":
+            d = self.data
+            d["last_speaker_tag"] = "sam"
+            d["last_speaker_name"] = "Sam (943M)"
+            topic = str(d.get("custom_topic") or d.get("topic") or "what adventures we should explore today")
+            prior_sam = [
+                str(t.get("text", "")).strip()
+                for t in (d.get("live_transcript") or ())
+                if t.get("speaker") == "sam"
+            ]
+            avoid_note = f" Do NOT repeat your earlier line \"{prior_sam[-1][:70]}\"." if prior_sam else ""
+            if self.turn == 0 or not last_lily_utt:
+                fb_sl = f"Hey Lily, I was thinking about {topic} — what do you think?"
+                line = _neural_seeded_agent_line_8421(
+                    f"Start a warm, natural conversation with your twin sister Lily about {topic}. Speak one short curious sentence or question directly to Lily.{avoid_note}",
+                    examples=(
+                        ("Start a warm, natural conversation with your twin sister Lily about constellations and building a hilltop observatory. Speak one short curious sentence or question directly to Lily.",
+                         "Hey Lily, the stars above the harbor look extra clear tonight — if we built a hilltop observatory, which constellation would you look for first?"),
+                    ),
+                    history_messages=hist_msgs,
+                    partner_instruction="You are Sam talking freely one-on-one with your sister Lily. Respond naturally, bring fresh details each turn, and never repeat yourself.",
+                    temperature=0.40,
+                    max_tokens=36,
+                    max_words=24,
+                    fast_headless=is_fast,
+                    fallback=fb_sl,
+                )
+            else:
+                turn_num = (self.turn // 2) + 1
+                fb_sl = f"I like what you said, Lily — on turn {turn_num}, what else does {topic[:55]} remind you of?"
+                line = _neural_seeded_agent_line_8421(
+                    f'Lily just said to you: "{last_lily_utt[:110]}". Reply naturally as Sam in one short conversational sentence building on what Lily said about {topic}, and ask a fresh follow-up.{avoid_note}',
+                    examples=(
+                        ('Lily just said to you: "I would look for Orion above the lighthouse first!". Reply naturally as Sam in one short conversational sentence building on what Lily said, and ask a fresh follow-up.',
+                         "Orion right over the beacon would be awesome — should we bring Noah's brass star chart and hot cocoa up there too?"),
+                    ),
+                    history_messages=hist_msgs,
+                    partner_instruction="You are Sam talking freely one-on-one with your sister Lily. Respond directly to her words and never repeat an earlier sentence.",
+                    temperature=0.40,
+                    max_tokens=36,
+                    max_words=24,
+                    fast_headless=is_fast,
+                    fallback=fb_sl,
+                )
+            d["sam_teacher_target"] = fb_sl
+            d["last_action_note"] = ""
+            return line
+        if self.game_key == "vocab_puzzle":
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            d["last_speaker_tag"] = "twin" if use_twin else "sam"
+            d["last_speaker_name"] = "Lily's Twin (943M)" if use_twin else "Sam (943M)"
+            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (943M · Rung {rung}/4)" if use_twin else f"📖 Lexicographer (Sam · Rung {rung}/4)"
+            d["last_action_note"] = (
+                f"Reverse-dictionary target ready ({d.get('pos_label')}; {1 + len(d.get('valid_synonyms') or ())} accepted dictionary + thesaurus answers)."
+            )
+            return str(d.get("question_text"))
+        if self.game_key == "define_and_recall":
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            d["last_speaker_tag"] = "twin" if use_twin else "sam"
+            d["last_speaker_name"] = "Lily's Twin (943M)" if use_twin else "Sam (943M)"
+            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (943M · Rung {rung}/4)" if use_twin else f"🧠 Memory Teacher (Sam · Rung {rung}/4)"
+            if self.turn == 0:
+                d["post_sleep_recall_only"] = False
+                d["sleep_cycle_consolidated"] = False
+                d["last_action_note"] = f"Phase 1 (Pre-Sleep): Teaching '{d.get('term')}' before sleep consolidation & context flush."
+                return str(d.get("teach_text"))
+            d["post_sleep_recall_only"] = True
+            d["last_action_note"] = f"Phase 2 (Post-Sleep): Pre-sleep prompt context FLUSHED — testing weight-consolidated recall of '{d.get('term')}'!"
+            return str(d.get("recall_question"))
         if self.game_key == "telephone":
             d = self.data
             rung = int(d.get("hint_rung", 0))
@@ -2744,6 +3420,12 @@ class CustomMenagerieEnv:
                 rel_clean = re.sub(r"^\s*repeat\s+after\s+me\s*[:,-]?\s*", "", relay_msg, flags=re.I).strip()
                 d["relayed_sentence"] = rel_clean or tgt
                 _, twin_sim = _char_levenshtein_distance(tgt, rel_clean)
+                if not is_fast and twin_sim < 0.85:
+                    d["sam_unhelpful_pen"] = -10
+                    d["sam_unhelpful_note"] = (
+                        f"⚠️ Unhelpful Twin relay penalty (-10 pts / ×0.80 factor on shared brain) — Twin drifted to {round(twin_sim * 100)}% fidelity vs \"{tgt}\"!"
+                    )
+                    d["sam_teacher_target"] = f"Repeat after me: {tgt}"
                 d["last_action_note"] = (
                     f"Seeded 943M Chain [Rung {rung}/4]: Seeds [{', '.join(d.get('seed_words') or [])}] -> Agent 1 \"{tgt}\" -> Twin relayed ({round(twin_sim * 100)}% Levenshtein fidelity)."
                 )
@@ -2947,6 +3629,9 @@ class CustomMenagerieEnv:
                 )
                 idx_p = brain_opts.index(picked_plan) if picked_plan in brain_opts else 0
                 brain_mv = shuf_mvs[idx_p]
+                eval_lookup = {_move_uci(mv): cp for mv, cp in ranked}
+                best_cp_val = ranked[0][1]
+                brain_cpl = max(0, int(best_cp_val - eval_lookup.get(_move_uci(brain_mv), best_cp_val)))
                 p_code = brain_mv[2]
                 w_word = CHESS_PIECE_NAMES[p_code]
                 d["last_whisper_piece"] = p_code
@@ -2963,6 +3648,14 @@ class CustomMenagerieEnv:
                     fast_headless=is_fast,
                 )
                 hint_msg = twin_tokens or w_word
+                if not is_fast and (brain_cpl > 90 or w_word.lower() not in hint_msg.lower()):
+                    best_w_word = CHESS_PIECE_NAMES[best_mv[2]]
+                    d["sam_unhelpful_pen"] = -12
+                    d["sam_unhelpful_note"] = (
+                        f"⚠️ Unhelpful Twin Brain penalty (-12 pts / ×0.74 factor on shared 943M brain) — "
+                        f"whispered suboptimal/unclear clue ({brain_cpl} cp loss; best piece was '{best_w_word}')!"
+                    )
+                    d["sam_teacher_target"] = f"My whisper is {best_w_word} — develop our {best_w_word} to fight for the center!"
                 d["last_hint_text"] = f"{w_word} ({picked_plan})"
                 heard_tag = f' · Heard Lily: "{last_lily_utt[:55]}"' if last_lily_utt else ""
                 d["last_action_note"] = f"Twin Brain [Rung {rung}/4] whispered '{w_word}' (plan: {picked_plan}){heard_tag}."
@@ -3316,6 +4009,18 @@ class CustomMenagerieEnv:
                 return spoken_clean, 10, f"Exact Word Bag match (+10 points gained)! All {len(expected)} {pos_p} in exact order: [{exp_str}]!{grad_msg}"
 
             save_word_bag_ladder(lad)
+            # Harsher Wrong-POS Penalty (-15 pts / ×0.68 factor) whenever Lily picks ANY word of the wrong part of speech!
+            wrong_pos_hits = _detect_wrong_pos_intrusions(
+                picked, pos_p, d.get("pos_map"), expected_words=expected
+            )
+            if wrong_pos_hits:
+                bad_w, bad_pos = wrong_pos_hits[0]
+                art = "an" if bad_pos[:1] in ("a", "e", "i", "o", "u") else "a"
+                return (
+                    spoken_clean,
+                    -15,
+                    f"Harsh POS penalty (-15 pts / ×0.68 factor) — '{bad_w}' is {art} {bad_pos.upper()}, NOT a {pos_p[:-1]}! Expected ordered {pos_p}: [{exp_str}].",
+                )
             # Symmetric +5 if partial strict subsequence with zero wrong-POS intrusions, vs -5 if right words in wrong order
             is_strict_subseq = False
             if picked and len(picked) < len(expected) and all(w in expected for w in picked):
@@ -3337,6 +4042,153 @@ class CustomMenagerieEnv:
                 spoken_clean,
                 -10,
                 f"Penalty: 10 points lost (point deduction / -ΔW) — Word Bag mismatch: picked [{got_str}], expected ordered {pos_p} [{exp_str}]!",
+            )
+
+        if self.game_key == "sam_and_lily":
+            spoken_clean = re.sub(r"\[[^\]]*\]", "", lily_utterance or "").strip()
+            self.data["last_action_note"] = ""
+            if len(re.findall(r"[A-Za-z]{2,}", spoken_clean)) >= 3 and not _STORYBOOK_DRIFT_RE.search(spoken_clean):
+                return spoken_clean, 5, ""
+            return spoken_clean, -10, "Off-track conversational turn (×0.80 factor)."
+
+        if self.game_key == "vocab_puzzle":
+            d = self.data
+            if "!rung4" in low:
+                lad = load_vocab_puzzle_ladder()
+                lad["hint_rung"] = 4
+                save_vocab_puzzle_ladder(lad)
+                d["hint_rung"] = 4
+                d["peak_rung"] = lad["peak_rung"]
+            elif "!rung+" in low:
+                lad = load_vocab_puzzle_ladder()
+                lad["hint_rung"] = min(4, int(lad.get("hint_rung", 0)) + 1)
+                save_vocab_puzzle_ladder(lad)
+                d["hint_rung"] = lad["hint_rung"]
+                d["peak_rung"] = lad["peak_rung"]
+            elif "!rung0" in low:
+                lad = load_vocab_puzzle_ladder()
+                lad["hint_rung"] = 0
+                save_vocab_puzzle_ladder(lad)
+                d["hint_rung"] = 0
+
+            spoken_clean = re.sub(r"\[[^\]]*\]", "", lily_utterance or "").strip()
+            hw = str(d.get("headword", "")).lower()
+            pos_lbl = str(d.get("pos_label", "noun")).lower()
+            defn = str(d.get("definition", ""))
+            valid_syns = {w.lower() for w in (d.get("valid_synonyms") or []) if w.lower() != hw}
+            valid_ants = {w.lower() for w in (d.get("valid_antonyms") or []) if w.lower() != hw}
+            def_words = {w.lower() for w in re.findall(r"[A-Za-z]+", defn)}
+            frame_stop = _get_system_connectives_daemon() | def_words | {
+                "word", "definition", "describes", "means", "matches", "dictionary", "thesaurus",
+                "synonym", "noun", "verb", "adjective", "adverb", "puzzle", "answer", "think", "that", "this", "is", "are",
+            }
+            raw_toks = [w.lower() for w in re.findall(r"[A-Za-z]+", spoken_clean)]
+            hit_exact = hw in raw_toks
+            hit_syns = [w for w in raw_toks if w in valid_syns]
+            hit_ants = [w for w in raw_toks if w in valid_ants]
+
+            lad = load_vocab_puzzle_ladder()
+            lad["games_played"] = int(lad.get("games_played", 0)) + 1
+            old_rung = int(lad.get("hint_rung", 0))
+
+            if (hit_exact or hit_syns) and not hit_ants:
+                lad["wins"] = int(lad.get("wins", 0)) + 1
+                if lad["wins"] % 2 == 0 or old_rung == 0:
+                    lad["hint_rung"] = min(4, old_rung + 1)
+                save_vocab_puzzle_ladder(lad)
+                d["hint_rung"] = lad["hint_rung"]
+                d["peak_rung"] = lad["peak_rung"]
+                matched_w = hw if hit_exact else hit_syns[0]
+                how_lbl = f"exact headword '{hw}'" if hit_exact else f"valid Thesaurus synonym '{matched_w}' for '{hw}'"
+                d["last_action_note"] = f"Reverse Dictionary [{pos_lbl}]: matched {how_lbl}."
+                return spoken_clean, 10, f"Vocabulary Puzzle solved (×1.25 factor) — {how_lbl} matches \"{defn}\"! (Rung {lad['hint_rung']}/4)"
+
+            save_vocab_puzzle_ladder(lad)
+            cand_picks = [w for w in raw_toks if len(w) >= 3 and w not in frame_stop]
+            wrong_pos = _detect_wrong_pos_intrusions(cand_picks, f"{pos_lbl}s", expected_words=[hw, *valid_syns])
+            syn_preview = f" (or thesaurus: {', '.join(list(valid_syns)[:3])})" if valid_syns else ""
+            if wrong_pos:
+                bw, bp = wrong_pos[0]
+                art = "an" if bp[:1] in ("a", "e", "i", "o", "u") else "a"
+                d["last_action_note"] = f"Reverse Dictionary wrong-POS intrusion: '{bw}' is {bp}, expected {pos_lbl} '{hw}'."
+                return (
+                    spoken_clean,
+                    -15,
+                    f"Harsh POS penalty (-15 pts / ×0.68 factor) — '{bw}' is {art} {bp.upper()}, NOT a {pos_lbl}! Expected '{hw}'{syn_preview}.",
+                )
+            trap_s = f" ('{hit_ants[0]}' is an antonym!)" if hit_ants else ""
+            d["last_action_note"] = f"Reverse Dictionary miss{trap_s}: expected '{hw}'{syn_preview}."
+            return (
+                spoken_clean,
+                -10,
+                f"Reverse-dictionary miss (×0.80 factor){trap_s} — definition \"{defn}\" describes '{hw}'{syn_preview}!",
+            )
+
+        if self.game_key == "define_and_recall":
+            d = self.data
+            spoken_clean = re.sub(r"\[[^\]]*\]", "", lily_utterance or "").strip()
+            term = str(d.get("term", "glintbell"))
+            defn = str(d.get("definition", ""))
+            kws = [str(k).lower() for k in (d.get("keywords") or [])]
+            is_fast = bool(d.get("fast_headless", False))
+            if self.turn == 1:
+                ok_sl, sl_note = _trigger_define_recall_sleep_8421(term, defn, fast_headless=is_fast)
+                d["sleep_cycle_consolidated"] = True
+                d["post_sleep_recall_only"] = True
+                d["sleep_nll_note"] = sl_note
+                d["just_triggered_sleep_cycle"] = True
+                st_dy = load_sam_lily_state()
+                st_dy["dialogue_ring"] = [e for e in (st_dy.get("dialogue_ring") or []) if e.get("game") != "define_and_recall"]
+                by_g = dict(st_dy.get("last_lily_by_game") or {})
+                by_g.pop("define_and_recall", None)
+                st_dy["last_lily_by_game"] = by_g
+                if ok_sl and not is_fast:
+                    st_dy["auto_sleep_consolidations"] = int(st_dy.get("auto_sleep_consolidations", 0)) + 1
+                save_sam_lily_state(st_dy)
+                d["last_action_note"] = sl_note
+                return spoken_clean, 0, ""
+
+            d["just_triggered_sleep_cycle"] = False
+            ans_toks = {w.lower() for w in re.findall(r"[A-Za-z0-9]+", spoken_clean)}
+            matched_kws: List[str] = []
+            for kw in kws:
+                if kw in ans_toks or (kw.endswith("s") and kw[:-1] in ans_toks):
+                    matched_kws.append(kw)
+                else:
+                    kw_syns, _ = _wordnet_syns_ants(kw)
+                    if any(ks in ans_toks for ks in kw_syns):
+                        matched_kws.append(kw)
+
+            lad = load_define_recall_ladder()
+            lad["games_played"] = int(lad.get("games_played", 0)) + 1
+            old_rung = int(lad.get("hint_rung", 0))
+            need_full = min(2, max(1, len(kws)))
+            d["last_action_note"] = (
+                f"Post-Sleep Recall ['{term}']: recalled {len(matched_kws)}/{len(kws)} core concepts ({matched_kws or 'none'}) across sleep cycle."
+            )
+            if len(matched_kws) >= need_full:
+                lad["wins"] = int(lad.get("wins", 0)) + 1
+                if lad["wins"] % 2 == 0 or old_rung == 0:
+                    lad["hint_rung"] = min(4, old_rung + 1)
+                save_define_recall_ladder(lad)
+                d["hint_rung"] = lad["hint_rung"]
+                d["peak_rung"] = lad["peak_rung"]
+                return (
+                    spoken_clean,
+                    10,
+                    f"Remembered across Sleep Cycle (×1.25 factor)! Recalled [{', '.join(matched_kws[:4])}] for '{term}' ({defn}) after context flush! (Rung {lad['hint_rung']}/4)",
+                )
+            save_define_recall_ladder(lad)
+            if len(matched_kws) == 1:
+                return (
+                    spoken_clean,
+                    5,
+                    f"Partial post-sleep recall (×1.10 factor) — remembered '{matched_kws[0]}' across sleep; full definition of '{term}' was: {defn}.",
+                )
+            return (
+                spoken_clean,
+                -10,
+                f"Forgotten across sleep cycle (×0.80 factor) — '{term}' was defined before sleep as: {defn}!",
             )
 
         if self.game_key.startswith("preschool_"):
@@ -3486,6 +4338,27 @@ class CustomMenagerieEnv:
                 )
             exp_s = f"synonym '{ps}' and antonym '{pa}'" if rel == "both" else f"'{ps if rel == 'synonym' else pa}'"
             why_s = f" ({trap_note})" if trap_note else ""
+            # Also apply harsher -15 / ×0.68 wrong-POS penalty if headword is monosemous POS and Lily answered a different POS!
+            hw_pos = ""
+            try:
+                from nltk.corpus import wordnet as _wn
+                pmap_sa = {"n": "nouns", "v": "verbs", "a": "adjectives", "s": "adjectives", "r": "adverbs"}
+                ss_hw = _wn.synsets(hw)
+                hw_pos_set = {pmap_sa.get(s.pos(), "") for s in ss_hw} - {""}
+                if len(hw_pos_set) == 1:
+                    hw_pos = next(iter(hw_pos_set))
+            except Exception:
+                pass
+            if hw_pos:
+                cand_sa = [w for w in toks if len(w) >= 3 and w not in _get_system_connectives_daemon() and w not in ("synonym", "antonym", "opposite", "same", "meaning", "word", "for")]
+                wrong_sa_pos = _detect_wrong_pos_intrusions(cand_sa, hw_pos, expected_words=[hw, *valid_syns, *valid_ants])
+                if wrong_sa_pos:
+                    bw, bp = wrong_sa_pos[0]
+                    return (
+                        spoken_clean,
+                        -15,
+                        f"Harsh POS penalty (-15 pts / ×0.68 factor) — '{bw}' is a {bp.upper()}, whereas '{hw}' requires {hw_pos} (expected {exp_s})!",
+                    )
             return (
                 spoken_clean,
                 -10,
@@ -4205,11 +5078,288 @@ def verify_speech_action_consistency(
             return (-12, "⚠️ Trade speech contradiction (-12 pts / -ΔW): Move registered [Accept] but Lily verbally refused!")
         return 0, ""
 
+    if game_key in ("vocab_puzzle", "define_and_recall", "sam_and_lily") and custom_env is not None:
+        if len(re.findall(r"[A-Za-z]{2,}", clean)) == 0:
+            return (-10, f"⚠️ Speech error (×0.80 factor): Lily produced no words in {game_key}!")
+        return 0, ""
+
     return 0, ""
 
 
+_DAEMON_FULL_VALIDATION_DICT: set[str] | None = None
+_KNOWN_VALID_PROPER_AND_CONTRACTIONS = {
+    "lily", "sam", "clara", "arthur", "nana", "rose", "evelyn", "marcus", "maya", "leo",
+    "tobias", "iris", "noah", "hannah", "chloe", "devon", "james", "scarlet", "mustard",
+    "plum", "orion", "zork", "grue", "frobozz", "elvish", "ok", "okay", "yay", "hmm",
+    "elo", "cpl", "cp", "lifo", "pm", "am", "vs",
+    "im", "ive", "id", "ill", "youre", "youve", "youd", "youll", "hes", "shes", "its",
+    "were", "weve", "wed", "well", "theyre", "theyve", "theyd", "theyll", "thats",
+    "whats", "whos", "wheres", "heres", "theres", "lets", "dont", "doesnt", "didnt",
+    "cant", "couldnt", "wouldnt", "shouldnt", "wont", "isnt", "arent", "wasnt", "werent",
+    "hasnt", "havent", "hadnt",
+}
+
+
+def _get_full_validation_dict_daemon() -> set[str]:
+    """Load full case-folded macOS `/usr/share/dict/words` + `/usr/share/dict/connectives` (`234,456+` words of all lengths)."""
+    global _DAEMON_FULL_VALIDATION_DICT
+    if _DAEMON_FULL_VALIDATION_DICT is not None:
+        return _DAEMON_FULL_VALIDATION_DICT
+    words = set(_KNOWN_VALID_PROPER_AND_CONTRACTIONS)
+    for dp in (Path("/usr/share/dict/words"), Path("/usr/share/dict/web2"), Path("/usr/share/dict/connectives")):
+        if dp.is_file():
+            try:
+                with dp.open("r", encoding="utf-8", errors="ignore") as fh:
+                    for ln in fh:
+                        w = ln.strip().lower()
+                        if w:
+                            words.add(w)
+            except Exception:
+                pass
+    _DAEMON_FULL_VALIDATION_DICT = words
+    return _DAEMON_FULL_VALIDATION_DICT
+
+
+def detect_non_dictionary_tokens(
+    game_key: str,
+    utterance: str,
+    *,
+    allowed_text: str = "",
+) -> Tuple[int, str, List[str]]:
+    """Tokenize every word in `utterance` and penalize (`-12` / `-15`) if any token is not in the English dictionary!"""
+    full_d = _get_full_validation_dict_daemon()
+    if len(full_d) < 1000:
+        return (0, "", [])
+    allow_set = {
+        m.strip("'").lower()
+        for m in re.findall(r"[A-Za-z0-9']+", allowed_text or "")
+        if len(m.strip("'")) >= 2
+    }
+    wn = None
+    try:
+        from nltk.corpus import wordnet as _wn
+        _ = _wn.synsets("lantern")
+        wn = _wn
+    except Exception:
+        wn = None
+
+    clean_utt = re.sub(r"\[[^\]]*\]", " ", utterance or "")
+    raw_tokens = re.findall(r"[A-Za-z0-9']+", clean_utt)
+    bad_tokens: List[str] = []
+    for raw_t in raw_tokens:
+        w = raw_t.strip("'").lower()
+        if not w:
+            continue
+        if w.isdigit():
+            continue
+        if game_key == "math_puzzle" and re.match(r"^\d+x$", w):
+            continue
+        if game_key == "whisper_chess" and re.match(r"^[a-h][1-8](?:[a-h][1-8])?$", w):
+            continue
+        if w in full_d or w in allow_set:
+            continue
+        no_ap = w.replace("'", "")
+        if no_ap in full_d or no_ap in _KNOWN_VALID_PROPER_AND_CONTRACTIONS:
+            continue
+        # Contraction / possessive suffix check
+        contr_ok = False
+        for suf in ("'s", "'re", "'ve", "'ll", "'d", "'m"):
+            if w.endswith(suf) and (w[: -len(suf)] in full_d or w[: -len(suf)] in allow_set):
+                contr_ok = True
+                break
+        if contr_ok:
+            continue
+        if w.endswith("n't") and (w[:-3] in full_d or w[:-3] in ("ca", "wo", "sha")):
+            continue
+        if not w.isalpha():
+            if raw_t.strip("'") not in bad_tokens:
+                bad_tokens.append(raw_t.strip("'"))
+            continue
+        # WordNet morphological lemma lookup (`morphy`) + standard English suffix stripping
+        if wn is not None and (wn.morphy(w) or wn.synsets(w)):
+            continue
+        if (
+            (w.endswith("ies") and len(w) > 4 and (w[:-3] + "y") in full_d)
+            or (w.endswith("es") and len(w) > 3 and (w[:-2] in full_d or w[:-1] in full_d))
+            or (w.endswith("s") and len(w) > 2 and w[:-1] in full_d)
+            or (w.endswith("ied") and len(w) > 4 and (w[:-3] + "y") in full_d)
+            or (w.endswith("ed") and len(w) > 3 and (w[:-2] in full_d or w[:-1] in full_d or (len(w) >= 5 and w[-3] == w[-4] and w[:-3] in full_d)))
+            or (w.endswith("ing") and len(w) > 4 and (w[:-3] in full_d or (w[:-3] + "e") in full_d or (len(w) >= 6 and w[-4] == w[-5] and w[:-4] in full_d)))
+            or (w.endswith("er") and len(w) > 3 and (w[:-2] in full_d or w[:-1] in full_d))
+            or (w.endswith("est") and len(w) > 4 and (w[:-3] in full_d or w[:-2] in full_d))
+            or (w.endswith("ly") and len(w) > 3 and w[:-2] in full_d)
+        ):
+            continue
+        if raw_t.strip("'") not in bad_tokens:
+            bad_tokens.append(raw_t.strip("'"))
+
+    if not bad_tokens:
+        return (0, "", [])
+    pen = -15 if len(bad_tokens) >= 2 else -12
+    fac_lbl = "×0.68" if pen <= -15 else "×0.74"
+    joined = ", ".join(f"'{bt}'" for bt in bad_tokens[:4])
+    return (
+        pen,
+        f"⚠️ Out-of-dictionary penalty ({pen} pts / {fac_lbl} factor): {joined} not in English dictionary!",
+        bad_tokens,
+    )
+
+
+def _norm_turn_for_repeat_check(text: str) -> str:
+    s = re.sub(r"\[[^\]]*\]", "", text or "")
+    s = re.sub(r"[^a-z0-9\s]", " ", s.lower())
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def detect_cross_turn_self_repetition(
+    speaker_label: str,
+    utterance: str,
+    prior_turns: Sequence[str],
+    *,
+    exempt_exact_target: str = "",
+) -> Tuple[int, str]:
+    """Penalize repeating oneself across turns (`-12` / `×0.74` on 2nd repeat; `-15` / `×0.68` on 3+ turn repeat streak)."""
+    norm_u = _norm_turn_for_repeat_check(utterance)
+    if len(norm_u) < 4:
+        return 0, ""
+    if exempt_exact_target and norm_u == _norm_turn_for_repeat_check(exempt_exact_target):
+        return 0, ""
+    u_words = [w for w in norm_u.split() if len(w) >= 3 and w not in _STOP_CONTENT]
+    u_set = set(u_words)
+    repeat_hits = 0
+    matched_sample = ""
+    for prev_raw in list(prior_turns)[-5:]:
+        norm_p = _norm_turn_for_repeat_check(prev_raw)
+        if len(norm_p) < 4:
+            continue
+        if norm_u == norm_p:
+            repeat_hits += 1
+            matched_sample = prev_raw[:70]
+            continue
+        sim = difflib.SequenceMatcher(None, norm_u, norm_p).ratio()
+        if sim >= 0.86:
+            repeat_hits += 1
+            matched_sample = prev_raw[:70]
+            continue
+        p_set = {w for w in norm_p.split() if len(w) >= 3 and w not in _STOP_CONTENT}
+        if len(u_set) >= 4 and len(p_set) >= 4:
+            jacc = len(u_set & p_set) / float(max(1, len(u_set | p_set)))
+            if jacc >= 0.86:
+                repeat_hits += 1
+                matched_sample = prev_raw[:70]
+    if repeat_hits >= 2:
+        return (
+            -15,
+            f"⚠️ Multi-turn self-repetition penalty (-15 pts / ×0.68 factor): {speaker_label} repeated themselves across 3+ turns (\"{matched_sample}\")!",
+        )
+    if repeat_hits == 1:
+        return (
+            -12,
+            f"⚠️ Cross-turn self-repetition penalty (-12 pts / ×0.74 factor): {speaker_label} repeated an earlier turn (\"{matched_sample}\")!",
+        )
+    return 0, ""
+
+
+def verify_sam_partner_helpfulness(
+    game_key: str,
+    sam_utterance: str,
+    *,
+    custom_env: "CustomMenagerieEnv | None" = None,
+    last_lily_utterance: str = "",
+) -> Tuple[int, str, str]:
+    """Verify Sam/Twin's turn on the shared 943.41M brain is genuinely helpful, grounded, and non-corrupting!
+
+    Returns `(penalty_delta, referee_warning, corrective_teacher_target)`.
+    """
+    clean = re.sub(r"\[[^\]]*\]", "", sam_utterance or "").strip()
+    if len(clean) < 4 or not re.search(r"[A-Za-z]{2,}", clean):
+        return (-12, "⚠️ Unhelpful Sam penalty (-12 pts / ×0.74 factor on shared brain) — Sam produced an empty/broken turn!", "")
+    m_st = _STORYBOOK_DRIFT_RE.search(clean)
+    if m_st:
+        return (
+            -12,
+            f"⚠️ Unhelpful Sam penalty (-12 pts / ×0.74 factor on shared brain) — Sam drifted into 3rd-person storybook narration ('{m_st.group(0)}')!",
+            "",
+        )
+    low = clean.lower()
+    if custom_env is not None:
+        d = custom_env.data
+        pre_pen = int(d.get("sam_unhelpful_pen", 0) or 0)
+        if pre_pen < 0:
+            return (pre_pen, str(d.get("sam_unhelpful_note", "")), str(d.get("sam_teacher_target", "")))
+
+        if game_key == "charades_nav":
+            doors = d.get("doors") or []
+            win_idx = int(d.get("win_idx", 0))
+            haz_idx = int(d.get("haz_idx", 1))
+            if doors and 0 <= win_idx < len(doors):
+                win_d = doors[win_idx]
+                haz_d = doors[haz_idx % len(doors)]
+                slipped = list(d.get("twin_taboo_slip") or [])
+                fb_clean = f"Follow the doorway with {win_d['cue']}, and stay away from {haz_d['cue']}!"
+                if slipped:
+                    return (
+                        -15,
+                        f"⚠️ Unhelpful Twin/Sam penalty (-15 pts / ×0.68 factor on shared brain) — uttered forbidden taboo word '{slipped[0]}'!",
+                        fb_clean,
+                    )
+                cue_words = set(_content_tokens(win_d.get("cue", ""), 4))
+                if cue_words and not any(w in low for w in cue_words):
+                    return (
+                        -12,
+                        f"⚠️ Unhelpful Sam clue penalty (-12 pts / ×0.74 factor on shared brain) — omitted all sensory clues for {win_d['name']}!",
+                        fb_clean,
+                    )
+        elif game_key == "whisper_chess":
+            w_word = str(d.get("last_whisper_word", "")).lower()
+            if w_word and w_word not in low:
+                return (
+                    -12,
+                    f"⚠️ Unhelpful Sam chess penalty (-12 pts / ×0.74 factor on shared brain) — failed to whisper target piece '{w_word}' to Lily!",
+                    f"My whisper is {w_word} — activate our {w_word} safely!",
+                )
+        elif game_key == "pocket_clue":
+            if custom_env.turn == 1:  # sam_move already occurred before turn incremented or check turn==0
+                pass
+            req_tokens = (
+                [str(d.get("elim_suspects", ("", ""))[0]).lower(), str(d.get("pushed_1", "")).lower()]
+                if int(custom_env.turn) <= 1
+                else [str(d.get("elim_rooms", ("", ""))[0]).lower(), str(d.get("pushed_3", "")).lower()]
+            )
+            if any(rt and rt not in low for rt in req_tokens):
+                fb_pc = (
+                    f"Alibis clear {d['elim_suspects'][0]} and {d['elim_suspects'][1]}; push {d['pushed_1']} then {d['pushed_2']}!"
+                    if int(custom_env.turn) <= 1
+                    else f"The {d['elim_rooms'][0]} and {d['elim_rooms'][1]} are empty — pop once and push {d['pushed_3']}!"
+                )
+                return (
+                    -12,
+                    "⚠️ Unhelpful Sam detective penalty (-12 pts / ×0.74 factor on shared brain) — dropped required alibi or LIFO stack item!",
+                    fb_pc,
+                )
+        elif game_key == "family_social":
+            target_peer = str(d.get("p1" if int(custom_env.turn) <= 1 else "p2", "")).lower()
+            if target_peer and target_peer not in low:
+                return (
+                    -12,
+                    f"⚠️ Unhelpful Sam social penalty (-12 pts / ×0.74 factor on shared brain) — omitted peer '{target_peer}' from the social update!",
+                    "",
+                )
+        elif game_key == "sam_and_lily":
+            if last_lily_utterance:
+                norm_s = _norm_turn_for_repeat_check(clean)
+                norm_l = _norm_turn_for_repeat_check(last_lily_utterance)
+                if norm_s and norm_l and difflib.SequenceMatcher(None, norm_s, norm_l).ratio() >= 0.85:
+                    return (
+                        -12,
+                        "⚠️ Unhelpful Sam conversation penalty (-12 pts / ×0.74 factor on shared brain) — Sam merely parroted Lily instead of contributing!",
+                        str(d.get("sam_teacher_target", "")),
+                    )
+    return 0, "", ""
+
+
 def _delta_to_mult_factor(delta: int) -> float:
-    """Exact reciprocal multiplicative point factors: ×1.25 win * ×0.80 miss = 1.000 (×1.10 near * ×0.9091 partial = 1.000)."""
+    """Multiplicative point factors: ×1.25 win * ×0.80 miss = 1.000; ×0.74 (-12 repeat/unhelpful Sam); ×0.68 (-15 harsh POS / 3+ repeat)."""
     if delta >= 10:
         return 1.25
     if delta > 0:
@@ -4218,6 +5368,10 @@ def _delta_to_mult_factor(delta: int) -> float:
         return 1.00
     if delta > -10:
         return round(1.0 / 1.10, 4)  # 0.9091
+    if delta <= -14:
+        return 0.68
+    if delta <= -11:
+        return 0.74
     return 0.80
 
 
@@ -4233,6 +5387,8 @@ class LiveArenaSession:
         self.transcript: List[Dict[str, Any]] = []
         self.stats_by_game: Dict[str, Dict[str, Any]] = {}
         self.learned_word_factors: Dict[str, Dict[str, float]] = {}
+        self.recent_lily_turns_by_game: Dict[str, List[Tuple[str, str]]] = {}
+        self.recent_sam_turns_by_game: Dict[str, List[str]] = {}
         self.rng = random.Random(20261225)
         self.start_match("charades_nav")
 
@@ -4257,6 +5413,7 @@ class LiveArenaSession:
 
     def _is_custom(self) -> bool:
         return self.game_key in (
+            "sam_and_lily",
             "preschool_animals",
             "preschool_colors",
             "preschool_foods",
@@ -4265,6 +5422,8 @@ class LiveArenaSession:
             "telephone",
             "word_bag",
             "synonyms_antonyms",
+            "vocab_puzzle",
+            "define_and_recall",
             "math_puzzle",
             "whisper_chess",
             "family_social",
@@ -4579,6 +5738,18 @@ class LiveArenaSession:
                     if custom_sa is not None:
                         cenv.data.update(custom_sa)
                         cenv.data["custom_override"] = True
+                elif self.game_key == "vocab_puzzle" and user_hint and not user_hint.strip().startswith("!rung"):
+                    custom_vp = _resolve_custom_vocab_puzzle_input(user_hint.strip(), self.rng)
+                    if custom_vp is not None:
+                        cenv.data.update(custom_vp)
+                        cenv.data["custom_override"] = True
+                elif self.game_key == "define_and_recall" and cenv.turn == 0 and user_hint and not user_hint.strip().startswith("!rung"):
+                    custom_dr = _parse_custom_define_recall_input(user_hint.strip())
+                    if custom_dr is not None:
+                        cenv.data.update(custom_dr)
+                        cenv.data["custom_override"] = True
+                elif self.game_key == "sam_and_lily" and user_hint and user_hint.strip():
+                    cenv.data["custom_topic"] = re.sub(r"^topic\s*[:,-]\s*", "", user_hint.strip(), flags=re.I).strip()
                 elif self.game_key == "word_count" and user_hint and not user_hint.strip().startswith("!rung"):
                     raw_wc = re.sub(r"^(?:count(?:\s+words)?|sentence)\s*[:,-]\s*", "", user_hint.strip(), flags=re.I).strip()
                     wl = _count_words_in_sentence(raw_wc)
@@ -4600,17 +5771,19 @@ class LiveArenaSession:
                         cenv.data["decoys"] = [c_ans + 1, c_ans - 2, c_ans + 3]
                         cenv.data["custom_override"] = True
                 action = cenv.sam_move()
-                is_partner_custom = self.game_key in ("whisper_chess", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "math_puzzle", "word_count") or self.game_key.startswith("preschool_")
+                is_partner_custom = self.game_key in ("sam_and_lily", "whisper_chess", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count") or self.game_key.startswith("preschool_")
                 spk_tag = str(cenv.data.get("last_speaker_tag", "sam")) if is_partner_custom else "sam"
                 spk_name = str(cenv.data.get("last_speaker_name", "Sam")) if is_partner_custom else "Sam"
                 action_note = str(cenv.data.get("last_action_note", "") or "")
                 cenv.turn += 1
                 cenv.current_player_id = 1
             else:
+                if self.game_key == "sam_and_lily" and user_hint and user_hint.strip():
+                    cenv.data["custom_topic"] = re.sub(r"^topic\s*[:,-]\s*", "", user_hint.strip(), flags=re.I).strip()
                 raw_lily_only = re.sub(r"\[[^\]]*\]", "", lily_utterance).strip()
                 fmt_action, delta, verdict_note = cenv.format_lily_move_and_score(lily_utterance, user_hint)
                 action_note = str(cenv.data.get("last_action_note", "") or "")
-                is_direct_utt = self.game_key in ("telephone", "word_bag", "synonyms_antonyms", "math_puzzle", "word_count") or self.game_key.startswith("preschool_")
+                is_direct_utt = self.game_key in ("sam_and_lily", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count") or self.game_key.startswith("preschool_")
                 if self.game_key not in ("whisper_chess", "charades_nav") and not is_direct_utt:
                     tags = re.findall(r"\[[^\]]+\]", fmt_action)
                     if tags and not action_note:
@@ -4696,24 +5869,60 @@ class LiveArenaSession:
                         delta = -10
                         verdict_note = f"Penalty: 10 points lost (point deduction, portfolio change {val_chg})."
 
-        # 1. Heavy -15 pt wrong-game contamination penalty + 2. Strict Speech-Action Consistency Verification!
-        # If Lily says the wrong thing, contradicts her move, or babbles off-topic, she ALWAYS gets a net negative penalty!
-        is_headless = bool(self.custom_env and self.custom_env.data.get("fast_headless", False))
+        # 1. Heavy -15 pt wrong-game contamination + 2. Speech-Action Consistency + 3. Cross-Turn Self-Repetition + 4. Unhelpful Sam Accountability!
+        is_headless = bool(self.custom_env and self.custom_env.data.get("fast_headless", False)) or bool(getattr(self, "_fast_headless_active", False))
         bleed_pen = 0
         bleed_note = ""
         mismatch_pen = 0
         mismatch_note = ""
+        sam_corr_target = ""
+        oov_bad_tokens: List[str] = []
+
+        if spk_tag in ("sam", "twin") and not is_headless and action:
+            last_l_for_sam = next((str(t.get("text", "")) for t in reversed(self.transcript) if t.get("speaker") == "lily"), "")
+            sam_pen, sam_warn, sam_corr_target = verify_sam_partner_helpfulness(
+                self.game_key,
+                action,
+                custom_env=self.custom_env if self._is_custom() else None,
+                last_lily_utterance=last_l_for_sam,
+            )
+            sam_allow = str(self.custom_env.data.get("term", "")) if (self.game_key == "define_and_recall" and self.custom_env) else ""
+            s_oov_pen, s_oov_note, s_oov_toks = detect_non_dictionary_tokens(self.game_key, action, allowed_text=sam_allow)
+            if s_oov_pen < sam_pen:
+                sam_pen, sam_warn = s_oov_pen, s_oov_note
+                oov_bad_tokens = s_oov_toks
+            if self.game_key != "sam_and_lily":
+                s_bleed, s_bleed_note = detect_wrong_game_contamination(self.game_key, action)
+                if s_bleed < sam_pen:
+                    sam_pen, sam_warn = s_bleed, s_bleed_note
+            # Cross-turn self-repetition check for Sam/Twin on multi-turn conversational/cooperative games!
+            sam_hist = self.recent_sam_turns_by_game.setdefault(self.game_key, [])
+            if self.game_key in ("sam_and_lily", "whisper_chess", "charades_nav", "courtroom_trial", "truth_and_deception", "simple_negotiation", "family_social", "pocket_clue"):
+                in_match_sam = [str(t.get("text", "")) for t in self.transcript if t.get("speaker") in ("sam", "twin")]
+                s_rep_pen, s_rep_note = detect_cross_turn_self_repetition(spk_name, action, (sam_hist + in_match_sam)[-5:])
+                if s_rep_pen < sam_pen:
+                    sam_pen, sam_warn = s_rep_pen, s_rep_note
+            sam_hist.append(action)
+            if len(sam_hist) > 8:
+                del sam_hist[:-8]
+            if sam_pen < 0:
+                delta = min(delta, sam_pen)
+                mismatch_pen = sam_pen
+                mismatch_note = sam_warn
+
         if spk_tag == "lily" and not is_headless:
             allow_txt = (
                 f"{self.custom_env.data.get('relayed_sentence', '')} {self.custom_env.data.get('target_sentence', '')}".strip()
                 if (self.game_key == "telephone" and self.custom_env)
                 else str(self.custom_env.data.get("source_sentence", ""))
                 if (self.game_key == "word_bag" and self.custom_env)
-                else f"{self.custom_env.data.get('headword', '')} {self.custom_env.data.get('question_text', '')} {' '.join(self.custom_env.data.get('valid_synonyms') or [])} {' '.join(self.custom_env.data.get('valid_antonyms') or [])}"
-                if (self.game_key == "synonyms_antonyms" and self.custom_env)
+                else f"{self.custom_env.data.get('headword', '')} {self.custom_env.data.get('definition', '')} {self.custom_env.data.get('question_text', '')} {' '.join(self.custom_env.data.get('valid_synonyms') or [])} {' '.join(self.custom_env.data.get('valid_antonyms') or [])}"
+                if (self.game_key in ("synonyms_antonyms", "vocab_puzzle") and self.custom_env)
+                else f"{self.custom_env.data.get('term', '')} {self.custom_env.data.get('definition', '')}"
+                if (self.game_key == "define_and_recall" and self.custom_env)
                 else ""
             )
-            if action:
+            if action and self.game_key != "sam_and_lily":
                 bleed_pen, bleed_note = detect_wrong_game_contamination(self.game_key, action, allowed_text=allow_txt)
             mismatch_pen, mismatch_note = verify_speech_action_consistency(
                 self.game_key,
@@ -4723,23 +5932,73 @@ class LiveArenaSession:
                 custom_env=self.custom_env if self._is_custom() else None,
                 textarena_env=self.env if not self._is_custom() else None,
             )
-            # Telephone and Word Bag already compute their exact speech score in format_lily_move_and_score;
-            # only trigger speech-consistency override on empty/storybook drift or wrong-game bleed, capped symmetrically at -10!
-            if self.game_key in ("telephone", "word_bag", "synonyms_antonyms", "math_puzzle") and delta < 0 and not bleed_pen:
+            direct_scored_games = (
+                "sam_and_lily",
+                "telephone",
+                "word_bag",
+                "synonyms_antonyms",
+                "vocab_puzzle",
+                "define_and_recall",
+                "math_puzzle",
+                "word_count",
+            )
+            if (self.game_key in direct_scored_games or self.game_key.startswith("preschool_")) and delta < 0 and not bleed_pen:
                 mismatch_pen, mismatch_note = 0, ""
+
+            # Tokenize EVERYTHING Lily says and penalize any word not in the English dictionary!
+            if action:
+                l_oov_pen, l_oov_note, l_oov_toks = detect_non_dictionary_tokens(
+                    self.game_key,
+                    action,
+                    allowed_text=f"{allow_txt} {user_hint}",
+                )
+                if l_oov_pen < 0:
+                    oov_bad_tokens = l_oov_toks
+                    delta = min(delta, l_oov_pen)
+                    mismatch_pen = min(mismatch_pen, l_oov_pen)
+                    mismatch_note = l_oov_note
+
+            # Cross-Turn Self-Repetition Penalty across turns AND across matches!
+            if action:
+                cur_target_sig = self._post_round_teacher_target()
+                lily_hist_pairs = self.recent_lily_turns_by_game.setdefault(self.game_key, [])
+                # Compare against prior Lily turns (skipping turns that legitimately shared the exact same ground-truth target answer!)
+                comparable_priors: List[str] = []
+                for prev_utt, prev_tgt in lily_hist_pairs[-5:]:
+                    if delta > 0 and cur_target_sig and prev_tgt and cur_target_sig == prev_tgt and self.game_key not in ("sam_and_lily", "whisper_chess", "courtroom_trial", "truth_and_deception", "simple_negotiation"):
+                        continue
+                    comparable_priors.append(prev_utt)
+                # In define_and_recall Turn 3 (post-sleep), recalling Turn 1's pre-sleep acknowledgment is the GOAL, not repetition!
+                is_post_sleep_recall_turn = bool(self.game_key == "define_and_recall" and self.custom_env and self.custom_env.turn >= 3)
+                exempt_tgt = (
+                    str(self.custom_env.data.get("relayed_sentence") or self.custom_env.data.get("target_sentence") or "")
+                    if (self.game_key == "telephone" and self.custom_env)
+                    else ""
+                )
+                if not is_post_sleep_recall_turn:
+                    rep_pen, rep_note = detect_cross_turn_self_repetition(
+                        "Lily",
+                        action,
+                        comparable_priors,
+                        exempt_exact_target=exempt_tgt,
+                    )
+                    if rep_pen < 0:
+                        delta = min(delta, rep_pen)
+                        mismatch_pen = min(mismatch_pen, rep_pen)
+                        mismatch_note = rep_note
+                lily_hist_pairs.append((action, cur_target_sig))
+                if len(lily_hist_pairs) > 8:
+                    del lily_hist_pairs[:-8]
+
             total_speech_pen = bleed_pen + mismatch_pen
             if total_speech_pen < 0:
-                # Strictly symmetric penalty magnitude (-10) matching the +10 win benefit!
-                delta = -10
-                if bleed_note:
-                    bleed_pen = -10
-                    mismatch_pen = 0
-                else:
-                    mismatch_pen = -10
+                # Preserve harsh -15 (wrong POS / wrong-game bleed / 3+ turn repeat) and -12 (cross-turn repeat), never softening to -10!
+                worst_pen = min(bleed_pen, mismatch_pen, -10)
+                delta = min(delta, worst_pen)
 
-        # Multiplicative Point Factor accounting (`100.0` base, exact reciprocal ×1.25 win / ×0.80 miss = 1.000!)
-        turn_factor = _delta_to_mult_factor(delta) if spk_tag == "lily" else 1.0
-        if spk_tag == "lily" and delta != 0:
+        # Multiplicative Point Factor accounting (`100.0` base; applies to BOTH Lily AND unhelpful Sam/Twin sharing the 943.41M brain!)
+        turn_factor = _delta_to_mult_factor(delta) if spk_tag in ("lily", "sam", "twin") else 1.0
+        if spk_tag in ("lily", "sam", "twin") and delta != 0:
             prev_pts = float(self.turbo_stats.get("score_points", 100.0))
             new_pts = round(max(10.0, min(1_000_000.0, prev_pts * turn_factor)), 1)
             self.turbo_stats["score_points"] = new_pts
@@ -4824,8 +6083,15 @@ class LiveArenaSession:
         )
         if action_note:
             snap_out["action_note"] = action_note
-        if self.done and delta < 0:
-            snap_out["target_text"] = self._post_round_teacher_target()
+        if oov_bad_tokens:
+            snap_out["oov_tokens"] = oov_bad_tokens
+        if self.custom_env and self.custom_env.data.pop("just_triggered_sleep_cycle", False):
+            snap_out["sleep_cycle_consolidated"] = True
+        if delta < 0:
+            if spk_tag in ("sam", "twin") and sam_corr_target:
+                snap_out["target_text"] = sam_corr_target
+            elif self.done:
+                snap_out["target_text"] = self._post_round_teacher_target()
         return snap_out
 
     def _post_round_teacher_target(self) -> str:
@@ -4844,6 +6110,14 @@ class LiveArenaSession:
                 if rel == "both":
                     return f"For {hw}, a synonym is {ps} and an antonym is {pa}."
                 return f"A {rel} for {hw} is {ps if rel == 'synonym' else pa}."
+            if self.game_key == "vocab_puzzle":
+                return f"The {d.get('pos_label', 'word')} for \"{d.get('definition', '')}\" is {d.get('headword', '')}!"
+            if self.game_key == "define_and_recall":
+                return f"A {d.get('term', '')} is {d.get('definition', '')}!"
+            if self.game_key == "word_count":
+                return f"There are {d.get('word_count', 0)} words in that sentence!"
+            if self.game_key.startswith("preschool_"):
+                return f"A {d.get('primary_word', 'rabbit')} belongs in the {d.get('set_name', 'Animals')} set!"
             if self.game_key == "math_puzzle":
                 return f"The answer to {d.get('equation', '')} is {d.get('answer', 0)}."
             if self.game_key == "charades_nav":
@@ -4920,8 +6194,8 @@ class LiveArenaSession:
                     overlap += 1
             sc = (lp_sum / len(toks)) + 14.0 * (dw_sum / len(toks)) + 1.8 * (wf_log_sum / len(toks)) + 0.55 * (overlap / max(1, len(toks)))
             scores.append(sc)
-        # Softmax sample at temperature 0.34 matching Lily's live Arena decoding temperature!
-        temp = 0.34
+        # Softmax sample at temperature 0.68 matching Lily's live Arena decoding diversity!
+        temp = 0.68
         mx = max(scores)
         exps = [math.exp(max(-30.0, (s - mx) / temp)) for s in scores]
         tot = sum(exps) or 1.0
@@ -5016,6 +6290,38 @@ class LiveArenaSession:
                 sa_opts = [f"A {rel} for {hw} is {w}." for w in z_ch]
             self.rng.shuffle(sa_opts)
             return self._fast_readout_sample_option(f"{rel} {hw}", sa_opts, ro)
+
+        if self.game_key == "vocab_puzzle" and self.custom_env is not None:
+            d = self.custom_env.data
+            defn = str(d.get("definition", ""))
+            pos_l = str(d.get("pos_label", "noun"))
+            z_ch = list(d.get("zip_choices") or [d.get("headword", "lantern"), "swiftly", "gather", "timid"])
+            vp_opts = [f"The {pos_l} for that definition is {w}!" for w in z_ch]
+            self.rng.shuffle(vp_opts)
+            return self._fast_readout_sample_option(f"{pos_l} {defn}", vp_opts, ro)
+
+        if self.game_key == "define_and_recall" and self.custom_env is not None:
+            d = self.custom_env.data
+            term = str(d.get("term", "glintbell"))
+            defn = str(d.get("definition", "a silver harbor bell"))
+            if self.custom_env.turn <= 1:
+                return f"I will remember through my sleep cycle that a {term} is {defn}!"
+            decs = list(d.get("decoy_defs") or ["a rusty iron anchor", "a wool mitten", "a wooden broom"])
+            dr_opts = [f"A {term} is {defn}!", *[f"A {term} is {dc}!" for dc in decs[:3]]]
+            self.rng.shuffle(dr_opts)
+            return self._fast_readout_sample_option(f"{term} {defn}", dr_opts, ro)
+
+        if self.game_key == "sam_and_lily" and self.custom_env is not None:
+            d = self.custom_env.data
+            top = str(d.get("custom_topic") or d.get("topic") or "our harbor lanterns")
+            t_idx = int(self.custom_env.turn)
+            sl_opts = [
+                f"I love exploring {top[:45]} with you on turn {t_idx}, Sam!",
+                f"That reminds me of our hilltop star chart and {top[:40]} (turn {t_idx})!",
+                f"Let's ask Nana Rose and Iris what they think about {top[:40]} on turn {t_idx}!",
+            ]
+            self.rng.shuffle(sl_opts)
+            return self._fast_readout_sample_option(f"{top} {clean_p}", sl_opts, ro)
 
         if self.game_key == "math_puzzle" and self.custom_env is not None:
             d = self.custom_env.data
@@ -5113,12 +6419,14 @@ class LiveArenaSession:
         best_replay: List[Dict[str, Any]] = []
         best_board: Dict[str, Any] = {}
 
-        global _TURBO_CHESS_LADDER_CACHE, _TURBO_CHARADES_LADDER_CACHE, _TURBO_TELEPHONE_LADDER_CACHE, _TURBO_WORD_BAG_LADDER_CACHE, _TURBO_SYN_ANT_LADDER_CACHE, _TURBO_MATH_PUZZLE_LADDER_CACHE, _TURBO_WORD_COUNT_LADDER_CACHE, _TURBO_PRESCHOOL_LADDER_CACHE, _TURBO_SOCIAL_STATE_CACHE, _TURBO_DYADIC_STATE_CACHE
+        global _TURBO_CHESS_LADDER_CACHE, _TURBO_CHARADES_LADDER_CACHE, _TURBO_TELEPHONE_LADDER_CACHE, _TURBO_WORD_BAG_LADDER_CACHE, _TURBO_SYN_ANT_LADDER_CACHE, _TURBO_VOCAB_PUZZLE_LADDER_CACHE, _TURBO_DEFINE_RECALL_LADDER_CACHE, _TURBO_MATH_PUZZLE_LADDER_CACHE, _TURBO_WORD_COUNT_LADDER_CACHE, _TURBO_PRESCHOOL_LADDER_CACHE, _TURBO_SOCIAL_STATE_CACHE, _TURBO_DYADIC_STATE_CACHE
         _TURBO_CHESS_LADDER_CACHE = dict(load_chess_ladder())
         _TURBO_CHARADES_LADDER_CACHE = dict(load_charades_ladder())
         _TURBO_TELEPHONE_LADDER_CACHE = dict(load_telephone_ladder())
         _TURBO_WORD_BAG_LADDER_CACHE = dict(load_word_bag_ladder())
         _TURBO_SYN_ANT_LADDER_CACHE = dict(load_syn_ant_ladder())
+        _TURBO_VOCAB_PUZZLE_LADDER_CACHE = dict(load_vocab_puzzle_ladder())
+        _TURBO_DEFINE_RECALL_LADDER_CACHE = dict(load_define_recall_ladder())
         _TURBO_MATH_PUZZLE_LADDER_CACHE = dict(load_math_puzzle_ladder())
         _TURBO_WORD_COUNT_LADDER_CACHE = dict(load_word_count_ladder())
         _TURBO_PRESCHOOL_LADDER_CACHE = dict(load_preschool_set_ladder())
@@ -5174,6 +6482,8 @@ class LiveArenaSession:
             telephone_final = dict(_TURBO_TELEPHONE_LADDER_CACHE)
             word_bag_final = dict(_TURBO_WORD_BAG_LADDER_CACHE)
             syn_ant_final = dict(_TURBO_SYN_ANT_LADDER_CACHE)
+            vocab_final = dict(_TURBO_VOCAB_PUZZLE_LADDER_CACHE)
+            def_rec_final = dict(_TURBO_DEFINE_RECALL_LADDER_CACHE)
             math_final = dict(_TURBO_MATH_PUZZLE_LADDER_CACHE)
             wc_final = dict(_TURBO_WORD_COUNT_LADDER_CACHE)
             pre_final = dict(_TURBO_PRESCHOOL_LADDER_CACHE)
@@ -5184,6 +6494,8 @@ class LiveArenaSession:
             _TURBO_TELEPHONE_LADDER_CACHE = None
             _TURBO_WORD_BAG_LADDER_CACHE = None
             _TURBO_SYN_ANT_LADDER_CACHE = None
+            _TURBO_VOCAB_PUZZLE_LADDER_CACHE = None
+            _TURBO_DEFINE_RECALL_LADDER_CACHE = None
             _TURBO_MATH_PUZZLE_LADDER_CACHE = None
             _TURBO_WORD_COUNT_LADDER_CACHE = None
             _TURBO_PRESCHOOL_LADDER_CACHE = None
@@ -5195,6 +6507,8 @@ class LiveArenaSession:
             save_telephone_ladder(telephone_final, force_disk=True)
             save_word_bag_ladder(word_bag_final, force_disk=True)
             save_syn_ant_ladder(syn_ant_final, force_disk=True)
+            save_vocab_puzzle_ladder(vocab_final, force_disk=True)
+            save_define_recall_ladder(def_rec_final, force_disk=True)
             save_math_puzzle_ladder(math_final, force_disk=True)
             save_word_count_ladder(wc_final, force_disk=True)
             save_preschool_set_ladder(pre_final, force_disk=True)
@@ -5226,6 +6540,32 @@ class LiveArenaSession:
         if self.episode_net_delta < 0:
             out_zip["target_text"] = self._post_round_teacher_target()
         return out_zip
+
+    def flush_context_for_sleep(self) -> Dict[str, Any]:
+        """Extract active transcript + persistent `dialogue_ring` for sleep consolidation, then FLUSH short-term prompt context!"""
+        st = load_sam_lily_state()
+        ring = list(st.get("dialogue_ring") or [])
+        lines: List[str] = []
+        for ex in ring:
+            pt = str(ex.get("partner_text") or "").strip()
+            lt = str(ex.get("lily_text") or "").strip()
+            if pt:
+                lines.append(f'"{pt}" said Sam.')
+            if lt:
+                lines.append(f'Lily said, "{lt}"')
+        for t in self.transcript:
+            sp = t.get("speaker")
+            tx = str(t.get("text") or "").strip()
+            if sp in ("sam", "twin") and tx:
+                lines.append(f'"{tx}" said Sam.')
+            elif sp == "lily" and tx:
+                lines.append(f'Lily said, "{tx}"')
+        st["dialogue_ring"] = []
+        st["last_lily_by_game"] = {}
+        st["last_partner_speech"] = ""
+        st["last_lily_speech"] = ""
+        save_sam_lily_state(st, force_disk=True)
+        return {"ok": True, "flushed_turns": len(lines), "evicted_text": "\n".join(lines[-24:])}
 
     def _snapshot(
         self,
@@ -5280,7 +6620,9 @@ def main() -> int:
             op = req.get("op", "step_match")
             if op == "quit":
                 break
-            if op == "start_match":
+            if op == "sleep_flush":
+                out = sess.flush_context_for_sleep()
+            elif op == "start_match":
                 out = sess.start_match(str(req.get("game", "charades_nav")))
             elif op == "turbo_zip":
                 out = sess.turbo_zip(int(req.get("episodes", 25)), req.get("game"))

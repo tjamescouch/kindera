@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bodyStream } from "../body-stream.js";
 import { inferAffect } from "../tools/affect-infer.js";
+import { findOutOfDictionaryTokens } from "./dictionary-guard.js";
 import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech-bridge.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
@@ -106,6 +107,23 @@ class DirectChatController {
   private thinking = false;
   private feedbackScore = 0;
   private modelLabel = "Biggest-Lily 943.41M";
+  private preSleepCutoffIdx = 0;
+
+  /** Extract pre-sleep working chat turns for synaptic consolidation and flush them from future KV prompts! */
+  public flushContextForSleep(): string {
+    const activeSlice = this.turns.slice(this.preSleepCutoffIdx).filter((t) => t.speaker === "user" || t.speaker === "lily");
+    const evictedText = activeSlice
+      .map((t) => (t.speaker === "lily" ? `Lily said, "${t.text}"` : `"${t.text}" said James.`))
+      .join("\n");
+    this.turns.push({
+      speaker: "system",
+      text: "🌙 Sleep Cycle Consolidated — pre-sleep working context saved into weights & flushed from active KV window.",
+      ts: Date.now(),
+    });
+    this.preSleepCutoffIdx = this.turns.length;
+    bodyStream.publishGame(this.getState());
+    return evictedText;
+  }
 
   public getState(): DirectChatState {
     const charCount = this.turns.reduce((acc, t) => acc + t.text.length, 0);
@@ -140,6 +158,7 @@ class DirectChatController {
     ];
     this.thinking = false;
     this.feedbackScore = 0;
+    this.preSleepCutoffIdx = 0;
     const st = this.getState();
     bodyStream.publishGame(st);
     return st;
@@ -201,8 +220,8 @@ class DirectChatController {
         { role: "user", content: "Hi Lily! Remind me briefly about your family and friends today." },
         { role: "assistant", content: friendsLine },
       ];
-      // Only include actual user->lily pairs (skip synthetic boot greeting at index 0)
-      const startIdx = this.turns[0]?.speaker === "lily" ? 1 : 0;
+      // Only include post-sleep user->lily pairs (pre-sleep working context was flushed during Sleep Consolidation!)
+      const startIdx = Math.max(this.preSleepCutoffIdx, this.turns[0]?.speaker === "lily" ? 1 : 0);
       for (let i = startIdx; i < this.turns.length; i++) {
         const t = this.turns[i];
         if (t.speaker === "user") apiMessages.push({ role: "user", content: t.text });
@@ -215,8 +234,8 @@ class DirectChatController {
         body: JSON.stringify({
           model: "bigger-lily-202m",
           messages: apiMessages,
-          temperature: 0.36,
-          top_p: 0.88,
+          temperature: 0.72,
+          top_p: 0.92,
           max_tokens: 56,
           stream: false,
         }),
@@ -246,8 +265,52 @@ class DirectChatController {
         return stEmpty;
       }
       const reply = rawModelReply;
+      // Cross-turn self-repetition check across prior Lily chat turns: penalize & dampen ΔW if she repeats herself across turns!
+      const normForRep = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+      const normReply = normForRep(reply);
+      const priorLilyTurns = this.turns
+        .filter((t) => t.speaker === "lily")
+        .slice(-5)
+        .map((t) => normForRep(t.text))
+        .filter((s) => s.length >= 4);
+      let repeatMatches = 0;
+      for (const prevNorm of priorLilyTurns) {
+        if (prevNorm === normReply) {
+          repeatMatches += 1;
+        } else {
+          const wA = new Set(normReply.split(" ").filter((w) => w.length >= 3));
+          const wB = new Set(prevNorm.split(" ").filter((w) => w.length >= 3));
+          if (wA.size >= 3 && wB.size >= 3) {
+            let inter = 0;
+            for (const w of wA) if (wB.has(w)) inter += 1;
+            const jacc = inter / Math.max(1, wA.size + wB.size - inter);
+            if (jacc >= 0.84) repeatMatches += 1;
+          }
+        }
+      }
+      let repDelta: number | undefined;
+      let oovNote = "";
+      const nonDictWords = findOutOfDictionaryTokens(reply, cleanUser);
+      if (nonDictWords.length > 0) {
+        const oovDelta = nonDictWords.length >= 2 ? -15 : -12;
+        const oovFactor = nonDictWords.length >= 2 ? 0.68 : 0.74;
+        repDelta = repDelta !== undefined ? Math.min(repDelta, oovDelta) : oovDelta;
+        this.feedbackScore = Math.round((this.feedbackScore + oovDelta) * 10) / 10;
+        oovNote = `⚠️ Out-of-dictionary penalty (${oovDelta} pts / ×${oovFactor.toFixed(2)} factor): ${nonDictWords.map((w) => `'${w}'`).join(", ")} not in dictionary.`;
+        void applyGameRewardWeightUpdate(oovDelta, nonDictWords.join(" "), 3.5e-4, "", oovFactor);
+      }
+      if (repeatMatches > 0) {
+        const rPen = repeatMatches >= 2 ? -15 : -12;
+        const repFactor = repeatMatches >= 2 ? 0.68 : 0.74;
+        repDelta = repDelta !== undefined ? Math.min(repDelta, rPen) : rPen;
+        this.feedbackScore = Math.round((this.feedbackScore + rPen) * 10) / 10;
+        void applyGameRewardWeightUpdate(rPen, reply, 3.5e-4, "", repFactor);
+      }
 
-      this.turns.push({ speaker: "lily", text: reply, ts: Date.now() });
+      this.turns.push({ speaker: "lily", text: reply, ts: Date.now(), delta: repDelta });
+      if (oovNote) {
+        this.turns.push({ speaker: "system", text: oovNote, ts: Date.now() });
+      }
       this.trimWindow();
       this.thinking = false;
 
@@ -325,8 +388,11 @@ class DirectChatController {
       this.turns.reduce((acc, t) => acc + t.text.length, 0) > MAX_CHAT_WINDOW_CHARS
     ) {
       const shifted = this.turns.shift();
-      if (shifted && (shifted.speaker === "user" || shifted.speaker === "lily")) {
-        evicted.push(shifted);
+      if ( shifted ) {
+        if (this.preSleepCutoffIdx > 0) this.preSleepCutoffIdx -= 1;
+        if (shifted.speaker === "user" || shifted.speaker === "lily") {
+          evicted.push(shifted);
+        }
       }
     }
     if (evicted.length > 0) {

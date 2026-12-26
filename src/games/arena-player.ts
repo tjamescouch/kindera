@@ -28,6 +28,7 @@ import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
 export type ArenaGameKey =
+  | "sam_and_lily"
   | "preschool_animals"
   | "preschool_colors"
   | "preschool_foods"
@@ -36,6 +37,8 @@ export type ArenaGameKey =
   | "telephone"
   | "word_bag"
   | "synonyms_antonyms"
+  | "vocab_puzzle"
+  | "define_and_recall"
   | "math_puzzle"
   | "whisper_chess"
   | "family_social"
@@ -113,6 +116,10 @@ interface ArenaDaemonResponse {
   saved_new_trajectories?: number;
   target_text?: string;
   auto_sleep_triggered?: boolean;
+  sleep_cycle_consolidated?: boolean;
+  oov_tokens?: string[];
+  flushed_turns?: number;
+  evicted_text?: string;
   error?: string;
 }
 
@@ -148,6 +155,8 @@ function publishAvatarMood(
 
 function gameTitle(key: ArenaGameKey): string {
   switch (key) {
+    case "sam_and_lily":
+      return "SAM & LILY: FREE CONVERSATION";
     case "preschool_animals":
       return "PRESCHOOL SET: ANIMALS";
     case "preschool_colors":
@@ -164,6 +173,10 @@ function gameTitle(key: ArenaGameKey): string {
       return "WORD BAG: ORDERED PARTS OF SPEECH";
     case "synonyms_antonyms":
       return "SYNONYMS & ANTONYMS: LEXICAL PAIRS";
+    case "vocab_puzzle":
+      return "VOCABULARY PUZZLE: REVERSE DICTIONARY";
+    case "define_and_recall":
+      return "DEFINE & RECALL: ACROSS SLEEP CYCLE";
     case "math_puzzle":
       return "MATH EQUATIONS & SYMBOLIC PUZZLES";
     case "whisper_chess":
@@ -184,6 +197,23 @@ function gameTitle(key: ArenaGameKey): string {
 }
 
 function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Record<string, unknown>): string[] {
+  if (key === "sam_and_lily") {
+    return [
+      "topic: building a hilltop star observatory above the harbor",
+      "topic: what dreams feel like during a sleep consolidation cycle",
+      "topic: inventing a brand-new riddle game with Nana Rose",
+      "topic: our favorite songs on a quiet rainy evening",
+    ];
+  }
+  if (key === "define_and_recall") {
+    return [
+      "A silver chime is a polished harbor bell that rings at low tide",
+      "An amber prism is a honey-colored lens kept inside the clocktower",
+      "The coral key unlocks the south boathouse",
+      "!rung+ (Graduate Recall Rung)",
+      "!rung0 (Core Object Recall)",
+    ];
+  }
   if (key.startsWith("preschool_")) {
     const ch = Array.isArray(board.choices) ? (board.choices as string[]) : [];
     return [
@@ -199,6 +229,16 @@ function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Reco
       "count: Two little rabbits hopped across the sunny meadow.",
       "!rung+ (Longer Sentences)",
       "!rung0 (Short 3-5 Word Sentences)",
+    ];
+  }
+  if (key === "vocab_puzzle") {
+    const ch = Array.isArray(board.choices) ? (board.choices as string[]) : [];
+    return [
+      ...ch.map((w) => `The word for that definition is ${w}!`),
+      "word: lantern",
+      "word: compass",
+      "!rung+ (Open Reverse Dictionary)",
+      "!rung0 (4-Choice Definition)",
     ];
   }
   if (key === "telephone") {
@@ -297,6 +337,24 @@ class ArenaGameController {
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
   private watchdogTimer: ReturnType<typeof setInterval> | null = null;
   private lastStepFinishedAt = 0;
+  private preSleepTranscriptCutoff = 0;
+
+  /** Consolidate & flush active Arena working context on Force Sleep so post-sleep turns start from a clean KV window! */
+  public async flushContextForSleep(): Promise<string> {
+    this.preSleepTranscriptCutoff = this.state.transcript.length;
+    if (!this.proc || this.proc.killed || this.stepping || this.zipping) {
+      return this.state.transcript
+        .filter((t) => t.speaker === "sam" || t.speaker === "twin" || t.speaker === "lily")
+        .map((t) => (t.speaker === "lily" ? `Lily said, "${t.text}"` : `"${t.text}" said Sam.`))
+        .join("\n");
+    }
+    try {
+      const out = await this.sendReq({ op: "sleep_flush" }, 2500);
+      return String(out.evicted_text || "");
+    } catch {
+      return "";
+    }
+  }
 
   private state: ArenaGameState = {
     gameKind: "arena",
@@ -462,6 +520,7 @@ class ArenaGameController {
     }
     await this.ensureDaemon();
     const snap = await this.sendReq({ op: "start_match", game: gameKey });
+    this.preSleepTranscriptCutoff = 0;
     this.applyDaemonSnapshot(snap, gameKey);
     this.state.autoPlaying = preserveAuto ? true : this.state.autoPlaying;
     this.emitState();
@@ -565,7 +624,20 @@ class ArenaGameController {
         wbSent = rawUserTrim;
       }
     }
-    const prompt = this.state.gameKey === "telephone"
+    const isPostSleepRecallOnly = this.state.gameKey === "define_and_recall" && Boolean(board.post_sleep_recall_only);
+    const prompt = this.state.gameKey === "sam_and_lily"
+      ? `${partnerWho} said to you: "${cleanSam}".${refNotice}${rawUserTrim ? ` (Talk naturally about: ${rawUserTrim.replace(/^topic\s*[:,-]\s*/i, "")}).` : ""} Reply naturally in first person as Lily in one or two warm conversational sentences building on what Sam said without repeating an earlier turn.`
+      : this.state.gameKey === "define_and_recall"
+      ? (isPostSleepRecallOnly
+          ? `${cleanSam} Answer in one clear sentence stating the exact definition you remember from before your sleep cycle.`
+          : `${cleanSam} Acknowledge and repeat the definition clearly in one short sentence before going to sleep.`)
+      : this.state.gameKey === "vocab_puzzle"
+      ? `Vocabulary Puzzle (${String(board.pos_label || "word")}): ${cleanSam}.${refNotice} Reply in one short clear sentence naming the exact ${String(board.pos_label || "word")} (or a valid thesaurus synonym) for that definition.`
+      : this.state.gameKey === "word_count"
+      ? `${cleanSam}${refNotice} State the exact word count clearly in one short sentence.`
+      : this.state.gameKey.startsWith("preschool_")
+      ? `${cleanSam}${refNotice} Name a matching word in the ${String(board.set_name || "category")} set in one short clear sentence.`
+      : this.state.gameKey === "telephone"
       ? `Repeat after me: ${telTarget}`
       : this.state.gameKey === "word_bag"
       ? `Word Bag — pick up all the ${wbPos} in exact order from this sentence: "${wbSent}".${refNotice}`
@@ -587,17 +659,21 @@ class ArenaGameController {
             ? `Fact 1: ${row1}. Fact 2: ${row2}. Sam said: ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as Lily testing which fact is true.`
             : `${negCue}${refNotice}${userHint ? ` ${userHint}.` : ""}`;
 
-    const memNote = typeof board.persistent_memory_note === "string" ? board.persistent_memory_note.trim() : "";
+    const memNote = (!isPostSleepRecallOnly && this.preSleepTranscriptCutoff === 0 && typeof board.persistent_memory_note === "string")
+      ? board.persistent_memory_note.trim()
+      : "";
     const sysPrefix: Array<{ role: string; content: string }> = memNote
       ? [{ role: "system", content: memNote }]
       : [];
 
-    // Thread persistent cross-match + live multi-turn Sam/Twin <-> Lily dialogue history into Lily's KV window!
+    // Thread persistent cross-match + live post-sleep Sam/Twin <-> Lily dialogue history into Lily's KV window!
+    // CRITICAL: When `isPostSleepRecallOnly` is true (after Define & Recall's sleep cycle) or after Force Sleep flush,
+    // pre-sleep turns are 100% FLUSHED from the prompt so Lily cannot cheat from short-term prompt context!
     const threadedDialogue: Array<{ role: string; content: string }> = [];
-    if (this.state.gameKey !== "telephone" && this.state.gameKey !== "word_bag") {
+    if (!isPostSleepRecallOnly && this.state.gameKey !== "telephone" && this.state.gameKey !== "word_bag") {
       const livePairs: Array<{ p: string; l: string }> = [];
       let pendingPartner = "";
-      for (const t of this.state.transcript) {
+      for (const t of this.state.transcript.slice(this.preSleepTranscriptCutoff)) {
         if (t.speaker === "sam" || t.speaker === "twin") {
           pendingPartner = t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 140);
         } else if (t.speaker === "lily" && t.text.trim()) {
@@ -608,7 +684,7 @@ class ArenaGameController {
           pendingPartner = "";
         }
       }
-      if (livePairs.length === 0 && Array.isArray(board.persistent_recent_turns)) {
+      if (livePairs.length === 0 && this.preSleepTranscriptCutoff === 0 && Array.isArray(board.persistent_recent_turns)) {
         for (const rt of (board.persistent_recent_turns as Array<Record<string, unknown>>).slice(-2)) {
           const pt = String(rt.partner_text || "").replace(/\s+/g, " ").trim().slice(0, 130);
           const lt = String(rt.lily_text || "").replace(/\s+/g, " ").trim().slice(0, 130);
@@ -637,8 +713,9 @@ class ArenaGameController {
         body: JSON.stringify({
           model: "bigger-lily-202m",
           stream: false,
-          temperature: (this.state.gameKey === "telephone" || this.state.gameKey === "word_bag") ? 0.22 : 0.34,
-          max_tokens: (this.state.gameKey === "telephone" || this.state.gameKey === "word_bag") ? 36 : 28,
+          temperature: this.state.gameKey === "telephone" ? 0.22 : this.state.gameKey === "word_bag" ? 0.36 : 0.72,
+          top_p: 0.92,
+          max_tokens: (this.state.gameKey === "telephone" || this.state.gameKey === "word_bag" || this.state.gameKey === "sam_and_lily") ? 38 : 30,
           messages: this.state.gameKey === "telephone"
             ? [
                 ...sysPrefix,
@@ -674,6 +751,35 @@ class ArenaGameController {
                 { role: "assistant", content: "A rabbit is an animal!" },
                 { role: "user", content: "Colors Set: Name a word in the Colors set! Choices: green, puppy, spoon, river." },
                 { role: "assistant", content: "Green is a color!" },
+                ...threadedDialogue,
+                { role: "user", content: prompt },
+              ]
+            : this.state.gameKey === "define_and_recall"
+            ? (isPostSleepRecallOnly
+                ? [
+                    { role: "user", content: prompt },
+                  ]
+                : [
+                    ...sysPrefix,
+                    { role: "user", content: "Before your sleep cycle, learn and remember this definition: A 'sunscroll' is a warm cedar map tube sealed with golden wax. Repeat what a 'sunscroll' is before going to sleep!" },
+                    { role: "assistant", content: "I will remember through my sleep cycle that a sunscroll is a warm cedar map tube sealed with golden wax!" },
+                    { role: "user", content: prompt },
+                  ])
+            : this.state.gameKey === "sam_and_lily"
+            ? [
+                ...sysPrefix,
+                { role: "user", content: "Sam said to you: \"Hey Lily, the harbor water looks like glass tonight — what kind of story or game should we invent on the porch?\" Reply naturally in first person as Lily." },
+                { role: "assistant", content: "Let's invent a lighthouse riddle game where every lantern color points to a hidden island clue — which color should be our secret signal, Sam?" },
+                ...threadedDialogue,
+                { role: "user", content: prompt },
+              ]
+            : this.state.gameKey === "vocab_puzzle"
+            ? [
+                ...sysPrefix,
+                { role: "user", content: "Vocabulary Puzzle (noun): Find the word for this dictionary definition: 'a portable lamp with a protective case and a handle for carrying light outdoors'. Choices: lantern, timid, gather, meadow." },
+                { role: "assistant", content: "The word for that definition is lantern!" },
+                { role: "user", content: "Vocabulary Puzzle (adjective): Which word (or valid thesaurus synonym) matches this dictionary definition: 'ready to face danger or difficulty with steady courage'?" },
+                { role: "assistant", content: "That definition describes the adjective brave!" },
                 ...threadedDialogue,
                 { role: "user", content: prompt },
               ]
@@ -780,23 +886,30 @@ class ArenaGameController {
       this.applyDaemonSnapshot(snap, stepKey);
       this.emitState();
 
-      if (snap.auto_sleep_triggered) {
+      if (snap.sleep_cycle_consolidated || snap.auto_sleep_triggered) {
+        const isDefRecSleep = Boolean(snap.sleep_cycle_consolidated);
         bodyStream.publish({
-          type: "sleep",
+          t: Date.now(),
+          idle: false,
           sleeping: true,
-          auto: true,
-          reason: "arena_ring_eviction",
-          ts: new Date().toISOString(),
-        } as any);
+          dominant: "calm",
+          gaze: "inward",
+          affect: { calm: 0.96 },
+          head: { tilt: "bowed", degrees: 11 },
+          breath: { periodMs: 5800 },
+        });
         setTimeout(() => {
           bodyStream.publish({
-            type: "sleep",
+            t: Date.now(),
+            idle: false,
             sleeping: false,
-            auto: true,
-            reason: "arena_ring_eviction_consolidated",
-            ts: new Date().toISOString(),
-          } as any);
-        }, 750);
+            dominant: "curiosity",
+            gaze: "you",
+            affect: { calm: 0.65, curiosity: 0.60 },
+            head: { tilt: "level", degrees: 4 },
+            breath: { periodMs: 3700 },
+          });
+        }, isDefRecSleep ? 1350 : 750);
       }
 
       const spk = snap.last_speaker || "narrator";
@@ -833,7 +946,10 @@ class ArenaGameController {
       const turnDelta = Number(snap.score_delta ?? 0);
       const turnFactor = Number(snap.score_factor ?? 1.0);
       if (turnDelta !== 0 || Math.abs(turnFactor - 1.0) > 1e-4) {
-        void applyGameRewardWeightUpdate(turnDelta, speech || snap.action_note || "turn", 3.5e-4, snap.target_text || "", turnFactor);
+        const dampAction = (Array.isArray(snap.oov_tokens) && snap.oov_tokens.length > 0)
+          ? snap.oov_tokens.join(" ")
+          : (speech || snap.action_note || "turn");
+        void applyGameRewardWeightUpdate(turnDelta, dampAction, 3.5e-4, snap.target_text || "", turnFactor);
       }
 
       if (snap.verdict_speech) {
