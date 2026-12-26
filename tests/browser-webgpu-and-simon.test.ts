@@ -73,12 +73,21 @@ test("Pure-browser Kindera WebGPU runtime: BPE, NPZ streaming, sel2metal WGSL sh
 
   const catalog = engine.getWeightsCatalog();
   assert.equal(catalog.ok, true);
+  assert.equal(catalog.total_tensors, catalog.tensors.length);
+  assert.equal(typeof catalog.update_count, "number");
   assert.ok(catalog.tensors.length > 30);
+  assert.equal(typeof catalog.tensors[0].numel, "number");
+  assert.equal(typeof catalog.tensors[0].l2_norm, "number");
   const sliceAx = engine.getWeightSliceBytes({ name: "ffn3.W2", plane: "axial" });
   assert.equal(sliceAx.meta.rows, 128);
   assert.equal(sliceAx.meta.cols, 512);
+  assert.equal(sliceAx.meta.numel_returned, 128 * 512);
+  assert.equal(typeof sliceAx.meta.l2_norm, "number");
+  assert.deepEqual(sliceAx.meta.axial_shape, [128, 512]);
+  assert.deepEqual(sliceAx.meta.orig_shape, [128, 512]);
   const paintRes = engine.paintWeightStrokes({ name: "ffn3.W2", polarity: 1, delta: 0.02, points: [[10, 12]] });
   assert.equal(paintRes.ok, true);
+  assert.ok(paintRes.delta_norm > 0);
   const revRes = engine.revertEditedWeights({ all: true });
   assert.ok(revRes.reverted.includes("ffn3.W2"));
 
