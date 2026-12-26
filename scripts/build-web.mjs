@@ -62,6 +62,8 @@ function transformHtmlForStaticWeb(rawHtml, isIndex) {
   let out = rawHtml;
   // Relative favicon & weights iframe paths so sub-path static hosting (GitHub Pages `/kindera/`, `:5174/web/`, `file://`) works!
   out = out.replace(/href="\/favicon\.(svg|ico)"/g, 'href="./favicon.$1"');
+  out = out.replace(/href="\/"/g, 'href="./index.html"');
+  out = out.replace(/"\/\?v="/g, '"./?v="');
   if (isIndex) {
     out = out.replace(/src="\/weights"/g, 'src="./weights.html"');
     out = out.replace(/"\/weights\?/g, '"./weights.html?');

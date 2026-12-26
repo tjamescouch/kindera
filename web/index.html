@@ -2069,9 +2069,43 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
       }
       if (vrm.lookAt) vrm.lookAt.target = gazeTargetObj;
       if (twinOnStage) ensureTwinVrmLoaded();
+      const hudEl = document.getElementById("hud-state");
+      if (hudEl && /loading 3D mesh/i.test(hudEl.textContent || "")) hudEl.textContent = "ready";
     },
-    undefined,
-    (err) => console.error("VRM load failed, staying on the built-in face:", err),
+    (xhr) => {
+      if (xhr && xhr.total > 0 && !vrm) {
+        const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
+        const hudEl = document.getElementById("hud-state");
+        if (hudEl) hudEl.textContent = `loading 3D mesh ${pct}%…`;
+      }
+    },
+    (err) => {
+      const ghFallback = "https://raw.githubusercontent.com/tjamescouch/kindera/main/avatar/models/kaldera.vrm";
+      if (avatarModel !== ghFallback) {
+        console.warn("Primary VRM path failed, retrying CORS fallback:", err);
+        cachedAvatarModelUrl = ghFallback;
+        gltfLoader.load(ghFallback, (gltf) => {
+          const v = gltf.userData.vrm;
+          VRMUtils.removeUnnecessaryVertices(gltf.scene);
+          VRMUtils.combineSkeletons(gltf.scene);
+          v.scene.traverse((o) => { o.frustumCulled = false; });
+          upgradeVrmMaterials(v);
+          scene.environment = studioEnvTexture;
+          primitiveLights.visible = false;
+          scene.add(v.scene);
+          vrm = v;
+          primitiveFace.setVisible(false);
+          const mainRig = configureVrmHumanoidRig(vrm, false);
+          headBone = mainRig.head; neckBone = mainRig.neck; chestBone = mainRig.chest;
+          spineBone = mainRig.spine; hipsBone = mainRig.hips;
+          if (hipsBone) hipsBaseY = hipsBone.position.y;
+          bodyBones = mainRig;
+          if (vrm.lookAt) vrm.lookAt.target = gazeTargetObj;
+        }, undefined, (err2) => console.error("VRM fallback also failed:", err2));
+      } else {
+        console.error("VRM load failed, staying on the built-in face:", err);
+      }
+    },
   );
 }).catch((err) => console.error("Config fetch failed, staying on the built-in face:", err));
 
@@ -2275,7 +2309,7 @@ es.addEventListener("boot", (e) => {
   try {
     const { bootId } = JSON.parse(e.data);
     if (knownBootId && bootId && knownBootId !== bootId) {
-      location.replace("/?v=" + encodeURIComponent(bootId));
+      location.replace("./?v=" + encodeURIComponent(bootId));
       return;
     }
     knownBootId = bootId;

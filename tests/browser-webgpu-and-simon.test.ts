@@ -15,6 +15,21 @@ test("Pure-browser Kindera WebGPU runtime: BPE, NPZ streaming, sel2metal WGSL sh
   const arenaMod = await import("../web/browser-arena.mjs");
   const wgslMod = await import("../web/shaders/sel2metal-bpe-wgsl.mjs");
 
+  // 0. Verify procedural < 8 GB browser memory detector (`assessBrowserMemory`)
+  const hostMod = await import("../web/inbrowser-host.mjs");
+  const lowMem4 = hostMod.assessBrowserMemory({ nav: { deviceMemory: 4 } });
+  assert.equal(lowMem4.lowMemory, true);
+  assert.ok(lowMem4.summary.includes("4 GB RAM (< 8 GB)"));
+  const okMem8 = hostMod.assessBrowserMemory({
+    nav: { deviceMemory: 8 },
+    perf: { memory: { jsHeapSizeLimit: 4 * 1024 ** 3, usedJSHeapSize: 0.4 * 1024 ** 3 } },
+  });
+  assert.equal(okMem8.lowMemory, false);
+  assert.ok(okMem8.summary.includes("≥ 8 GB RAM"));
+  const hostSrc = readFileSync(join(rootDir, "web", "inbrowser-host.mjs"), "utf-8");
+  assert.ok(hostSrc.includes("Do not use this if you do not have sufficient memory"));
+  assert.ok(!hostSrc.includes("kw-big-red-btn"));
+
   // 1. Verify sel2metal-emitted WGSL shaders cover all 4 Lily rungs & 5 step targets
   for (const key of ["512_8_64_2048_4096", "768_12_64_3072_4096", "896_16_56_3584_4096", "1536_24_64_6144_4096"]) {
     assert.ok(wgslMod.SEL2METAL_BPE_WGSL[key], `missing sel2metal WGSL rung ${key}`);
