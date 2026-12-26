@@ -4,6 +4,18 @@ This directory documents an empirical audit of `Biggest-Lily` (`24` layers, `d_m
 
 Throughout, **pipeline construction artifacts** (seams, symmetry copies, and rank-1 outer-product lines created directly by the upscaling and REINFORCE equations) are separated from **measured post-upscale training effects**, with explicit Gaussian, random-channel, and counterfactual controls.
 
+- **Reproducible Audit Script**: [`audit_checkpoint.py`](audit_checkpoint.py) (pure `numpy` + standalone 4,096-vocab byte-level BPE; reproduces every norm table, null control, counterfactual attention pass, causal head/channel ablation, and 24-layer induction survey below).
+- **Recorded Quantitative Receipt**: [`audit_receipt_943m_round40.json`](audit_receipt_943m_round40.json).
+
+```bash
+python3 results/audit_checkpoint.py \
+  --step0-npz /path/to/biggest_lily_943m_init.npz \
+  --trained-npz /path/to/round_000040/shared_weights.npz \
+  --sleep-npz /path/to/kindera_sleep_consolidated_tensors.npz \
+  --bpe-json /path/to/bpe.json \
+  --out-json results/audit_receipt_943m_round40.json
+```
+
 ---
 
 ## 1. Main Conclusions
