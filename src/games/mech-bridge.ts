@@ -68,3 +68,19 @@ export async function resetLiveWeightsToAnchor(): Promise<unknown | null> {
     return null;
   }
 }
+
+export async function setImpactTrackingEnabled(enabled: boolean, resetCounters = false): Promise<unknown | null> {
+  try {
+    const resp = await fetch(`${serverBase()}/mech_interp/impact_tracking`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled, reset_counters: resetCounters }),
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    bodyStream.publishMech(data);
+    return data;
+  } catch {
+    return null;
+  }
+}

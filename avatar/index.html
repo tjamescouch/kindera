@@ -641,8 +641,18 @@
         <span class="m-pill" id="m-updates">Updates: 0</span>
         <span class="m-pill" id="m-reward">Last r: 0.0</span>
         <span class="m-pill" id="m-norm">‖ΔW‖_F: 0.00000</span>
-        <button class="z-cand-btn" id="m-reset-btn" title="Reset live weights back to Round-24 checkpoint anchor" style="padding:1px 8px;font-size:10.5px">↺ Reset ΔW</button>
+        <button class="z-cand-btn" id="m-impact-toggle-btn" title="Enable or disable live running ΔW norm, total weight norm, and energy impact tracking (off by default)" style="padding:1px 8px;font-size:10.5px;border-color:rgba(148,163,184,.35);color:#cbd5e1">📊 Impact: Off</button>
+        <button class="z-cand-btn" id="m-reset-btn" title="Reset live weights back to checkpoint anchor" style="padding:1px 8px;font-size:10.5px">↺ Reset ΔW</button>
       </div>
+    </div>
+    <div id="m-impact-strip" style="display:none;margin:3px 0 5px;padding:4px 8px;border-radius:6px;background:rgba(15,23,42,.78);border:1px solid rgba(45,212,191,.28);font-size:10.5px;color:#e2e8f0;gap:7px;align-items:center;flex-wrap:wrap">
+      <span style="color:#5eead4;font-weight:700">⚡ Training Impact:</span>
+      <span class="m-pill" id="mi-delta">Δ ‖ΔW‖_F: 0.000000</span>
+      <span class="m-pill" id="mi-wnorm">‖W‖_F: —</span>
+      <span class="m-pill" id="mi-energy">Net Energy ‖ΔW‖²: 0.000e+0</span>
+      <span class="m-pill" id="mi-path">Path Energy ∑‖δW‖²: 0.000e+0</span>
+      <span class="m-pill" id="mi-rel">Shift: 0.00 ppm</span>
+      <span class="m-pill" id="mi-srank">Stable Rank: 0.00</span>
     </div>
     <div id="mech-grid">
       <div class="mech-card">
@@ -2480,6 +2490,21 @@ mResetBtn.addEventListener("click", async () => {
   } catch {}
 });
 
+const mImpactToggleBtn = document.getElementById("m-impact-toggle-btn");
+if (mImpactToggleBtn) {
+  mImpactToggleBtn.addEventListener("click", async () => {
+    try {
+      const nextOn = mImpactToggleBtn.dataset.enabled !== "1";
+      const r = await fetch("/mech/impact-tracking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: nextOn }),
+      });
+      if (r.ok) renderMechInterp(await r.json());
+    } catch {}
+  });
+}
+
 function drawDivergingMatrix(canvas, mat, palette = "signed") {
   if (!canvas || !Array.isArray(mat) || !mat.length || !Array.isArray(mat[0])) return;
   const rows = mat.length;
@@ -2546,8 +2571,9 @@ function drawDivergingMatrix(canvas, mat, palette = "signed") {
 
 function renderMechInterp(m) {
   if (!m || !m.ok) return;
-  const nParamsM = ((Number(m.parameters) || 201940480) / 1e6).toFixed(2);
-  const personaName = Number(m.parameters) >= 500000000 ? "Biggest-Lily" : "Bigger-Lily";
+  const nParamsNum = Number(m.parameters) || 201940480;
+  const nParamsM = (nParamsNum / 1e6).toFixed(2);
+  const personaName = nParamsNum >= 500000000 ? "Biggest-Lily" : (nParamsNum < 98000000 ? "A2-80M-Lily" : (nParamsNum < 130000000 ? "Big-Lily" : "Bigger-Lily"));
   document.getElementById("m-title").textContent = `${personaName} ${nParamsM}M`;
   document.getElementById("m-arch").textContent = `${m.layers}L × ${m.d_model}d × ${m.n_heads}H`;
   document.getElementById("m-act-hdr").textContent = `Activations [${m.layers}×32]`;
@@ -2559,6 +2585,32 @@ function renderMechInterp(m) {
   rEl.textContent = `Last r: ${rv >= 0 ? "+" + rv.toFixed(1) : rv.toFixed(1)}`;
   rEl.className = "m-pill" + (rv > 0 ? " pos" : rv < 0 ? " neg" : "");
   document.getElementById("m-norm").textContent = `‖ΔW‖_F: ${Number(m.delta_w_frobenius ?? 0).toFixed(5)}`;
+  const impBtn = document.getElementById("m-impact-toggle-btn");
+  const impStrip = document.getElementById("m-impact-strip");
+  const impOn = Boolean(m.impact_tracking_enabled);
+  if (impBtn) {
+    impBtn.dataset.enabled = impOn ? "1" : "0";
+    impBtn.textContent = impOn ? "📊 Impact: On" : "📊 Impact: Off";
+    impBtn.style.borderColor = impOn ? "rgba(45,212,191,.75)" : "rgba(148,163,184,.35)";
+    impBtn.style.color = impOn ? "#5eead4" : "#cbd5e1";
+    impBtn.style.background = impOn ? "rgba(13,148,136,.24)" : "";
+  }
+  if (impStrip) {
+    if (impOn && m.impact_metrics) {
+      const im = m.impact_metrics;
+      impStrip.style.display = "flex";
+      const dShift = Number(im.weight_norm_shift ?? 0);
+      const signS = dShift >= 0 ? "+" : "";
+      document.getElementById("mi-delta").textContent = `Δ ‖ΔW‖_F: ${Number(im.running_delta_norm ?? 0).toFixed(6)}`;
+      document.getElementById("mi-wnorm").textContent = `‖W‖_F: ${Number(im.running_weight_norm ?? 0).toFixed(3)} (${signS}${dShift.toFixed(5)})`;
+      document.getElementById("mi-energy").textContent = `Net Energy ‖ΔW‖²: ${Number(im.running_net_energy ?? 0).toExponential(3)}`;
+      document.getElementById("mi-path").textContent = `Path Energy ∑‖δW‖²: ${Number(im.running_path_energy ?? 0).toExponential(3)} (∑‖δW‖=${Number(im.running_path_length ?? 0).toFixed(4)})`;
+      document.getElementById("mi-rel").textContent = `Shift: ${Number(im.relative_impact_ppm ?? 0).toFixed(2)} ppm (${Number(im.relative_impact_pct ?? 0).toFixed(5)}%)`;
+      document.getElementById("mi-srank").textContent = `Stable Rank: ${Number(im.delta_wo_stable_rank ?? 0).toFixed(2)}`;
+    } else {
+      impStrip.style.display = "none";
+    }
+  }
   document.getElementById("m-seq-lbl").textContent = `${m.seq_tokens ?? 0} tok`;
   const reluArr = m.relu_active_pct || [];
   const avgRelu = reluArr.length ? (reluArr.reduce((a, b) => a + b, 0) / reluArr.length).toFixed(1) : "0.0";
