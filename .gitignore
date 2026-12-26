@@ -6,6 +6,8 @@ node_modules/
 .agentchat
 *.bak*
 dist/
+web/models/
+web/checkpoints/*.npz
 .DS_Store
 .kaldera/
 _learn.md

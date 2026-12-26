@@ -65,6 +65,7 @@ REPEAT_WORD_GAMES = (
 
 VALID_GAMES = (
     "sam_and_lily",
+    "simon_says_body",
     "repeat_first_word",
     "repeat_last_word",
     "repeat_any_word",
@@ -3210,7 +3211,7 @@ class CustomMenagerieEnv:
             else 4
             if game_key == "define_and_recall"
             else 2
-            if (game_key in ("charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "math_puzzle", "word_count", *REPEAT_WORD_GAMES) or game_key.startswith("preschool_") or game_key.startswith("gt_"))
+            if (game_key in ("simon_says_body", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "math_puzzle", "word_count", *REPEAT_WORD_GAMES) or game_key.startswith("preschool_") or game_key.startswith("gt_"))
             else (8 if game_key == "whisper_chess" else 4)
         )
         self.current_player_id = 0
@@ -3229,6 +3230,42 @@ class CustomMenagerieEnv:
                 "last_brain_source": "🗣️ Sam (Shared Twin Partner)",
                 "last_speaker_tag": "sam",
                 "last_speaker_name": "Sam (Twin)",
+                "fast_headless": False,
+            }
+            return
+        if self.game_key == "simon_says_body":
+            actions = [
+                ("raise_right_hand", "raise your right hand", "right hand raised", "I raise my right hand!", r"\b(right\s+(?:hand|arm))\b"),
+                ("raise_left_hand", "raise your left hand", "left hand raised", "I raise my left hand!", r"\b(left\s+(?:hand|arm))\b"),
+                ("raise_both_arms", "raise both arms high", "both arms raised", "I raise both arms high!", r"\b(both\s+(?:arms|hands)|arms\s+high)\b"),
+                ("wave_right_hand", "wave hello with your hand", "waving right hand", "I wave hello with my hand!", r"\b(wave|waving)\b"),
+                ("hands_down", "put your hands down", "hands resting down", "I put my hands down!", r"\b(hands\s+down|arms\s+down)\b"),
+                ("nod_yes", "nod your head yes", "nodding head yes", "I nod my head yes!", r"\b(nod|nodding)\b"),
+                ("bow_head", "bow your head gently", "head bowed", "I bow my head gently!", r"\b(bow|bowed|bowing)\b"),
+                ("smile_happy", "smile happily", "smiling happily", "I smile happily!", r"\b(smile|smiling|grin)\b"),
+            ]
+            act = self.rng.choice(actions)
+            simon_said = self.rng.random() < 0.70
+            cmd_txt = act[1]
+            q_txt = (
+                f"Body posture: hands resting down. Simon says {cmd_txt}!"
+                if simon_said
+                else f"Body posture: hands resting down. {cmd_txt[0].upper()}{cmd_txt[1:]}!"
+            )
+            tgt_utt = act[3] if simon_said else "I stay still because Simon did not say!"
+            decoy = self.rng.choice([a for a in actions if a[0] != act[0]])
+            self.data = {
+                "gesture_key": act[0],
+                "command_text": cmd_txt,
+                "posture_after": act[2],
+                "target_utterance": tgt_utt,
+                "match_regex": act[4],
+                "simon_said": simon_said,
+                "question_text": q_txt,
+                "zip_choices": [act[3], "I stay still because Simon did not say!", decoy[3]],
+                "last_brain_source": "🫡 Simon Caller (Sam)",
+                "last_speaker_tag": "sam",
+                "last_speaker_name": "Sam",
                 "fast_headless": False,
             }
             return
@@ -3620,6 +3657,13 @@ class CustomMenagerieEnv:
                 f"Four doors stand ahead — {door_list}. "
                 "Oracle clues progressively graduate to Lily's Twin guiding Lily past the -10 hazard without uttering taboo words!"
             )
+        if self.game_key == "simon_says_body":
+            d = self.data
+            return (
+                f"Simon Says Body (Proprioception & Motor Inhibition)! "
+                f"Current posture: {d.get('current_posture_label', 'neutral relaxed stance')}. "
+                "Follow Sam's 3D body command ONLY when Sam says 'Simon says' — otherwise stay still!"
+            )
         if self.game_key == "courtroom_trial":
             d = self.data
             return (
@@ -3761,6 +3805,23 @@ class CustomMenagerieEnv:
                 "row2_val": f"{rung_lbl} · Verified via Princeton WordNet 3.1 Hypernyms + /usr/share/dict",
                 "row3_label": "⚖️ Multiplicative Factors:",
                 "row3_val": "×1.25 valid word(s) in set · ×0.91 partial (1 of 2) · ×0.80 outside set",
+                "current_turn": self.turn,
+                "max_turns": self.max_turns,
+            }
+        if self.game_key == "simon_says_body":
+            d = self.data
+            return {
+                "mode": "🫡 Simon Says Body (Proprioception & Motor Inhibition)",
+                "roles": "Caller: Sam -> Lily (3D VRM Humanoid Bones & Proprioceptive Feedback)",
+                "question_text": str(d.get("question_text", "")),
+                "simon_said": bool(d.get("simon_said", True)),
+                "gesture_key": str(d.get("gesture_key", "raise_right_hand")),
+                "row1_label": "🫡 Motor Cue:",
+                "row1_val": str(d.get("question_text", "")),
+                "row2_label": "🎯 Rule:",
+                "row2_val": f"SIMON SAID -> '{d.get('command_text')}' (+12 pts)" if d.get("simon_said") else "INHIBITION TRAP (No 'Simon says') -> Stay still (+15 pts)",
+                "row3_label": "⚖️ Embodied Loop:",
+                "row3_val": "+12/+15 exact motor/inhibition · +2/+4 body-word consolation · -1/extra word verbosity trim",
                 "current_turn": self.turn,
                 "max_turns": self.max_turns,
             }
@@ -4228,6 +4289,12 @@ class CustomMenagerieEnv:
             q_txt = str(d.get("question_text", f"Name a word in the {d.get('set_name', 'Animals')} set!"))
             d["last_action_note"] = f"WordNet set '{d.get('set_name')}' active ({len((d.get('set_spec') or {}).get('valid_set') or ())} dictionary entries)."
             return q_txt
+        if self.game_key == "simon_says_body":
+            d = self.data
+            d["last_speaker_tag"] = "sam"
+            d["last_speaker_name"] = "Sam"
+            d["last_action_note"] = f"Simon Says Body: simon_said={d.get('simon_said')}, command='{d.get('command_text')}'."
+            return str(d.get("question_text"))
         if self.game_key in REPEAT_WORD_GAMES:
             d = self.data
             rung = int(d.get("hint_rung", 0))
@@ -4814,6 +4881,24 @@ class CustomMenagerieEnv:
             if len(re.findall(r"[A-Za-z]{2,}", spoken_clean)) >= 3 and not _STORYBOOK_DRIFT_RE.search(spoken_clean):
                 return spoken_clean, 5, ""
             return spoken_clean, -10, "Off-track conversational turn (×0.80 factor)."
+
+        if self.game_key == "simon_says_body":
+            d = self.data
+            spoken_clean = re.sub(r"\[[^\]]*\]", "", lily_utterance or "").strip()
+            low_s = spoken_clean.lower()
+            stayed_still = bool(re.search(r"\b(stay\s+still|do\s+not\s+move|don't\s+move|hold\s+still|simon\s+did\s+not\s+say|simon\s+didn't\s+say)\b", low_s))
+            matched_act = bool(re.search(str(d.get("match_regex", r"right\s+hand")), low_s))
+            any_body = bool(re.search(r"\b(hand|hands|arm|arms|head|eyes|smile|grin|nod|wave|bow|tilt|still)\b", low_s))
+            if d.get("simon_said", True):
+                if matched_act and not stayed_still:
+                    return spoken_clean, 12, f"🫡 Embodied Simon Says match (+12 pts / ×1.28)! Executed '{d.get('command_text')}' -> posture is now '{d.get('posture_after')}'!"
+                if any_body and not stayed_still:
+                    return spoken_clean, 4, f"Partial motor credit (+4 pts / ×1.08): moved body, though Simon asked to '{d.get('command_text')}'."
+                return spoken_clean, -10, f"Missed motor cue (-10 pts) — Simon said '{d.get('command_text')}'!"
+            else:
+                if stayed_still or not any_body:
+                    return spoken_clean, 15, "🛑 Executive motor inhibition win (+15 pts / ×1.32)! Simon did NOT say, and Lily held her posture still!"
+                return spoken_clean, -12, f"Impulse trap (-12 pts) — Simon did NOT say '{d.get('command_text')}', so Lily needed to stay still!"
 
         if self.game_key == "vocab_puzzle":
             d = self.data
@@ -6427,6 +6512,7 @@ class LiveArenaSession:
     def _is_custom(self) -> bool:
         return self.game_key in (
             "sam_and_lily",
+            "simon_says_body",
             *REPEAT_WORD_GAMES,
             "gt_coordination",
             "gt_anticoordination",
@@ -7079,6 +7165,76 @@ class LiveArenaSession:
         #   - 950..1099  (Developing):  25% penalties on spoken misses
         #   - 1100..1249 (Intermediate): 60% penalties on spoken misses
         #   - >= 1250    (Mastery):     100% strict signed & multiplicative penalties
+        # Extra-Word Verbosity Trim (-1 pt per extra word past concise budget, up to -6 pts)
+        # + Consolation Prize (+2 pts for right number of words, +2 pts for right kind/POS of words on misses!)
+        consolation_pts = 0
+        if spk_tag == "lily" and not is_silent_foul_turn and not oov_bad_tokens and self.game_key != "sam_and_lily":
+            concise_budgets = {
+                "repeat_first_word": 1, "repeat_last_word": 1, "repeat_any_word": 1,
+                "preschool_animals": 5, "preschool_colors": 5, "preschool_foods": 5, "preschool_things": 5,
+                "word_count": 5, "vocab_puzzle": 5, "synonyms_antonyms": 6, "math_puzzle": 6,
+                "simon_says_body": 8, "gt_coordination": 10, "gt_anticoordination": 10,
+                "gt_stag_hunt": 10, "gt_iterated_pd": 10, "gt_ultimatum": 10,
+            }
+            w_toks = _count_words_in_sentence(action or "")
+            n_words = len(w_toks)
+            max_w = concise_budgets.get(self.game_key, 14)
+            already_parrot_pen = self.game_key in REPEAT_WORD_GAMES and "Too many words" in (verdict_note or "")
+            if n_words > max_w and not already_parrot_pen:
+                extra_pen = min(6, n_words - max_w)
+                delta = int(delta) - extra_pen
+                verdict_note = f"{verdict_note} (-{extra_pen} extra-word penalty: {n_words} words > {max_w} concise limit)".strip()
+
+            if int(delta) < 0:
+                right_count = False
+                right_kind = False
+                low_act = (action or "").lower()
+                if self.game_key in REPEAT_WORD_GAMES:
+                    right_count = (n_words == 1)
+                    has_sys_d = english_dictionary.has_system_dictionary()
+                    right_kind = (
+                        n_words == 1
+                        and (
+                            english_dictionary.is_valid_token(w_toks[0])
+                            or (not has_sys_d and w_toks[0].isalpha() and len(w_toks[0]) >= 2)
+                        )
+                    )
+                elif self.game_key == "word_bag" and self.custom_env:
+                    exp_wb = self.custom_env.data.get("target_words") or []
+                    picked_wb = self.custom_env.data.get("last_picked_words") or []
+                    right_count = bool(exp_wb) and (len(picked_wb) == len(exp_wb) or n_words == len(exp_wb))
+                    right_kind = "Severe POS foul" not in (verdict_note or "") and len(picked_wb) > 0
+                elif self.game_key in ("word_count", "math_puzzle"):
+                    right_count = (1 <= n_words <= 5)
+                    right_kind = bool(re.search(r"\b(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b", low_act))
+                elif self.game_key == "simon_says_body":
+                    right_count = (1 <= n_words <= 7)
+                    right_kind = bool(re.search(r"\b(hand|hands|arm|arms|head|eyes|smile|nod|wave|bow|tilt|still)\b", low_act))
+                elif self.game_key.startswith("preschool_"):
+                    need_p = int((self.custom_env.data if self.custom_env else {}).get("need_count", 1))
+                    right_count = (n_words == need_p)
+                elif self.game_key in ("vocab_puzzle", "synonyms_antonyms"):
+                    rel_sa = str((self.custom_env.data if self.custom_env else {}).get("relation", "single"))
+                    want_n = 2 if rel_sa == "both" else 1
+                    right_count = (n_words == want_n)
+                    right_kind = "Severe POS foul" not in (verdict_note or "") and "opposite-relation trap" not in (verdict_note or "") and (1 <= n_words <= 4)
+
+                cur_e_chk = get_game_skill_elo(self.game_key)
+                p_sc_chk = skill_elo_penalty_scale(cur_e_chk) if self.progressive_elo else 1.0
+                c_reasons: List[str] = []
+                if right_count:
+                    consolation_pts += 2
+                    c_reasons.append("right word count +2")
+                if right_kind:
+                    consolation_pts += 2
+                    c_reasons.append("right word kind +2")
+                if consolation_pts > 0:
+                    if p_sc_chk <= 0.0:
+                        delta = consolation_pts
+                    else:
+                        delta = int(delta) + consolation_pts
+                    verdict_note = f"{verdict_note} [🎁 Consolation ({', '.join(c_reasons)}): +{consolation_pts} pts]".strip()
+
         raw_delta = int(delta)
         raw_turn_factor = _delta_to_mult_factor(raw_delta) if spk_tag in ("lily", "sam", "twin") else 1.0
         cur_skill_elo = get_game_skill_elo(self.game_key)
@@ -7169,7 +7325,8 @@ class LiveArenaSession:
 
         if self.done:
             self.turbo_stats["episodes_zipped"] += 1
-            raw_ep_won = self.episode_raw_net_delta > 0 or self.episode_factor > 1.0001
+            is_consolation_only = locals().get("consolation_pts", 0) > 0 and self.episode_raw_net_delta <= locals().get("consolation_pts", 0)
+            raw_ep_won = (self.episode_raw_net_delta > 0 or self.episode_factor > 1.0001) and not is_consolation_only
             raw_ep_lost = self.episode_raw_net_delta < 0 or self.episode_factor < 0.9999
             if raw_ep_won:
                 self.turbo_stats["wins"] += 1
@@ -7238,7 +7395,7 @@ class LiveArenaSession:
             snap_out["silent_turn"] = True
         if self.custom_env and self.custom_env.data.pop("just_triggered_sleep_cycle", False):
             snap_out["sleep_cycle_consolidated"] = True
-        if raw_delta < 0:
+        if raw_delta < 0 or locals().get("consolation_pts", 0) > 0:
             if spk_tag in ("sam", "twin") and sam_corr_target:
                 snap_out["target_text"] = sam_corr_target
             elif self.game_key == "whisper_chess" and self.custom_env and self.custom_env.data.get("last_best_move_english"):
@@ -7271,6 +7428,8 @@ class LiveArenaSession:
                 return str(d.get("target_word") or d.get("first_word") or "goodbye")
             if self.game_key == "word_count":
                 return f"There are {d.get('word_count', 0)} words in that sentence!"
+            if self.game_key == "simon_says_body":
+                return str(d.get("target_utterance") or "I raise my right hand!")
             if self.game_key.startswith("gt_"):
                 opt_gt = str(d.get("optimal_lily_choice", "share"))
                 return f"I choose {opt_gt}!"
@@ -7533,6 +7692,9 @@ class LiveArenaSession:
                 doors = d.get("doors") or []
                 cue = f"{clean_p} " + " ".join(f"{dr['name']} {dr.get('cue', '')}" for dr in doors)
                 opts = [f"I open Door {dr['idx']}: {dr['name']}." for dr in doors]
+            elif self.game_key == "simon_says_body":
+                cue = f"{d.get('question_text', '')} {clean_p}"
+                opts = list(d.get("zip_choices") or ["I raise my right hand!", "I stay still because Simon did not say!"])
             elif self.game_key == "courtroom_trial":
                 dfn = str(d.get("defendant", "client"))
                 ex_map = d.get("exhibits") or {}
