@@ -56,7 +56,6 @@ import { resolveEyeFrames, EyeStore } from "./vision/eye.js";
 import { inferAffect } from "./tools/affect-infer.js";
 import { startBodyServer } from "./body-http.js";
 import { bodyStream } from "./body-stream.js";
-import { heartbeat, HEARTBEAT_TEXT } from "./heartbeat.js";
 import { SpeechStreamer } from "./speech-stream.js";
 import { zorkPlayer } from "./games/zork-player.js";
 import { createApprovalGate } from "./tool-approval.js";
@@ -2279,15 +2278,6 @@ async function interactive(
     process.stdout.write("\n");
     rl.prompt();
   }
-
-  // Heartbeat: when enabled from the avatar page, time itself pulses her — a lone
-  // "." turn on a period (the ritual: a physical imperative to reflect). Skipped
-  // while a turn is already running; a piled-up heartbeat isn't a heartbeat.
-  heartbeat.onBeat(() => {
-    if (turnRunning) return;
-    process.stdout.write(C.gray("\n♥\n"));
-    runTurn(HEARTBEAT_TEXT);
-  });
 
   // Rapid resume: if rebooting from @@reboot@@, auto-fire a turn immediately
   const rebootMarker = join(homedir(), ".kaldera", "plastic", "reboot-pending");

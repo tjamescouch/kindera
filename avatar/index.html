@@ -78,9 +78,7 @@
   }
   .split-arr:hover { opacity: 1; color: #fde68a; }
   body.game-open #eye { right: calc(var(--pane-width, 50vw) + 18px); }
-  body.game-open #heartbeat { right: calc(var(--pane-width, 50vw) + 18px); }
   body.left-collapsed #eye,
-  body.left-collapsed #heartbeat,
   body.left-collapsed #hud { display: none; }
   #zork-pane {
     position: fixed; top: 0; right: 0; width: var(--pane-width, 50vw); height: 100vh;
@@ -441,16 +439,6 @@
     font: 12px/1.4 ui-monospace, Menlo, monospace; opacity: .75; letter-spacing: .04em;
     text-shadow: 0 0 8px #0a1f1e; cursor: pointer; transition: color .3s, opacity .3s;
   }
-  #heartbeat {
-    position: fixed; right: 14px; bottom: 34px; color: #3f7d7a;
-    font: 12px/1.4 ui-monospace, Menlo, monospace; opacity: .75; letter-spacing: .04em;
-    text-shadow: 0 0 8px #0a1f1e; display: flex; gap: 6px; align-items: center;
-  }
-  #heartbeat.on { color: #e06a6a; opacity: 1; }
-  #heartbeat input, #heartbeat select {
-    accent-color: #0e7c7b; background: #0a1418; color: inherit;
-    border: 1px solid #14342f; font: inherit;
-  }
   #eye.seen { color: #6fdccb; opacity: 1; }
   body.dragging::after {
     content: "drop it into her eye"; position: fixed; inset: 0;
@@ -689,14 +677,6 @@
   </div>
 </aside>
 <div id="eye" title="drop or paste an image — the only thing she can see">◉ eye</div>
-<label id="heartbeat" title="pulse a '.' into her turn loop on a period — time passes for her even when you're not typing. costs a real model turn per beat">
-  <input type="checkbox" id="hb-on"> ♥ heartbeat
-  <select id="hb-period">
-    <option value="60000">1m</option>
-    <option value="300000" selected>5m</option>
-    <option value="900000">15m</option>
-  </select>
-</label>
 <input id="eye-file" type="file" accept="image/*" style="display:none">
 <script type="module">
 import * as THREE from "three";
@@ -1827,32 +1807,7 @@ addEventListener("paste", (e) => {
 eyeChip.addEventListener("click", () => eyeFile.click());
 eyeFile.addEventListener("change", () => { if (eyeFile.files[0]) giveToEye(eyeFile.files[0]); eyeFile.value = ""; });
 
-// --- heartbeat: time as a pulse, off by default -----------------------------
-// Checkbox posts to /heartbeat; the runtime then injects a lone "." turn on the
-// period — her ritual imperative to reflect. State lives in her process (resets
-// with it); the page just mirrors it.
-const hbOn = document.getElementById("hb-on");
-const hbPeriod = document.getElementById("hb-period");
-const hbLabel = document.getElementById("heartbeat");
-function hbSync(state) {
-  if (!state) return;
-  hbOn.checked = !!state.enabled;
-  if ([...hbPeriod.options].some(o => o.value === String(state.periodMs))) hbPeriod.value = String(state.periodMs);
-  hbLabel.classList.toggle("on", !!state.enabled);
-}
-async function hbPush() {
-  try {
-    const r = await fetch("/heartbeat", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled: hbOn.checked, periodMs: parseInt(hbPeriod.value, 10) }),
-    });
-    if (r.ok) hbSync(await r.json());
-  } catch (e) { console.error("heartbeat:", e); }
-}
-hbOn.addEventListener("change", hbPush);
-hbPeriod.addEventListener("change", () => { if (hbOn.checked) hbPush(); });
 fetch("/config").then(r => r.json()).then(c => {
-  hbSync(c.heartbeat);
   localTtsAvailable = !!c.localTtsAvailable;
   if (c.activeGameMode) setActiveTabUI(c.activeGameMode);
   setGamePaneOpen(true);
