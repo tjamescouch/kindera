@@ -148,12 +148,14 @@
   #ct-frame {
     width: 100%; height: 100%; border: 0; display: block; background: #03060a;
   }
-  #context-pane-wrap {
+  #context-pane-wrap,
+  #diagnostics-pane-wrap {
     display: none; flex: 1; min-height: 0; width: 100%;
     background: #04080e; color: #dcebf7; flex-direction: column; overflow: hidden;
   }
   body.ct-tab-open #ct-pane-wrap { display: flex; }
   body.ctx-tab-open #context-pane-wrap { display: flex; }
+  body.diag-tab-open #diagnostics-pane-wrap { display: flex; }
   body.ct-tab-open #zork-header,
   body.ct-tab-open #turbo-banner,
   body.ct-tab-open #zork-worldbar,
@@ -171,11 +173,60 @@
   body.ctx-tab-open #zork-log,
   body.ctx-tab-open #z-jump-latest,
   body.ctx-tab-open #zork-cands,
-  body.ctx-tab-open #zork-controls { display: none !important; }
+  body.ctx-tab-open #zork-controls,
+  body.diag-tab-open #zork-header,
+  body.diag-tab-open #turbo-banner,
+  body.diag-tab-open #zork-worldbar,
+  body.diag-tab-open #mech-panel,
+  body.diag-tab-open #chess-board-wrap,
+  body.diag-tab-open #zork-log,
+  body.diag-tab-open #z-jump-latest,
+  body.diag-tab-open #zork-cands,
+  body.diag-tab-open #zork-controls { display: none !important; }
   body.ct-tab-open #game-tabs,
-  body.ctx-tab-open #game-tabs { display: none; }
+  body.ctx-tab-open #game-tabs,
+  body.diag-tab-open #game-tabs { display: none; }
   body.ct-tab-open #mech-toggle-btn,
-  body.ctx-tab-open #mech-toggle-btn { display: none; }
+  body.ctx-tab-open #mech-toggle-btn,
+  body.diag-tab-open #mech-toggle-btn { display: none; }
+  .ws-btn.diag-ws {
+    color: #c4b5fd; border-color: rgba(167, 139, 250, 0.48); background: rgba(34, 20, 66, 0.62);
+  }
+  .ws-btn.diag-ws:hover { background: rgba(58, 32, 108, 0.78); color: #ede9fe; }
+  .ws-btn.diag-ws.active {
+    background: rgba(139, 92, 246, 0.28); color: #f5f3ff; border-color: #a78bfa;
+    box-shadow: 0 0 14px rgba(139, 92, 246, 0.28);
+  }
+  #diag-topbar {
+    padding: 9px 14px; background: #060d15; border-bottom: 1px solid #17334a;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  #diag-scroll {
+    flex: 1 1 0%; min-height: 0; overflow-y: scroll; overscroll-behavior: contain;
+    padding: 12px 14px 28px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .diag-kpi-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 8px;
+  }
+  .diag-kpi {
+    background: #07121d; border: 1px solid #17344b; border-radius: 8px; padding: 8px 10px;
+  }
+  .diag-kpi-lbl { font-size: 10px; color: #8cb4ce; text-transform: uppercase; letter-spacing: .04em; }
+  .diag-kpi-val { font: 700 15px/1.25 ui-monospace, Menlo, monospace; color: #f0f9ff; margin-top: 3px; }
+  .diag-kpi-sub { font-size: 10.5px; color: #6ee7b7; margin-top: 2px; }
+  .diag-chart-box {
+    background: #050b12; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .diag-legend {
+    display: flex; gap: 12px; flex-wrap: wrap; font: 600 10.5px ui-monospace, Menlo, monospace; color: #cbd5e1;
+  }
+  .diag-subj-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; padding: 10px 12px;
+  }
+  .diag-subj-row {
+    display: flex; flex-direction: column; gap: 3px; background: #050b12; border: 1px solid #132a3d;
+    border-radius: 6px; padding: 6px 8px; font: 11px ui-monospace, Menlo, monospace;
+  }
   .ws-btn.ctx-ws {
     color: #fde68a; border-color: rgba(251, 191, 36, 0.45); background: rgba(42, 30, 10, 0.62);
   }
@@ -745,6 +796,7 @@ await bootKinderaInBrowser();
       <button class="ws-btn active" id="ws-worlds-btn" title="Chat & Menagerie Games">Game</button>
       <button class="ws-btn ct-ws" id="ct-tab-btn" title="Full-resolution Neural CT Tensor Scanner & Excitatory/Inhibitory Brush">Scanner</button>
       <button class="ws-btn ctx-ws" id="ctx-tab-btn" title="Inspect everything currently inside Lily's live context window">Context</button>
+      <button class="ws-btn diag-ws" id="diag-tab-btn" title="Live DiLoCo training loss curves, OOD &amp; Preschool holdout accuracy charts, ΔW plasticity &amp; swarm diagnostics">📈 Diagnostics</button>
     </div>
     <div style="display:flex;align-items:center;gap:6px">
       <button class="g-tab train-all-tog" id="train-all-btn" title="One-click full curriculum trainer: zips foundational words, preschool sets, dictionary/vocab, game theory, natural-language corpora, and sleep-consolidates into weights" style="margin-left:0">🚀 Train All</button>
@@ -923,6 +975,55 @@ await bootKinderaInBrowser();
       </div>
     </div>
   </div>
+  <div id="diagnostics-pane-wrap">
+    <div id="diag-topbar">
+      <div style="font-size:11.5px;color:#e2f1fc">
+        <b style="color:#c4b5fd">📈 LIVE TRAINING &amp; TELEMETRY DIAGNOSTICS</b> ·
+        <span id="diag-summary-lbl">Loading DiLoCo &amp; plasticity telemetry…</span>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button class="z-cand-btn" id="diag-live-btn" style="padding:2px 9px;font-size:10.5px;border-color:#a78bfa;color:#ddd6fe">● Auto-Poll (4s): ON</button>
+        <button class="z-cand-btn" id="diag-refresh-btn" style="padding:2px 9px;font-size:10.5px">↻ Refresh</button>
+      </div>
+    </div>
+    <div id="diag-scroll">
+      <div class="diag-kpi-grid" id="diag-kpi-grid"></div>
+      <div class="ctx-sec">
+        <div class="ctx-sec-hdr">
+          <span id="diag-loss-title">1 · DILOCO HYPERCLONE LOSS CURVES (NATS / CHAR ACROSS ROUNDS)</span>
+          <span id="diag-loss-meta" style="color:#6ee7b7;font-weight:400">—</span>
+        </div>
+        <div class="diag-chart-box">
+          <div class="diag-legend" id="diag-loss-legend"></div>
+          <div id="diag-loss-svg-wrap" style="width:100%;min-height:175px"></div>
+        </div>
+      </div>
+      <div class="ctx-sec">
+        <div class="ctx-sec-hdr">
+          <span id="diag-acc-title">2 · HOLDOUT &amp; OUT-OF-DISTRIBUTION ACCURACY TRAJECTORY</span>
+          <span id="diag-acc-meta" style="color:#fde68a;font-weight:400">—</span>
+        </div>
+        <div class="diag-chart-box">
+          <div class="diag-legend" id="diag-acc-legend"></div>
+          <div id="diag-acc-svg-wrap" style="width:100%;min-height:165px"></div>
+        </div>
+      </div>
+      <div class="ctx-sec">
+        <div class="ctx-sec-hdr">
+          <span>3 · PER-SUBJECT OOD &amp; PRESCHOOL SUITE BREAKDOWN</span>
+          <span id="diag-subj-meta" style="color:#94a3b8;font-weight:400">—</span>
+        </div>
+        <div class="diag-subj-grid" id="diag-subj-grid"></div>
+      </div>
+      <div class="ctx-sec">
+        <div class="ctx-sec-hdr">
+          <span>4 · ONLINE ΔW PLASTICITY, OUTER VELOCITY &amp; ANTI-POISON SWARM SHIELD</span>
+          <span id="diag-swarm-meta" style="color:#7dd3fc;font-weight:400">—</span>
+        </div>
+        <div class="diag-chart-box" id="diag-swarm-box"></div>
+      </div>
+    </div>
+  </div>
   <div id="zork-header">
     <div id="zork-title">🧭 TABOO CHARADES &amp; WORLD NAVIGATION <span style="opacity:.6;font-weight:400">(OUR GAME)</span></div>
     <div id="zork-stats">
@@ -1000,6 +1101,10 @@ await bootKinderaInBrowser();
     <label class="z-btn" title="Live sampling temperature for Lily &amp; Sam (0.00 = deterministic greedy argmax; default 0.72)" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;padding:4px 8px">
       <span>🌡 T:</span>
       <input id="z-temp-input" type="number" min="0" max="1.50" step="0.05" value="0.72" aria-label="Sampling temperature" style="width:50px;background:rgba(8,18,28,.85);border:1px solid rgba(111,220,203,.35);border-radius:4px;color:#7fffe8;font-size:11.5px;padding:1px 4px;text-align:center" />
+    </label>
+    <label class="z-btn" title="Enable visible two-stage Chain-of-Thought scratchpad before Lily speaks her concise final answer (ON by default)" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;padding:4px 9px;user-select:none;border-color:rgba(167,139,250,.55);background:rgba(91,33,182,.26);color:#ddd6fe">
+      <input id="z-cot-checkbox" type="checkbox" checked aria-label="Chain of Thought" style="accent-color:#a78bfa;cursor:pointer;margin:0" />
+      <span>💭 CoT</span>
     </label>
     <label class="z-btn" title="Check this box to include SEL &amp; code corpora; leave unchecked (default) for natural language only" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;padding:4px 9px;user-select:none">
       <input id="z-code-checkbox" type="checkbox" aria-label="Include Code" style="accent-color:#38bdf8;cursor:pointer;margin:0" />
@@ -1445,7 +1550,7 @@ function subdivideMeshCurvedPN(mesh, levels = 1, curvature = 0.88, weldSeams = t
   mesh.userData.pnSubdivided = levels;
 }
 
-function upgradeVrmMaterials(v) {
+function upgradeVrmMaterials(v, isTwin = false) {
   const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy?.() || 8);
   const eyeCorneaClones = [];
 
@@ -1555,49 +1660,75 @@ function upgradeVrmMaterials(v) {
         return irisMat;
       }
 
-      // 3. Hair material: 4x curved PN-triangle crown smoothing + MSAA alpha-to-coverage bangs + soft matte finish
+      // 3. Hair material: 4x curved PN-triangle crown smoothing + MSAA alpha-to-coverage bangs
+      //    Lily (`!isTwin`) gets natural jet-black hair; Twin (`isTwin`) keeps her warm auburn hair!
       if (tag.includes("hair") || tag.includes("bob") || tag.includes("bangs")) {
         subdivideMeshCurvedPN(obj, 1, 0.72, false);
         const hairMat = new THREE.MeshPhysicalMaterial({
           name: m.name,
           map: m.map || null,
+          color: new THREE.Color(0xffffff),
           normalMap: m.normalMap || null,
           normalScale: new THREE.Vector2(0.75, 0.75),
-          roughness: 0.88,
+          roughness: isTwin ? 0.88 : 0.82,
           metalness: 0.0,
           clearcoat: 0.0,
-          specularIntensity: 0.12,
-          sheen: 0.16,
-          sheenRoughness: 0.84,
-          sheenColor: new THREE.Color(0xc97b52),
+          specularIntensity: isTwin ? 0.12 : 0.16,
+          sheen: isTwin ? 0.16 : 0.18,
+          sheenRoughness: isTwin ? 0.84 : 0.76,
+          sheenColor: new THREE.Color(isTwin ? 0xc97b52 : 0x2a313d),
           alphaTest: 0.33,
           alphaToCoverage: true,
           side: THREE.DoubleSide,
-          envMapIntensity: 0.28,
+          envMapIntensity: isTwin ? 0.28 : 0.34,
         });
+        if (!isTwin) {
+          hairMat.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader.replace(
+              "#include <map_fragment>",
+              "#include <map_fragment>\n" +
+              "float hairLum = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );\n" +
+              "diffuseColor.rgb = vec3( 0.022 + hairLum * 0.085 ) * vec3( 0.94, 0.96, 1.05 );"
+            );
+          };
+          hairMat.customProgramCacheKey = () => "kindera-black-hair-v1";
+        }
         obj.castShadow = true;
         obj.receiveShadow = true;
         return hairMat;
       }
 
-      // 4. Eyebrows & eyelashes: pure matte feathered alpha sorting
+      // 4. Eyebrows & eyelashes: matched soft charcoal-black on Lily, warm auburn on Twin
       if (tag.includes("eyebrow") || tag.includes("eyelash")) {
         const lashMat = new THREE.MeshStandardMaterial({
           name: m.name,
           map: m.map || null,
+          color: new THREE.Color(isTwin ? 0xffffff : 0x1f2229),
           normalMap: m.normalMap || null,
           transparent: true,
           depthWrite: false,
           side: THREE.DoubleSide,
-          roughness: 0.95,
+          roughness: 0.94,
           metalness: 0.0,
           envMapIntensity: 0.20,
         });
+        if (!isTwin) {
+          lashMat.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader.replace(
+              "#include <map_fragment>",
+              "#include <map_fragment>\n" +
+              "float browLum = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );\n" +
+              "diffuseColor.rgb = vec3( 0.025 + browLum * 0.09 );"
+            );
+          };
+          lashMat.customProgramCacheKey = () => "kindera-black-brow-v1";
+        }
         obj.renderOrder = 3;
         return lashMat;
       }
 
-      // 5. Tailored suit & body silhouette: 16x (2-level: 4,192 -> 67,072 tris!) curved PN-triangle smoothing + pure matte fabric
+      // 5. Tailored suit & body silhouette: 16x curved PN-triangle smoothing + pure matte fabric
+      //    Twin (`isTwin`) wears a distinct tailored royal-burgundy / crimson blazer & warm ivory blouse!
       if (tag.includes("suit") || tag.includes("cloth")) {
         subdivideMeshCurvedPN(obj, 2, 0.90, true);
         const suitMat = new THREE.MeshPhysicalMaterial({
@@ -1605,15 +1736,29 @@ function upgradeVrmMaterials(v) {
           map: m.map || null,
           normalMap: m.normalMap || null,
           normalScale: new THREE.Vector2(0.85, 0.85),
-          roughness: 0.94,
+          roughness: 0.93,
           metalness: 0.0,
           clearcoat: 0.0,
-          specularIntensity: 0.06,
-          sheen: 0.12,
-          sheenRoughness: 0.92,
-          sheenColor: new THREE.Color(0xc8d8e6),
-          envMapIntensity: 0.24,
+          specularIntensity: 0.07,
+          sheen: 0.18,
+          sheenRoughness: 0.86,
+          sheenColor: new THREE.Color(isTwin ? 0xfda4af : 0xc8d8e6),
+          envMapIntensity: 0.25,
         });
+        if (isTwin) {
+          suitMat.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader.replace(
+              "#include <map_fragment>",
+              "#include <map_fragment>\n" +
+              "float clothLum = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );\n" +
+              "float isCollar = smoothstep( 0.44, 0.62, clothLum );\n" +
+              "vec3 burgundyBlazer = vec3( 0.24, 0.032, 0.075 ) + clothLum * vec3( 0.62, 0.11, 0.22 );\n" +
+              "vec3 warmGoldIvory = vec3( 0.99, 0.93, 0.82 ) * max( clothLum, 0.72 );\n" +
+              "diffuseColor.rgb = mix( burgundyBlazer, warmGoldIvory, isCollar );"
+            );
+          };
+          suitMat.customProgramCacheKey = () => "kindera-twin-burgundy-suit-v2";
+        }
         obj.castShadow = true;
         obj.receiveShadow = true;
         return suitMat;
@@ -1909,24 +2054,8 @@ function configureVrmHumanoidRig(v, isTwin = false) {
   if (rig.leftHand) rig.leftHand.rotation.set(0.04, 0.0, -0.04);
   if (rig.rightHand) rig.rightHand.rotation.set(0.04, 0.0, 0.04);
 
-  if (isTwin) {
-    // Subtle cool indigo/amethyst blouse hue shift so Lily's Twin is visually distinct beside Lily!
-    v.scene.traverse((obj) => {
-      if (obj.isMesh && obj.material) {
-        const nm = ((obj.name || "") + " " + (obj.material.name || "")).toLowerCase();
-        if (/shirt|blouse|top|cloth|outfit|skirt|dress/.test(nm) || (!/head|face|skin|body|eye|hair|teeth|tongue/.test(nm))) {
-          const cloneMat = Array.isArray(obj.material) ? obj.material.map((m) => m.clone()) : obj.material.clone();
-          const arr = Array.isArray(cloneMat) ? cloneMat : [cloneMat];
-          for (const cm of arr) {
-            if (cm.color && !/skin|face|eye|hair/.test((cm.name || "").toLowerCase())) {
-              cm.color.offsetHSL(0.52, 0.12, 0.02);
-            }
-          }
-          obj.material = cloneMat;
-        }
-      }
-    });
-  }
+  // NOTE: Never `.clone()` Twin materials here — `Three.Material.clone()` strips `onBeforeCompile` custom shaders
+  // installed by `upgradeVrmMaterials(vt, true)`!
   return rig;
 }
 
@@ -1940,7 +2069,7 @@ function ensureTwinVrmLoaded() {
       VRMUtils.removeUnnecessaryVertices(gltf.scene);
       VRMUtils.combineSkeletons(gltf.scene);
       vt.scene.traverse((o) => { o.frustumCulled = false; });
-      upgradeVrmMaterials(vt);
+      upgradeVrmMaterials(vt, true);
       vt.scene.position.set(0.27, 0, -0.04);
       vt.scene.rotation.y = -0.20;
       vt.scene.visible = twinOnStage;
@@ -2053,7 +2182,7 @@ fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
         meshFill.target.position.set(0, headPos.y - 0.16, headPos.z);
         scene.add(meshFill, meshFill.target);
 
-        const hairRim = new THREE.DirectionalLight(0xffdfc2, 1.15);
+        const hairRim = new THREE.DirectionalLight(0xeef4ff, 1.25);
         hairRim.position.set(-0.38, headPos.y + 0.58, headPos.z - FACING * 1.25);
         hairRim.target.position.set(0, headPos.y - 0.06, headPos.z);
         scene.add(hairRim, hairRim.target);
@@ -2151,7 +2280,8 @@ function inferVoluntaryGestureFromText(txt) {
 window.setVoluntaryBodyGesture = function(gestureKey, holdSec = 7.5, postureLbl = "") {
   if (!gestureKey || gestureKey === "hold_still") return;
   activeBodyGesture = gestureKey;
-  activeBodyGestureUntil = (performance.now() * 0.001) + (gestureKey === "hands_down" ? 0.5 : holdSec);
+  const nowSec = (typeof clock !== "undefined" && clock) ? clock.getElapsedTime() : 0;
+  activeBodyGestureUntil = nowSec + (gestureKey === "hands_down" ? 0.35 : holdSec);
   activeBodyPostureText = postureLbl || gestureKey.replace(/_/g, " ");
 };
 
@@ -3054,6 +3184,7 @@ if (flushKvBtn) {
 const mResetBtn = document.getElementById("m-reset-btn");
 const ctTabBtn = document.getElementById("ct-tab-btn");
 const ctxTabBtn = document.getElementById("ctx-tab-btn");
+const diagTabBtn = document.getElementById("diag-tab-btn");
 const wsWorldsBtn = document.getElementById("ws-worlds-btn");
 const ctFrame = document.getElementById("ct-frame");
 
@@ -3061,7 +3192,10 @@ let currentMode = "chat";
 let zorkAutoPlaying = false;
 let ctTabActive = false;
 let ctxTabActive = false;
-let topWorkspaceView = "game"; // "game" | "scanner" | "context"
+let diagTabActive = false;
+let topWorkspaceView = "game"; // "game" | "scanner" | "context" | "diagnostics"
+let diagAutoPoll = true;
+let diagPollTimer = null;
 let ctxFollowLatest = true;
 let ctxSelectedSeqId = -1;
 let lastCtxPayload = null;
@@ -3101,11 +3235,39 @@ function renderContextPayload(payload) {
     ` · Mode: ${payload.activeGameMode || "chat"}`;
 
   // History pills
+  const isCotStage1Call = (h) => {
+    const ms = Array.isArray(h?.messages) ? h.messages : [];
+    const raw = String(h?.raw_bpe_prompt || "");
+    return raw.includes("Think quietly step by step") || raw.includes("Think step-by-step") ||
+      ms.some((m) => /Think (quietly )?step[- ]by[- ]step/i.test(String(m?.content || "")));
+  };
+  const extractInjectedCotFromCall = (h) => {
+    const ms = Array.isArray(h?.messages) ? h.messages : [];
+    for (const m of ms) {
+      const c = String(m?.content || "");
+      const m1 = c.match(/^\(Thinking:\s*([\s\S]+?)\)$/);
+      if (m1) return m1[1].trim();
+      const m2 = c.match(/Inner Chain-of-Thought:\s*([\s\S]+?)(?:\s+Now give ONLY|$)/);
+      if (m2) return m2[1].trim();
+    }
+    return "";
+  };
   const hBar = document.getElementById("ctx-history-bar");
   hBar.innerHTML = hist.map((h) => {
-    const tag = h.kind === "score_options" ? "🎯 Score" : h.kind === "boot_probe" ? "🌱 Boot" : "💬 Gen";
+    const isCot1 = isCotStage1Call(h);
+    const hasCot2 = !isCot1 && Boolean(extractInjectedCotFromCall(h));
+    const tag = h.kind === "score_options"
+      ? "🎯 Score"
+      : h.kind === "boot_probe"
+        ? "🌱 Boot"
+        : isCot1
+          ? "💭 CoT"
+          : hasCot2
+            ? "💭→💬 Reply"
+            : "💬 Gen";
     const cls = "ctx-call-pill" + (h.seq_id === ctxSelectedSeqId ? " active" : "");
-    return `<button class="${cls}" data-seq="${h.seq_id}">#${h.seq_id} ${tag} (${h.prompt_tokens}→${h.output_tokens}t)</button>`;
+    const extraStyle = isCot1 ? ' style="border-color:rgba(167,139,250,.6);color:#ddd6fe"' : "";
+    return `<button class="${cls}"${extraStyle} data-seq="${h.seq_id}">#${h.seq_id} ${tag} (${h.prompt_tokens}→${h.output_tokens}t)</button>`;
   }).join("");
   for (const btn of hBar.querySelectorAll("[data-seq]")) {
     btn.addEventListener("click", () => {
@@ -3139,9 +3301,18 @@ function renderContextPayload(payload) {
       return `<div class="ctx-msg" style="${hi}"><b>#${rank + 1} ${o.picked ? "✓ PICKED" : ""}</b> · log P = <b>${o.logprob.toFixed(4)}</b> (${o.tokens} tok) — ${escapeHtml(o.option)}</div>`;
     }).join("");
   } else {
-    document.getElementById("ctx-out-title").textContent = "2 · GENERATED NEURAL CONTINUATION";
+    const activeIsCot1 = isCotStage1Call(activeCall);
+    const injectedCot = extractInjectedCotFromCall(activeCall);
+    document.getElementById("ctx-out-title").textContent = activeIsCot1
+      ? "2 · STAGE-1 CHAIN-OF-THOUGHT SCRATCHPAD (SILENT INNER REASONING)"
+      : injectedCot
+        ? "2 · STAGE-2 CONCISE SPOKEN CONTINUATION (CONDITIONED ON 💭 COT)"
+        : "2 · GENERATED NEURAL CONTINUATION";
     document.getElementById("ctx-out-meta").textContent = `${outTok} BPE tokens generated`;
-    outBody.innerHTML = `<div class="ctx-msg role-assistant"><b>Lily (${escapeHtml(activeCall.model)}):</b> ${escapeHtml(activeCall.output_text || "(boot probe — awaiting first turn)")}</div>`;
+    const cotBanner = injectedCot
+      ? `<div class="ctx-msg" style="border-left-color:#a78bfa;background:rgba(46,26,88,.45);color:#ede9fe;font-style:italic"><span style="font-style:normal">💭</span> ${escapeHtml(injectedCot)}</div>`
+      : "";
+    outBody.innerHTML = cotBanner + `<div class="ctx-msg role-assistant" style="${activeIsCot1 ? "border-left-color:#a78bfa;background:rgba(46,26,88,.45);color:#ede9fe" : ""}"><b>${activeIsCot1 ? "💭 Lily (Inner Thought" : "👧🔊 Lily (Spoken"} · ${escapeHtml(activeCall.model)}):</b> ${escapeHtml(activeCall.output_text || "(boot probe — awaiting first turn)")}</div>`;
   }
 
   // Structured input messages + live session & social memory
@@ -3252,15 +3423,203 @@ ctxSysInput?.addEventListener("keydown", (ev) => {
   }
 });
 
+function buildDiagnosticsSvgChart({ width = 620, height = 175, series = [], yMin = 0, yMax = 1, yFmt = (v) => v.toFixed(2), xLabelFmt = (x) => `R${x}` }) {
+  const padL = 46, padR = 16, padT = 14, padB = 24;
+  const plotW = Math.max(80, width - padL - padR);
+  const plotH = Math.max(60, height - padT - padB);
+  const allPts = series.flatMap((s) => s.points || []);
+  if (!allPts.length) {
+    return `<div style="padding:26px 10px;text-align:center;color:#64748b;font:12px ui-monospace,Menlo,monospace">No trajectory points recorded yet — play a round or run DiLoCo to populate curves.</div>`;
+  }
+  const xs = allPts.map((p) => p.x);
+  const x0 = Math.min(...xs);
+  const x1 = Math.max(x0 + 1, Math.max(...xs));
+  const spanY = Math.max(1e-6, yMax - yMin);
+  const sx = (x) => padL + ((x - x0) / (x1 - x0)) * plotW;
+  const sy = (y) => padT + (1 - Math.min(1, Math.max(0, (y - yMin) / spanY))) * plotH;
+
+  let grid = "";
+  for (let i = 0; i <= 4; i++) {
+    const frac = i / 4;
+    const yVal = yMax - frac * spanY;
+    const py = (padT + frac * plotH).toFixed(1);
+    grid += `<line x1="${padL}" y1="${py}" x2="${padL + plotW}" y2="${py}" stroke="#12283a" stroke-width="1"/>`;
+    grid += `<text x="${padL - 6}" y="${(Number(py) + 3.5).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="10" font-family="ui-monospace,Menlo,monospace">${escapeHtml(yFmt(yVal))}</text>`;
+  }
+  const xTicks = [x0, Math.round((x0 + x1) / 2), x1];
+  for (const xt of [...new Set(xTicks)]) {
+    const px = sx(xt).toFixed(1);
+    grid += `<text x="${px}" y="${height - 6}" text-anchor="middle" fill="#64748b" font-size="10" font-family="ui-monospace,Menlo,monospace">${escapeHtml(xLabelFmt(xt))}</text>`;
+  }
+
+  let paths = "";
+  for (const s of series) {
+    const pts = (s.points || []).filter((p) => Number.isFinite(p.y));
+    if (!pts.length) continue;
+    const d = pts.map((p, i) => `${i === 0 ? "M" : "L"}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(" ");
+    if (s.fill) {
+      const area = `${d} L${sx(pts[pts.length - 1].x).toFixed(1)},${(padT + plotH).toFixed(1)} L${sx(pts[0].x).toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+      paths += `<path d="${area}" fill="${s.fill}" />`;
+    }
+    paths += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.1}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    const last = pts[pts.length - 1];
+    paths += `<circle cx="${sx(last.x).toFixed(1)}" cy="${sy(last.y).toFixed(1)}" r="3.4" fill="${s.color}" stroke="#04080e" stroke-width="1.2"/>`;
+  }
+  return `<svg viewBox="0 0 ${width} ${height}" style="width:100%;height:auto;display:block;overflow:visible">${grid}${paths}</svg>`;
+}
+
+function renderDiagnosticsPayload(payload) {
+  if (!payload || !payload.ok) return;
+  const dil = payload.diloco;
+  const rounds = (dil && Array.isArray(dil.rounds)) ? dil.rounds : [];
+  const swarm = payload.publicSwarm || {};
+  const mech = payload.mech || {};
+  const kpiGrid = document.getElementById("diag-kpi-grid");
+
+  if (dil && rounds.length) {
+    const last = rounds[rounds.length - 1];
+    const startTail = Number(dil.start_tail_nats_per_char || rounds[0].strided_tail_nats_per_char || 1.35);
+    const curTail = Number(last.strided_tail_nats_per_char || 0);
+    const minTail = Math.min(...rounds.map((r) => Number(r.strided_tail_nats_per_char || 99)));
+    const dropPct = startTail > 0 ? ((startTail - curTail) / startTail) * 100 : 0;
+    const bestOod = Math.max(Number(dil.start_ood_subjects_accuracy || 0), ...rounds.map((r) => Number(r.ood_subjects_accuracy || 0)));
+    const bestPre = Math.max(Number(dil.start_preschool_test_accuracy || 0), ...rounds.map((r) => Number(r.preschool_test_accuracy || 0)));
+    const bestMath = Math.max(Number(dil.start_ood_math_accuracy || 0), ...rounds.map((r) => Number(r.ood_math_accuracy || 0)));
+    const totalOnlineUpdates = rounds.reduce((acc, r) => acc + Number(r.kindera_online_diloco?.updates || 0), 0);
+    const paramsM = (Number(dil.params || 381519360) / 1e6).toFixed(2);
+
+    document.getElementById("diag-summary-lbl").textContent =
+      `${dil.rung || "HYPERCLONE"} (${paramsM}M · L=${dil.context_L || 512}) · Round ${last.round} · ${(Number(last.chars_seen || 0) / 1e6).toFixed(2)}M chars · 💭 CoT: ${payload.cotEnabled ? "ON" : "OFF"}`;
+
+    kpiGrid.innerHTML = [
+      { lbl: "Active Rung", val: `${paramsM}M`, sub: `${dil.rung || "HyperClone"} · L=${dil.context_L || 512}` },
+      { lbl: "DiLoCo Progress", val: `Round ${last.round}`, sub: `${(Number(last.tokens_seen || 0) / 1e6).toFixed(2)}M BPE tok · ${Number(last.mac_train_s || 0).toFixed(0)}s/inner` },
+      { lbl: "Strided Tail Loss", val: `${curTail.toFixed(4)}`, sub: `↓ ${dropPct.toFixed(1)}% from ${startTail.toFixed(3)} (best ${minTail.toFixed(4)})` },
+      { lbl: "Full-Window Loss", val: `${Number(last.full_nats_per_char || 0).toFixed(4)}`, sub: `Start ${Number(dil.start_full_nats_per_char || 1.038).toFixed(3)} nats/char` },
+      { lbl: "Best Holdout / OOD", val: `${(bestPre * 100).toFixed(1)}% / ${(bestOod * 100).toFixed(1)}%`, sub: `Preschool / 11-Subj · Math ${(bestMath * 100).toFixed(1)}%` },
+      { lbl: "Online ΔW Merged", val: `${totalOnlineUpdates} steps`, sub: `α=${last.kindera_online_diloco?.alpha ?? 0.05} · 💭 CoT ${payload.cotEnabled ? "ON" : "OFF"}` },
+    ].map((k) => `<div class="diag-kpi"><div class="diag-kpi-lbl">${escapeHtml(k.lbl)}</div><div class="diag-kpi-val">${escapeHtml(k.val)}</div><div class="diag-kpi-sub">${escapeHtml(k.sub)}</div></div>`).join("");
+
+    const tailPts = [{ x: 0, y: startTail }, ...rounds.map((r) => ({ x: r.round, y: Number(r.strided_tail_nats_per_char) }))];
+    const fullPts = [{ x: 0, y: Number(dil.start_full_nats_per_char || 1.038) }, ...rounds.map((r) => ({ x: r.round, y: Number(r.full_nats_per_char) }))];
+    const yMaxLoss = Math.max(1.4, ...tailPts.map((p) => p.y)) * 1.03;
+    const yMinLoss = Math.max(0, Math.min(...tailPts.map((p) => p.y), ...fullPts.map((p) => p.y)) * 0.90);
+    document.getElementById("diag-loss-meta").textContent = `R0 → R${last.round} · Tail ${curTail.toFixed(4)} nats/char (${Number(last.tok_tail_nats_per_tok || 0).toFixed(3)} nats/tok)`;
+    document.getElementById("diag-loss-legend").innerHTML =
+      `<span style="color:#38bdf8">● Strided 512-Token Tail Loss (${curTail.toFixed(4)})</span>` +
+      `<span style="color:#34d399">● Full-Window Loss (${Number(last.full_nats_per_char || 0).toFixed(4)})</span>`;
+    document.getElementById("diag-loss-svg-wrap").innerHTML = buildDiagnosticsSvgChart({
+      series: [
+        { color: "#38bdf8", fill: "rgba(56,189,248,0.10)", points: tailPts },
+        { color: "#34d399", fill: "rgba(52,211,153,0.06)", points: fullPts },
+      ],
+      yMin: yMinLoss,
+      yMax: yMaxLoss,
+      yFmt: (v) => v.toFixed(2),
+    });
+
+    // Accuracy curves (filter to rounds where OOD eval actually ran or > 0)
+    const evalRounds = rounds.filter((r, idx) => idx === rounds.length - 1 || Number(r.ood_subjects_accuracy || 0) > 0 || Number(r.preschool_test_accuracy || 0) > 0);
+    const prePts = [{ x: 0, y: Number(dil.start_preschool_test_accuracy || 0) * 100 }, ...evalRounds.filter((r) => Number(r.preschool_test_accuracy || 0) > 0).map((r) => ({ x: r.round, y: Number(r.preschool_test_accuracy) * 100 }))];
+    const oodPts = [{ x: 0, y: Number(dil.start_ood_subjects_accuracy || 0) * 100 }, ...evalRounds.filter((r) => Number(r.ood_subjects_accuracy || 0) > 0).map((r) => ({ x: r.round, y: Number(r.ood_subjects_accuracy) * 100 }))];
+    const mathPts = [{ x: 0, y: Number(dil.start_ood_math_accuracy || 0) * 100 }, ...rounds.filter((r, i) => i === 0 || (r.ood_by_subject && Object.keys(r.ood_by_subject).length > 0)).map((r) => ({ x: r.round, y: Number(r.ood_math_accuracy || 0) * 100 }))];
+    document.getElementById("diag-acc-meta").textContent = `Peak Preschool ${(bestPre * 100).toFixed(1)}% · Peak 11-Subject OOD ${(bestOod * 100).toFixed(1)}% · Peak Math ${(bestMath * 100).toFixed(1)}%`;
+    document.getElementById("diag-acc-legend").innerHTML =
+      `<span style="color:#fbbf24">● Preschool Holdout (bAbI+ARC+BLiMP)</span>` +
+      `<span style="color:#a78bfa">● 11-Subject Schoolhouse OOD</span>` +
+      `<span style="color:#fb7185">● OOD Symbolic Math</span>`;
+    document.getElementById("diag-acc-svg-wrap").innerHTML = buildDiagnosticsSvgChart({
+      height: 165,
+      series: [
+        { color: "#fbbf24", points: prePts },
+        { color: "#a78bfa", points: oodPts },
+        { color: "#fb7185", points: mathPts, width: 1.7 },
+      ],
+      yMin: 0,
+      yMax: 80,
+      yFmt: (v) => `${Math.round(v)}%`,
+    });
+
+    // Latest evaluated per-subject breakdown
+    const latestEvalRound = [...rounds].reverse().find((r) => r.ood_by_subject && Object.keys(r.ood_by_subject).length > 0) || last;
+    const bySubj = { ...(latestEvalRound.preschool_by_suite || {}), ...(latestEvalRound.ood_by_subject || {}) };
+    document.getElementById("diag-subj-meta").textContent = `Evaluated at Round ${latestEvalRound.round}`;
+    document.getElementById("diag-subj-grid").innerHTML = Object.entries(bySubj).map(([k, v]) => {
+      const pct = Math.round(Number(v || 0) * 100);
+      const barCol = pct >= 60 ? "#34d399" : pct >= 35 ? "#38bdf8" : "#f59e0b";
+      return `<div class="diag-subj-row"><div style="display:flex;justify-content:space-between"><span>${escapeHtml(k)}</span><b style="color:${barCol}">${pct}%</b></div><div style="height:5px;background:#0a1826;border-radius:99px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${barCol}"></div></div></div>`;
+    }).join("");
+  } else {
+    // Pure-browser WebGPU telemetry view
+    const mInfo = payload.model || {};
+    const rlHist = Array.isArray(rlTrajectory) ? rlTrajectory : [];
+    const paramsStr = mInfo.params ? `${(Number(mInfo.params) / 1e6).toFixed(2)}M` : "Active";
+    document.getElementById("diag-summary-lbl").textContent =
+      `Pure-Browser Engine (${mInfo.checkpointName || "Bootstrap"} · ${paramsStr} · ${mInfo.backend || "WebGPU/CPU"}) · 💭 CoT: ${payload.cotEnabled ? "ON" : "OFF"}`;
+    kpiGrid.innerHTML = [
+      { lbl: "Active Checkpoint", val: paramsStr, sub: mInfo.checkpointName || "In-Browser Brain" },
+      { lbl: "Compute Backend", val: String(mInfo.backend || "webgpu").toUpperCase(), sub: mInfo.isBootstrap ? "Bootstrap (drop .npz for full)" : "Loaded .npz free-form active" },
+      { lbl: "RL Trajectory", val: `${rlNetEval >= 0 ? "+" : ""}${rlNetEval.toFixed(2)}`, sub: `${rlPosCount} +RL / ${rlNegCount} −RL turns` },
+      { lbl: "Sleep Cycles", val: `${Number(mInfo.sleepCount || 0)}`, sub: `💭 CoT: ${payload.cotEnabled ? "ON" : "OFF"}` },
+    ].map((k) => `<div class="diag-kpi"><div class="diag-kpi-lbl">${escapeHtml(k.lbl)}</div><div class="diag-kpi-val">${escapeHtml(k.val)}</div><div class="diag-kpi-sub">${escapeHtml(k.sub)}</div></div>`).join("");
+
+    document.getElementById("diag-loss-title").textContent = "1 · IN-BROWSER REINFORCEMENT LEARNING TRAJECTORY (CUMULATIVE EVAL)";
+    document.getElementById("diag-loss-meta").textContent = `${rlHist.length} live plasticity steps`;
+    document.getElementById("diag-loss-legend").innerHTML = `<span style="color:#34d399">● Cumulative Net RL Advantage</span>`;
+    const rlPts = rlHist.map((item, idx) => ({ x: idx + 1, y: Number(typeof item === "number" ? item : (item?.net ?? 0)) }));
+    const minRl = Math.min(-2, ...rlPts.map((p) => p.y));
+    const maxRl = Math.max(2, ...rlPts.map((p) => p.y));
+    document.getElementById("diag-loss-svg-wrap").innerHTML = buildDiagnosticsSvgChart({
+      series: [{ color: "#34d399", fill: "rgba(52,211,153,0.10)", points: rlPts }],
+      yMin: minRl,
+      yMax: maxRl,
+      xLabelFmt: (x) => `T${x}`,
+    });
+    document.getElementById("diag-acc-svg-wrap").innerHTML =
+      `<div style="padding:18px 10px;color:#94a3b8;font:11.5px ui-monospace,Menlo,monospace">Running client-side in browser — connect to a local Kindera server (<code>:5174</code>) to stream multi-island DiLoCo HyperClone loss &amp; OOD holdout curves, or play Arena rounds here to watch live WebGPU plasticity!</div>`;
+    document.getElementById("diag-subj-grid").innerHTML = "";
+  }
+
+  // Section 4: Online ΔW & Byzantine Anti-Poison Swarm status
+  const peers = Number(swarm.connectedPeers ?? swarm.peers ?? 0);
+  const accepted = Number(swarm.acceptedSubmissions ?? swarm.acceptedCount ?? 0);
+  const rejected = Number(swarm.rejectedSubmissions ?? swarm.rejectedCount ?? 0);
+  const deltaNorm = Number(mech?.delta_l2_norm ?? mech?.plasticity_norm ?? 0);
+  document.getElementById("diag-swarm-meta").textContent =
+    `Peers: ${peers} · Accepted Outer Δ: ${accepted} · Poison/Outlier Blocked: ${rejected}`;
+  document.getElementById("diag-swarm-box").innerHTML =
+    `<div style="font:11.5px/1.55 ui-monospace,Menlo,monospace;color:#dcebf7">` +
+    `<div><b>Live Plasticity Buffer:</b> ‖ΔW‖₂ = <span style="color:#34d399">${deltaNorm.toFixed(5)}</span> · Active Game Mode: <span style="color:#fde68a">${escapeHtml(payload.activeGameMode || currentMode)}</span></div>` +
+    `<div><b>5-Layer Anti-Poison Public DiLoCo Shield:</b> PoW Anchor + Non-Finite/Shape Gate + Per-Tensor Trust Clip + Coordinate-Wise Trimmed Mean + Anchor Eval Rollback (${accepted} accepted / ${rejected} blocked).</div>` +
+    `</div>`;
+}
+
+async function refreshDiagnosticsView() {
+  try {
+    const r = await fetch("/diagnostics/state");
+    if (r.ok) renderDiagnosticsPayload(await r.json());
+  } catch (err) {
+    console.error("diagnostics:", err);
+  }
+}
+
 function setWorkspaceView(view) {
-  topWorkspaceView = (view === "scanner" || view === "context") ? view : "game";
+  topWorkspaceView = (view === "scanner" || view === "context" || view === "diagnostics") ? view : "game";
   ctTabActive = topWorkspaceView === "scanner";
   ctxTabActive = topWorkspaceView === "context";
+  diagTabActive = topWorkspaceView === "diagnostics";
   document.body.classList.toggle("ct-tab-open", ctTabActive);
   document.body.classList.toggle("ctx-tab-open", ctxTabActive);
+  document.body.classList.toggle("diag-tab-open", diagTabActive);
   if (wsWorldsBtn) wsWorldsBtn.classList.toggle("active", topWorkspaceView === "game");
   if (ctTabBtn) ctTabBtn.classList.toggle("active", ctTabActive);
   if (ctxTabBtn) ctxTabBtn.classList.toggle("active", ctxTabActive);
+  if (diagTabBtn) diagTabBtn.classList.toggle("active", diagTabActive);
+
+  if (diagPollTimer) {
+    clearInterval(diagPollTimer);
+    diagPollTimer = null;
+  }
 
   if (ctTabActive) {
     if (ctFrame && !ctFrame.getAttribute("src")) {
@@ -3268,6 +3627,13 @@ function setWorkspaceView(view) {
     }
   } else if (ctxTabActive) {
     void refreshContextInspector();
+  } else if (diagTabActive) {
+    void refreshDiagnosticsView();
+    if (diagAutoPoll) {
+      diagPollTimer = setInterval(() => {
+        if (diagTabActive && diagAutoPoll) void refreshDiagnosticsView();
+      }, 4000);
+    }
   } else {
     document.body.classList.remove("ct-fullpage");
     for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
@@ -3299,6 +3665,25 @@ if (ctxTabBtn) {
     setWorkspaceView("context");
   });
 }
+if (diagTabBtn) {
+  diagTabBtn.addEventListener("click", () => {
+    setGamePaneOpen(true);
+    setWorkspaceView("diagnostics");
+  });
+}
+document.getElementById("diag-refresh-btn")?.addEventListener("click", () => void refreshDiagnosticsView());
+document.getElementById("diag-live-btn")?.addEventListener("click", () => {
+  diagAutoPoll = !diagAutoPoll;
+  const b = document.getElementById("diag-live-btn");
+  if (b) b.textContent = diagAutoPoll ? "● Auto-Poll (4s): ON" : "○ Auto-Poll: PAUSED";
+  if (diagPollTimer) { clearInterval(diagPollTimer); diagPollTimer = null; }
+  if (diagAutoPoll && diagTabActive) {
+    void refreshDiagnosticsView();
+    diagPollTimer = setInterval(() => {
+      if (diagTabActive && diagAutoPoll) void refreshDiagnosticsView();
+    }, 4000);
+  }
+});
 if (wsWorldsBtn) {
   wsWorldsBtn.addEventListener("click", () => {
     setGamePaneOpen(true);
@@ -4229,14 +4614,27 @@ function setGamePaneOpen(open) {
 
 async function sendGameAction(action, hint, modeOverride, episodes, reward, durationSec, extraBody) {
   unlockVoice();
+  const effMode = modeOverride || currentMode;
+  if (effMode === "chat" && action === "send" && hint) {
+    if (zSend) { zSend.textContent = "◌ Thinking…"; zSend.disabled = true; }
+    if (zLog) {
+      const userBubble = `<div class="z-entry"><div class="z-user">🧑 <b>You:</b> "${escapeHtml(hint)}"</div></div>`;
+      zLog.insertAdjacentHTML("beforeend", userBubble);
+      lastLogHtml = zLog.innerHTML;
+      zLog.scrollTop = zLog.scrollHeight;
+    }
+  }
   try {
     const r = await fetch("/game/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, hint, mode: modeOverride || currentMode, episodes, durationSec, reward, ...(extraBody || {}) }),
+      body: JSON.stringify({ action, hint, mode: effMode, episodes, durationSec, reward, ...(extraBody || {}) }),
     });
     if (r.ok) renderGameState(await r.json());
-  } catch (e) { console.error("game:", e); }
+  } catch (e) {
+    console.error("game:", e);
+    if (effMode === "chat" && zSend) { zSend.textContent = "Send"; zSend.disabled = false; }
+  }
 }
 
 function renderCorpusState(st) {
@@ -4457,7 +4855,10 @@ function renderChatState(st) {
       return `<div class="z-entry"><div class="z-user">🧑 <b>You:</b> "${escapeHtml(t.text)}"</div></div>`;
     }
     if (t.speaker === "lily") {
-      return `<div class="z-entry"><div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
+      const cotHtml = t.thought
+        ? `<div class="z-cot" style="margin:0 0 4px 0;padding:5px 9px;border-left:2px solid rgba(167,139,250,.72);background:rgba(36,24,68,.46);border-radius:4px;font-size:11.3px;line-height:1.42;color:#ddd6fe;font-style:italic"><span style="font-style:normal;opacity:.9">💭</span> ${escapeHtml(t.thought)}</div>`
+        : "";
+      return `<div class="z-entry">${cotHtml}<div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
     }
     if (t.speaker === "twin") {
       return `<div class="z-entry"><div class="z-sam" style="margin:0;border-left-color:#c084fc;color:#e9d5ff">👯‍♀️🔊 <b>${escapeHtml(t.name || "Lily's Twin")}:</b> "${escapeHtml(t.text)}"</div></div>`;
@@ -4653,7 +5054,10 @@ function renderArenaState(st) {
         ? `<span class="z-delta neg">${dNum < 0 ? `${dNum} pts · ` : ""}×${f.toFixed(2)}</span>`
         : "";
     if (t.speaker === "lily") {
-      return `<div class="z-entry"><div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
+      const cotHtml = t.thought
+        ? `<div class="z-cot" style="margin:0 0 4px 0;padding:5px 9px;border-left:2px solid rgba(167,139,250,.72);background:rgba(36,24,68,.46);border-radius:4px;font-size:11.3px;line-height:1.42;color:#ddd6fe;font-style:italic"><span style="font-style:normal;opacity:.9">💭</span> ${escapeHtml(t.thought)}</div>`
+        : "";
+      return `<div class="z-entry">${cotHtml}<div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
     }
     if (t.speaker === "twin") {
       return `<div class="z-entry"><div class="z-sam" style="margin:0;border-left-color:#c084fc;color:#e9d5ff">👯‍♀️🔊 <b>${escapeHtml(t.name || "Lily's Twin")}:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
@@ -4967,6 +5371,42 @@ if (zTempInput) {
   });
   zTempInput.addEventListener("keydown", (e) => e.stopPropagation());
 }
+const zCotCheckbox = document.getElementById("z-cot-checkbox");
+let cotEnabled = true;
+try {
+  const savedCot = localStorage.getItem("kindera_cot_enabled");
+  if (savedCot !== null) cotEnabled = savedCot !== "0";
+} catch {}
+function syncCotToggleUI(onVal) {
+  cotEnabled = !!onVal;
+  if (zCotCheckbox) {
+    zCotCheckbox.checked = cotEnabled;
+    const lbl = zCotCheckbox.closest("label");
+    if (lbl) {
+      lbl.style.borderColor = cotEnabled ? "rgba(167,139,250,.65)" : "rgba(148,163,184,.32)";
+      lbl.style.background = cotEnabled ? "rgba(91,33,182,.28)" : "";
+      lbl.style.color = cotEnabled ? "#ddd6fe" : "#94a3b8";
+    }
+  }
+}
+syncCotToggleUI(cotEnabled);
+fetch("/temperature", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ cot_enabled: cotEnabled }),
+}).catch(() => {});
+if (zCotCheckbox) {
+  zCotCheckbox.addEventListener("change", () => {
+    const nextVal = !!zCotCheckbox.checked;
+    syncCotToggleUI(nextVal);
+    try { localStorage.setItem("kindera_cot_enabled", nextVal ? "1" : "0"); } catch {}
+    fetch("/temperature", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cot_enabled: nextVal }),
+    }).catch(() => {});
+  });
+}
 const zCodeCheckbox = document.getElementById("z-code-checkbox");
 let includeCodeCorpora = false;
 try { includeCodeCorpora = localStorage.getItem("kindera_include_code_corpora") === "1"; } catch {}
@@ -5223,49 +5663,69 @@ function frame() {
       chestBone.rotation.z = lerp(chestBone.rotation.z, sway * 0.006, kBody);
     }
 
-    // Relaxed shoulders + subtle breathing lift
-    if (bodyBones.leftShoulder) {
-      bodyBones.leftShoulder.rotation.z = lerp(bodyBones.leftShoulder.rotation.z, -0.022 + breathe * 0.006, kBody);
-    }
-    if (bodyBones.rightShoulder) {
-      bodyBones.rightShoulder.rotation.z = lerp(bodyBones.rightShoulder.rotation.z, 0.025 - breathe * 0.006, kBody);
-    }
-
-    // Balanced Goldilocks ZYX Arms + Embodied Simon Says Voluntary Arm Gestures!
-    const gWaveR = Math.sin(t * 1.15) * gestureEnv;
-    const gWaveL = Math.sin(t * 0.88 + 1.9) * gestureEnv;
+    // Relaxed shoulders + natural scapular lift on voluntary hand-raise
     const gestArm = (activeBodyGesture && t < activeBodyGestureUntil) ? activeBodyGesture : "hands_down";
     const leftUp = gestArm === "raise_left_hand" || gestArm === "raise_both_arms";
     const rightUp = gestArm === "raise_right_hand" || gestArm === "raise_both_arms" || gestArm === "wave_right_hand";
-    const waveOsc = gestArm === "wave_right_hand" ? Math.sin(t * 6.4) * 0.28 : 0;
-    const kArm = (leftUp || rightUp) ? (1 - Math.exp(-dt * 4.5)) : kBody;
+    const isWaveR = gestArm === "wave_right_hand";
+    const waveOsc = isWaveR ? Math.sin(t * 5.2) : 0;
+    const kArm = (leftUp || rightUp) ? (1 - Math.exp(-dt * 3.4)) : (1 - Math.exp(-dt * 2.2));
+    if (bodyBones.leftShoulder) {
+      bodyBones.leftShoulder.rotation.z = lerp(bodyBones.leftShoulder.rotation.z, leftUp ? 0.08 : (-0.022 + breathe * 0.006), kArm);
+    }
+    if (bodyBones.rightShoulder) {
+      bodyBones.rightShoulder.rotation.z = lerp(bodyBones.rightShoulder.rotation.z, rightUp ? -0.08 : (0.025 - breathe * 0.006), kArm);
+    }
+
+    // Anatomically natural VRM1 (`FACING = +1`, `ZYX`) voluntary hand-raise & wave:
+    // Elbow stays comfortably tucked down & forward (`z = ±0.78`, `y = ±0.28`, `x = -1.36` supination) while
+    // `lowerArm.y = ±1.96` lifts the forearm vertically beside her cheek/shoulder with an open palm facing `+Z`!
+    const gWaveR = Math.sin(t * 1.15) * gestureEnv;
+    const gWaveL = Math.sin(t * 0.88 + 1.9) * gestureEnv;
     if (bodyBones.leftUpperArm) {
-      bodyBones.leftUpperArm.rotation.x = lerp(bodyBones.leftUpperArm.rotation.x, leftUp ? -0.15 : (0.28 - gestureEnv * 0.08), kArm);
-      bodyBones.leftUpperArm.rotation.y = lerp(bodyBones.leftUpperArm.rotation.y, leftUp ? -0.25 : (-0.03 - gestureEnv * 0.05 - gWaveL * 0.02), kArm);
-      bodyBones.leftUpperArm.rotation.z = lerp(bodyBones.leftUpperArm.rotation.z, leftUp ? 0.46 : (-(75.5 * Math.PI / 180) + breathe * 0.006 + gestureEnv * 0.025), kArm);
+      bodyBones.leftUpperArm.rotation.x = lerp(bodyBones.leftUpperArm.rotation.x, leftUp ? -1.36 : (0.28 - gestureEnv * 0.08), kArm);
+      bodyBones.leftUpperArm.rotation.y = lerp(bodyBones.leftUpperArm.rotation.y, leftUp ? -0.30 : (-0.03 - gestureEnv * 0.05 - gWaveL * 0.02), kArm);
+      bodyBones.leftUpperArm.rotation.z = lerp(bodyBones.leftUpperArm.rotation.z, leftUp ? (-0.76 + breathe * 0.015) : (-(75.5 * Math.PI / 180) + breathe * 0.006 + gestureEnv * 0.025), kArm);
     }
     if (bodyBones.rightUpperArm) {
-      bodyBones.rightUpperArm.rotation.x = lerp(bodyBones.rightUpperArm.rotation.x, rightUp ? -0.15 : (0.32 - gestureEnv * 0.10), kArm);
-      bodyBones.rightUpperArm.rotation.y = lerp(bodyBones.rightUpperArm.rotation.y, rightUp ? 0.25 : (0.04 + gestureEnv * 0.07 + gWaveR * 0.03), kArm);
-      bodyBones.rightUpperArm.rotation.z = lerp(bodyBones.rightUpperArm.rotation.z, rightUp ? (-0.46 + waveOsc * 0.14) : ((76.2 * Math.PI / 180) - breathe * 0.006 - gestureEnv * 0.03), kArm);
+      bodyBones.rightUpperArm.rotation.x = lerp(bodyBones.rightUpperArm.rotation.x, rightUp ? -1.36 : (0.32 - gestureEnv * 0.10), kArm);
+      bodyBones.rightUpperArm.rotation.y = lerp(bodyBones.rightUpperArm.rotation.y, rightUp ? 0.30 : (0.04 + gestureEnv * 0.07 + gWaveR * 0.03), kArm);
+      bodyBones.rightUpperArm.rotation.z = lerp(bodyBones.rightUpperArm.rotation.z, rightUp ? (0.76 + waveOsc * 0.08 - breathe * 0.015) : ((76.2 * Math.PI / 180) - breathe * 0.006 - gestureEnv * 0.03), kArm);
     }
     if (bodyBones.leftLowerArm) {
-      bodyBones.leftLowerArm.rotation.x = lerp(bodyBones.leftLowerArm.rotation.x, leftUp ? 0.10 : (0.16 - gestureEnv * 0.06), kArm);
-      bodyBones.leftLowerArm.rotation.y = lerp(bodyBones.leftLowerArm.rotation.y, leftUp ? -0.78 : (-0.14 - gestureEnv * 0.12 - gWaveL * 0.04), kArm);
+      bodyBones.leftLowerArm.rotation.x = lerp(bodyBones.leftLowerArm.rotation.x, leftUp ? 0.06 : (0.16 - gestureEnv * 0.06), kArm);
+      bodyBones.leftLowerArm.rotation.y = lerp(bodyBones.leftLowerArm.rotation.y, leftUp ? -1.96 : (-0.14 - gestureEnv * 0.12 - gWaveL * 0.04), kArm);
       bodyBones.leftLowerArm.rotation.z = 0;
     }
     if (bodyBones.rightLowerArm) {
-      bodyBones.rightLowerArm.rotation.x = lerp(bodyBones.rightLowerArm.rotation.x, rightUp ? 0.10 : (0.18 - gestureEnv * 0.08), kArm);
-      bodyBones.rightLowerArm.rotation.y = lerp(bodyBones.rightLowerArm.rotation.y, rightUp ? 0.78 : (0.17 + gestureEnv * 0.16 + gWaveR * 0.06), kArm);
-      bodyBones.rightLowerArm.rotation.z = lerp(bodyBones.rightLowerArm.rotation.z, waveOsc, kArm);
+      bodyBones.rightLowerArm.rotation.x = lerp(bodyBones.rightLowerArm.rotation.x, rightUp ? 0.06 : (0.18 - gestureEnv * 0.08), kArm);
+      bodyBones.rightLowerArm.rotation.y = lerp(bodyBones.rightLowerArm.rotation.y, rightUp ? (1.96 + waveOsc * 0.06) : (0.17 + gestureEnv * 0.16 + gWaveR * 0.06), kArm);
+      bodyBones.rightLowerArm.rotation.z = lerp(bodyBones.rightLowerArm.rotation.z, isWaveR ? waveOsc * 0.18 : 0, kArm);
     }
     if (bodyBones.leftHand) {
-      bodyBones.leftHand.rotation.x = lerp(bodyBones.leftHand.rotation.x, 0.04 + gestureEnv * 0.04, kBody);
-      bodyBones.leftHand.rotation.z = lerp(bodyBones.leftHand.rotation.z, -0.04 + gWaveL * 0.04, kBody);
+      bodyBones.leftHand.rotation.x = lerp(bodyBones.leftHand.rotation.x, leftUp ? -0.10 : (0.04 + gestureEnv * 0.04), kArm);
+      bodyBones.leftHand.rotation.z = lerp(bodyBones.leftHand.rotation.z, leftUp ? 0.04 : (-0.04 + gWaveL * 0.04), kArm);
     }
     if (bodyBones.rightHand) {
-      bodyBones.rightHand.rotation.x = lerp(bodyBones.rightHand.rotation.x, 0.04 + gestureEnv * 0.05, kBody);
-      bodyBones.rightHand.rotation.z = lerp(bodyBones.rightHand.rotation.z, 0.04 - gWaveR * 0.05, kBody);
+      bodyBones.rightHand.rotation.x = lerp(bodyBones.rightHand.rotation.x, rightUp ? -0.10 : (0.04 + gestureEnv * 0.05), kArm);
+      bodyBones.rightHand.rotation.z = lerp(bodyBones.rightHand.rotation.z, rightUp ? (-0.04 + waveOsc * 0.24) : (0.04 - gWaveR * 0.05), kArm);
+    }
+    // Open fingers smoothly into a relaxed greeting palm when hand is raised, and return to soft drape at rest
+    if (vrm.humanoid) {
+      const fGroups = [["Index", 0.15], ["Middle", 0.21], ["Ring", 0.26], ["Little", 0.31]];
+      for (const [fg, restCurl] of fGroups) {
+        const lTarget = leftUp ? 0.04 : restCurl;
+        const rTarget = rightUp ? 0.04 : restCurl;
+        for (const [seg, mult] of [["Proximal", 1.0], ["Intermediate", 0.75], ["Distal", 0.45]]) {
+          const lN = vrm.humanoid.getNormalizedBoneNode(`left${fg}${seg}`);
+          const rN = vrm.humanoid.getNormalizedBoneNode(`right${fg}${seg}`);
+          if (lN) lN.rotation.z = lerp(lN.rotation.z, -FACING * lTarget * mult, kArm);
+          if (rN) rN.rotation.z = lerp(rN.rotation.z, FACING * rTarget * mult, kArm);
+        }
+      }
+    }
+    if (isWaveR) {
+      vrm.expressionManager?.setValue("happy", Math.max(curExpr.happy, 0.48) * EXPR_DAMP);
     }
 
     const rightRelax = clamp(0.45 - sway * 0.25, 0.15, 0.70);

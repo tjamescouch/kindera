@@ -6797,7 +6797,7 @@ class LiveArenaSession:
 
         return f"{clean_pref} {' '.join(tags)}".strip() if tags else clean_pref
 
-    def step_match(self, lily_utterance: str = "", user_hint: str = "") -> Dict[str, Any]:
+    def step_match(self, lily_utterance: str = "", user_hint: str = "", lily_thought: str = "") -> Dict[str, Any]:
         if user_hint and user_hint.strip().lower().startswith("!elo"):
             m_elo = re.match(r"^!elo\s*[:=]?\s*(\d+)", user_hint.strip(), flags=re.I)
             if m_elo:
@@ -7168,24 +7168,28 @@ class LiveArenaSession:
         # Extra-Word Verbosity Trim (-1 pt per extra word past concise budget, up to -6 pts)
         # + Consolation Prize (+2 pts for right number of words, +2 pts for right kind/POS of words on misses!)
         consolation_pts = 0
+        extra_pen = 0
         if spk_tag == "lily" and not is_silent_foul_turn and not oov_bad_tokens and self.game_key != "sam_and_lily":
             concise_budgets = {
                 "repeat_first_word": 1, "repeat_last_word": 1, "repeat_any_word": 1,
-                "preschool_animals": 5, "preschool_colors": 5, "preschool_foods": 5, "preschool_things": 5,
-                "word_count": 5, "vocab_puzzle": 5, "synonyms_antonyms": 6, "math_puzzle": 6,
-                "simon_says_body": 8, "gt_coordination": 10, "gt_anticoordination": 10,
-                "gt_stag_hunt": 10, "gt_iterated_pd": 10, "gt_ultimatum": 10,
+                "preschool_animals": 3, "preschool_colors": 3, "preschool_foods": 3, "preschool_things": 3,
+                "word_count": 4, "vocab_puzzle": 3, "synonyms_antonyms": 4, "math_puzzle": 4,
+                "word_bag": 5, "simon_says_body": 8,
+                "gt_coordination": 9, "gt_anticoordination": 9,
+                "gt_stag_hunt": 9, "gt_iterated_pd": 9, "gt_ultimatum": 9,
             }
             w_toks = _count_words_in_sentence(action or "")
             n_words = len(w_toks)
-            max_w = concise_budgets.get(self.game_key, 14)
+            max_w = concise_budgets.get(self.game_key, 10)
             already_parrot_pen = self.game_key in REPEAT_WORD_GAMES and "Too many words" in (verdict_note or "")
             if n_words > max_w and not already_parrot_pen:
-                extra_pen = min(6, n_words - max_w)
+                over = n_words - max_w
+                extra_pen = min(30, 2 * over if over <= 2 else (4 + 3 * (over - 2)))
                 delta = int(delta) - extra_pen
                 verdict_note = f"{verdict_note} (-{extra_pen} extra-word penalty: {n_words} words > {max_w} concise limit)".strip()
 
-            if int(delta) < 0:
+            # Consolation only rewards concise attempts (`extra_pen == 0`), never verbose keyword-stuffing!
+            if int(delta) < 0 and extra_pen == 0:
                 right_count = False
                 right_kind = False
                 low_act = (action or "").lower()
@@ -7238,7 +7242,9 @@ class LiveArenaSession:
         raw_delta = int(delta)
         raw_turn_factor = _delta_to_mult_factor(raw_delta) if spk_tag in ("lily", "sam", "twin") else 1.0
         cur_skill_elo = get_game_skill_elo(self.game_key)
-        pen_scale = 1.0 if is_silent_foul_turn else (skill_elo_penalty_scale(cur_skill_elo) if self.progressive_elo else 1.0)
+        base_elo_scale = skill_elo_penalty_scale(cur_skill_elo) if self.progressive_elo else 1.0
+        # Enforce at least 50% of verbosity penalties even below 1050 Elo so rambling keyword-stuffing cannot game the RL eval!
+        pen_scale = 1.0 if is_silent_foul_turn else (max(0.50, base_elo_scale) if extra_pen >= 4 else base_elo_scale)
         if spk_tag in ("lily", "sam", "twin") and raw_delta != 0:
             self.episode_raw_net_delta += raw_delta
 
@@ -7339,7 +7345,10 @@ class LiveArenaSession:
             record_sam_lily_episode(self.game_key, self.episode_factor if self.episode_factor != 1.0 else (1.15 if raw_ep_won else 0.95), action if spk_tag == "lily" else "")
 
         if action:
-            self.transcript.append({"speaker": spk_tag, "name": spk_name, "text": action, "delta": delta, "factor": turn_factor})
+            entry_obj: Dict[str, Any] = {"speaker": spk_tag, "name": spk_name, "text": action, "delta": delta, "factor": turn_factor}
+            if spk_tag == "lily" and lily_thought and lily_thought.strip():
+                entry_obj["thought"] = lily_thought.strip()
+            self.transcript.append(entry_obj)
         elif spk_tag in ("lily", "sam", "twin") and not is_headless:
             self.transcript.append(
                 {
@@ -8061,6 +8070,7 @@ def main() -> int:
                 out = sess.step_match(
                     str(req.get("lily_utterance", "")),
                     str(req.get("user_hint", "")),
+                    str(req.get("lily_thought", "")),
                 )
             sys.stdout.write(json.dumps(out) + "\n")
             sys.stdout.flush()

@@ -210,6 +210,48 @@ export class Sel2MetalWebGpuAccelerator {
     }
   }
 
+  syncTensorKeys(tensors, woFlatByLayer, keys) {
+    const { DM, NH, DK, NL } = this.spec;
+    const HD = NH * DK;
+    const qkvLayers = new Set();
+    for (const k of keys) {
+      if (k === "out0.Wo") {
+        const buf = this.weightBuffers.get("out0.Wo");
+        if (buf && tensors[k]) this.device.queue.writeBuffer(buf, 0, tensors[k]);
+        continue;
+      }
+      const mAttn = /^attn(\d+)\.(Wq|Wk|Wv|Wo)$/.exec(k);
+      if (mAttn) {
+        const b = Number(mAttn[1]);
+        if (b >= 0 && b < NL) {
+          if (mAttn[2] === "Wo") {
+            const buf = this.weightBuffers.get(`L${b}.Wo_flat`);
+            if (buf && woFlatByLayer?.[b]) this.device.queue.writeBuffer(buf, 0, woFlatByLayer[b]);
+          } else {
+            qkvLayers.add(b);
+          }
+        }
+        continue;
+      }
+      const mFfn = /^ffn(\d+)\.(W1|b1|W2|b2)$/.exec(k);
+      if (mFfn) {
+        const b = Number(mFfn[1]);
+        const suf = mFfn[2];
+        const buf = this.weightBuffers.get(`L${b}.${suf}`);
+        if (buf && tensors[k]) this.device.queue.writeBuffer(buf, 0, tensors[k]);
+      }
+    }
+    for (const b of qkvLayers) {
+      const buf = this.weightBuffers.get(`L${b}.Wqkv`);
+      if (!buf) continue;
+      const wqkv = new Float32Array(3 * HD * DM);
+      wqkv.set(tensors[`attn${b}.Wq`], 0);
+      wqkv.set(tensors[`attn${b}.Wk`], HD * DM);
+      wqkv.set(tensors[`attn${b}.Wv`], 2 * HD * DM);
+      this.device.queue.writeBuffer(buf, 0, wqkv);
+    }
+  }
+
   async runSel2MetalTarget(tgtName, inputMap, outLen) {
     const plan = this.pipelines.get(tgtName);
     if (!plan) return null;
@@ -311,6 +353,7 @@ export class KinderaBrowserEngine {
     this.backendLabel = "cpu-f32";
     this.temperatureOverride = null;
     this.includeCode = false;
+    this.cotEnabled = true;
     this.impactTrackingEnabled = false;
     this.autoSleepEnabled = true;
     this.autoSleepCount = 0;
@@ -348,6 +391,35 @@ export class KinderaBrowserEngine {
       NL: nl,
     };
     this.paramCount = Object.values(tensors).reduce((acc, arr) => acc + arr.length, 0);
+
+    // Attach direct Neuron-to-VRM Motor Projection head (`motor0.Wm [14, DM]`) coupling final residual neurons straight to VRM joints!
+    this.motorGestureKeys = [
+      "hold_still",
+      "raise_right_hand",
+      "raise_left_hand",
+      "raise_both_arms",
+      "wave_right_hand",
+      "hands_down",
+      "nod_yes",
+      "shake_no",
+      "bow_head",
+      "tilt_head_left",
+      "tilt_head_right",
+      "smile_happy",
+      "look_surprised",
+      "close_eyes",
+    ];
+    if (!tensors["motor0.Wm"]) {
+      const M = this.motorGestureKeys.length;
+      const DM = this.spec.DM;
+      const wm = new Float32Array(M * DM);
+      for (let i = 0; i < wm.length; i++) {
+        wm[i] = Math.sin((i + 1) * 12.9898) * 0.015;
+      }
+      tensors["motor0.Wm"] = wm;
+      shapes["motor0.Wm"] = [M, DM];
+    }
+    this.anchorMotor = tensors["motor0.Wm"].slice();
 
     if (!skipSyncLayerBuild) {
       this._rebuildLayerViews();
@@ -1612,6 +1684,56 @@ export class KinderaBrowserEngine {
     return reply;
   }
 
+  /**
+   * Two-stage visible Chain-of-Thought reasoning (`thought`) -> concise spoken response (`reply`).
+   * Stage 1 thinks silently without burning Lily's spoken verbosity word budget; Stage 2 speaks concisely.
+   */
+  async generateThoughtAndReply(
+    messages,
+    { maxThoughtTokens = 22, maxNewTokens = 36, conciseBudget = 0, temperature = 0.42, topP = 0.92 } = {},
+  ) {
+    if (!this.cotEnabled) {
+      const reply = await this.generateReply(messages, { maxNewTokens, temperature, topP });
+      return { thought: "", reply };
+    }
+    const lastUser = String((messages || []).filter((m) => m.role === "user").pop()?.content || "").trim();
+    if (this.isBootstrap) {
+      const reply = await this.generateReply(messages, { maxNewTokens, temperature, topP });
+      const budgetNote = conciseBudget > 0 ? ` (≤${conciseBudget} words)` : "";
+      const thought = `Cue: "${lastUser.slice(0, 68)}${lastUser.length > 68 ? "…" : ""}" -> plan concise spoken reply${budgetNote}.`;
+      return { thought, reply };
+    }
+    const thoughtMsgs = [
+      ...messages,
+      {
+        role: "system",
+        content: "Think step-by-step in one brief inner reasoning note before speaking aloud.",
+      },
+    ];
+    let thought = (await this.generateReply(thoughtMsgs, {
+      maxNewTokens: maxThoughtTokens,
+      temperature: Math.max(0.15, temperature * 0.85),
+      topP,
+    })).trim();
+    if (!thought) {
+      thought = conciseBudget > 0
+        ? `Plan concise answer in ≤${conciseBudget} words.`
+        : "Formulate direct, natural response.";
+    }
+    const budgetCue = conciseBudget > 0
+      ? ` Now give ONLY your final spoken answer in at most ${conciseBudget} words.`
+      : " Now give ONLY your concise final spoken answer.";
+    const replyMsgs = [
+      ...messages,
+      {
+        role: "system",
+        content: `Inner Chain-of-Thought: ${thought}${budgetCue}`,
+      },
+    ];
+    const reply = await this.generateReply(replyMsgs, { maxNewTokens, temperature, topP });
+    return { thought, reply };
+  }
+
   _bootstrapFriendlyReply(userText) {
     const low = userText.toLowerCase();
     if (low.includes("simon says")) {
@@ -2096,14 +2218,499 @@ export class KinderaBrowserEngine {
       this.editAnchors.clear();
       this.tensors[this.w2Key].set(this.anchorW2);
       this.tensors["out0.Wo"].set(this.anchorWo);
-    } else if (name && this.editAnchors.has(name)) {
-      this.tensors[name].set(this.editAnchors.get(name));
-      this.editAnchors.delete(name);
-      reverted.push(name);
+      if (this.tensors["motor0.Wm"] && this.anchorMotor) this.tensors["motor0.Wm"].set(this.anchorMotor);
+      reverted.push(this.w2Key, "out0.Wo");
+    } else if (name) {
+      if (this.editAnchors.has(name)) {
+        this.tensors[name].set(this.editAnchors.get(name));
+        this.editAnchors.delete(name);
+        reverted.push(name);
+      } else if (name === "out0.Wo") {
+        this.tensors["out0.Wo"].set(this.anchorWo);
+        reverted.push(name);
+      } else if (name === this.w2Key) {
+        this.tensors[this.w2Key].set(this.anchorW2);
+        reverted.push(name);
+      } else if (name === "motor0.Wm" && this.anchorMotor) {
+        this.tensors["motor0.Wm"].set(this.anchorMotor);
+        reverted.push(name);
+      }
     }
+    for (const rk of reverted) this.staticTensorStats.delete(rk);
+    this.kvCachedIds = [];
     this._rebuildLayerViews();
-    if (this.gpu) this.gpu.syncPlasticWeights(this.tensors, this.spec.NL);
+    if (this.gpu) this.gpu.syncTensorKeys(this.tensors, this.woFlatByLayer, reverted);
     this._captureProbe('"You are Lily, you like to play." said James.\n"');
-    return { ok: true, reverted, update_count: this.updateCount };
+    return { ok: true, reverted: [...new Set(reverted)], update_count: this.updateCount };
+  }
+
+  /**
+   * Direct Neuron-to-VRM Motor Readout & Online Policy-Gradient Trainer (`motor0.Wm [14, DM]`).
+   */
+  predictMotorGesture(cueText = "") {
+    const Wm = this.tensors["motor0.Wm"];
+    if (!Wm || !this.motorGestureKeys) return null;
+    const M = this.motorGestureKeys.length;
+    const { DM, V } = this.spec;
+    let nf = this.lastNf;
+    if (cueText) {
+      const Em = this.tensors["embed0.Em"];
+      const ids = this.tokenizer.encode(" " + cueText).slice(-24);
+      const h = new Float32Array(DM);
+      for (const tid of ids) {
+        const off = (tid % V) * DM;
+        for (let d = 0; d < DM; d++) h[d] += Em[off + d] / Math.max(1, ids.length);
+      }
+      nf = layerNormF32(h, 0, DM);
+    }
+    if (!nf) return null;
+    const lg = matVecF32(Wm, nf, M, DM);
+    let mx = -1e30, bestIdx = 0;
+    for (let m = 0; m < M; m++) {
+      if (lg[m] > mx) { mx = lg[m]; bestIdx = m; }
+    }
+    let se = 0.0;
+    for (let m = 0; m < M; m++) se += Math.exp(lg[m] - mx);
+    return {
+      index: bestIdx,
+      gesture: this.motorGestureKeys[bestIdx],
+      prob: Number((Math.exp(lg[bestIdx] - mx) / Math.max(1e-12, se)).toFixed(4)),
+    };
+  }
+
+  trainMotorHead(targetGesture, reward = 2.0, cueText = "", lr = 0.085) {
+    const Wm = this.tensors["motor0.Wm"];
+    if (!Wm || !this.motorGestureKeys) return { ok: false };
+    const tgtIdx = this.motorGestureKeys.indexOf(targetGesture);
+    if (tgtIdx < 0) return { ok: false };
+    if (!this.editAnchors.has("motor0.Wm")) {
+      this.editAnchors.set("motor0.Wm", this.anchorMotor ? this.anchorMotor.slice() : Wm.slice());
+    }
+    const M = this.motorGestureKeys.length;
+    const { DM, V } = this.spec;
+    let nf = this.lastNf;
+    if (cueText || !nf) {
+      const Em = this.tensors["embed0.Em"];
+      const ids = this.tokenizer.encode(" " + (cueText || targetGesture)).slice(-24);
+      const h = new Float32Array(DM);
+      for (const tid of ids) {
+        const off = (tid % V) * DM;
+        for (let d = 0; d < DM; d++) h[d] += Em[off + d] / Math.max(1, ids.length);
+      }
+      nf = layerNormF32(h, 0, DM);
+    }
+    const lg = matVecF32(Wm, nf, M, DM);
+    let mx = -1e30;
+    for (let m = 0; m < M; m++) if (lg[m] > mx) mx = lg[m];
+    const probs = new Float32Array(M);
+    let se = 0.0;
+    for (let m = 0; m < M; m++) { probs[m] = Math.exp(lg[m] - mx); se += probs[m]; }
+    for (let m = 0; m < M; m++) probs[m] /= Math.max(1e-12, se);
+    const stepScale = lr * Math.min(2.5, Math.max(0.25, Math.abs(reward) / 4.0));
+    for (let m = 0; m < M; m++) {
+      const g = ((m === tgtIdx ? 1.0 : 0.0) - probs[m]) * stepScale;
+      const base = m * DM;
+      for (let d = 0; d < DM; d++) Wm[base + d] += g * nf[d];
+    }
+    this.staticTensorStats.delete("motor0.Wm");
+    return { ok: true, gesture: targetGesture, pred: this.predictMotorGesture(cueText) };
+  }
+
+  /**
+   * Weight Filter Lab (`POST /weights/filter`) — Sharpen (`strength > 0`) or Dull (`strength < 0`) weight tensors!
+   *
+   * Supported filter families:
+   *   1. `contrast`  — Permutation-invariant Power-Law Contrast `sign(w) * |w|^γ` (`γ = exp(1.35 * strength)`).
+   *   2. `spectral`  — Permutation-invariant Cubic Singular-Value Filter `W + α * W (W^T W) / σ_max^2`.
+   *   3. `spatial`   — 2D Spatial Unsharp Mask (`strength > 0`) or 2D Separable Gaussian Blur (`strength < 0`).
+   *   4. `threshold` — Soft-Threshold Sparsity Gate (`strength > 0` prunes weak `< τ·σ` noise; `strength < 0` lifts floor).
+   */
+  applyWeightFilter({
+    name = "",
+    filter = "contrast",
+    strength = 0.45,
+    radius = 2,
+    scope = "tensor",
+    preserveNorm = true,
+  } = {}) {
+    const s = Math.max(-1.0, Math.min(1.0, Number(strength ?? 0)));
+    const fKind = String(filter || "contrast").toLowerCase();
+    const sc = String(scope || "tensor").toLowerCase();
+    const nl = this.spec.NL;
+
+    // Resolve target parameter tensor keys from `scope`
+    let targetKeys = [];
+    if (sc === "all_ffn") {
+      targetKeys = Object.keys(this.tensors).filter((k) => /^ffn\d+\.(W1|W2)$/.test(k));
+    } else if (sc === "all_attn") {
+      targetKeys = Object.keys(this.tensors).filter((k) => /^attn\d+\.(Wq|Wk|Wv|Wo)$/.test(k));
+    } else if (sc === "layer") {
+      const cls = this._classifyTensorName(name);
+      const b = cls.layer >= 0 ? cls.layer : nl - 1;
+      targetKeys = Object.keys(this.tensors).filter((k) => k.startsWith(`attn${b}.`) || k.startsWith(`ffn${b}.W`));
+    } else if (name && this.tensors[name]) {
+      targetKeys = [name];
+    } else {
+      return { ok: false, error: `Select a parameter tensor (activation tensors like ${name || "act*"} are read-only)` };
+    }
+    if (!targetKeys.length) {
+      return { ok: false, error: `No editable weight tensors matched scope '${sc}'` };
+    }
+    if (Math.abs(s) < 1e-6) {
+      return { ok: true, noop: true, filtered_tensors: [], update_count: this.updateCount };
+    }
+
+    const computeMoments = (arr) => {
+      let sq = 0.0, fourth = 0.0, nearZero = 0;
+      const n = Math.max(1, arr.length);
+      for (let i = 0; i < arr.length; i++) {
+        const v = arr[i];
+        const v2 = v * v;
+        sq += v2;
+        fourth += v2 * v2;
+      }
+      const rms = Math.sqrt(sq / n);
+      const eps = Math.max(1e-8, rms * 0.15);
+      for (let i = 0; i < arr.length; i++) {
+        if (Math.abs(arr[i]) < eps) nearZero++;
+      }
+      const kurt = sq > 1e-16 ? (fourth / n) / Math.pow(sq / n, 2) : 3.0;
+      return { frob: Math.sqrt(sq), rms, kurtosis: kurt, sparsityPct: (100.0 * nearZero) / n };
+    };
+
+    const filter2d = (mat, rows, cols) => {
+      const out = new Float32Array(mat.length);
+      if (fKind === "contrast") {
+        let maxAbs = 1e-8;
+        for (let i = 0; i < mat.length; i++) {
+          const a = Math.abs(mat[i]);
+          if (a > maxAbs) maxAbs = a;
+        }
+        const gamma = Math.exp(1.35 * s); // s=+1 -> γ=3.86 (sharp winner-take-all), s=-1 -> γ=0.26 (flat dull)
+        for (let i = 0; i < mat.length; i++) {
+          const v = mat[i];
+          out[i] = (v >= 0 ? 1 : -1) * maxAbs * Math.pow(Math.abs(v) / maxAbs, gamma);
+        }
+        return out;
+      }
+
+      if (fKind === "threshold") {
+        let sq = 0.0;
+        for (let i = 0; i < mat.length; i++) sq += mat[i] * mat[i];
+        const rms = Math.sqrt(sq / Math.max(1, mat.length));
+        if (s > 0) {
+          const tau = s * 1.25 * rms;
+          for (let i = 0; i < mat.length; i++) {
+            const v = mat[i];
+            const av = Math.abs(v);
+            out[i] = av <= tau ? 0.0 : (v >= 0 ? av - tau : -(av - tau));
+          }
+        } else {
+          const lift = Math.abs(s) * 0.45 * rms;
+          for (let i = 0; i < mat.length; i++) {
+            const v = mat[i];
+            out[i] = (v >= 0 ? 1 : -1) * (Math.abs(v) + lift) / (1.0 + Math.abs(s) * 0.65);
+          }
+        }
+        return out;
+      }
+
+      if (fKind === "spectral" && rows >= 2 && cols >= 2) {
+        // Fast 5-step power iteration for dominant singular value σ_max, then cubic SV polynomial `W + α * W(W^T W)/σ_max^2`
+        let u = new Float32Array(cols);
+        for (let c = 0; c < cols; c++) u[c] = Math.sin((c + 1) * 7.13);
+        let sigmaSq = 1.0;
+        const Wu = new Float32Array(rows);
+        for (let it = 0; it < 5; it++) {
+          let un = 0.0;
+          for (let c = 0; c < cols; c++) un += u[c] * u[c];
+          un = 1.0 / Math.max(1e-12, Math.sqrt(un));
+          for (let c = 0; c < cols; c++) u[c] *= un;
+          for (let r = 0; r < rows; r++) {
+            let acc = 0.0;
+            const b = r * cols;
+            for (let c = 0; c < cols; c++) acc += mat[b + c] * u[c];
+            Wu[r] = acc;
+          }
+          const nextU = new Float32Array(cols);
+          for (let r = 0; r < rows; r++) {
+            const wv = Wu[r];
+            const b = r * cols;
+            for (let c = 0; c < cols; c++) nextU[c] += mat[b + c] * wv;
+          }
+          let nSq = 0.0;
+          for (let c = 0; c < cols; c++) nSq += nextU[c] * nextU[c];
+          sigmaSq = Math.max(1e-12, Math.sqrt(nSq));
+          u = nextU;
+        }
+        // If matrix is huge (> 4M elements), apply rank-8 Randomized Subspace Spectral Filter in O(8 * R * C)!
+        const K = Math.min(12, rows, cols);
+        const basis = [];
+        let curV = u;
+        for (let k = 0; k < K; k++) {
+          // Orthogonalize against previous basis vectors
+          const vk = Float32Array.from(curV);
+          for (const prev of basis) {
+            let dot = 0.0;
+            for (let c = 0; c < cols; c++) dot += vk[c] * prev.v[c];
+            for (let c = 0; c < cols; c++) vk[c] -= dot * prev.v[c];
+          }
+          let vn = 0.0;
+          for (let c = 0; c < cols; c++) vn += vk[c] * vk[c];
+          vn = Math.sqrt(vn);
+          if (vn < 1e-9) break;
+          for (let c = 0; c < cols; c++) vk[c] /= vn;
+          const uk = new Float32Array(rows);
+          let skSq = 0.0;
+          for (let r = 0; r < rows; r++) {
+            let acc = 0.0;
+            const b = r * cols;
+            for (let c = 0; c < cols; c++) acc += mat[b + c] * vk[c];
+            uk[r] = acc;
+            skSq += acc * acc;
+          }
+          basis.push({ v: vk, wv: uk, svSq: skSq });
+          // Seed next vector deterministically and run 2 power steps in residual
+          curV = new Float32Array(cols);
+          for (let c = 0; c < cols; c++) curV[c] = Math.cos((c + 1) * (k + 2) * 3.71);
+          for (let p = 0; p < 2; p++) {
+            for (const prev of basis) {
+              let d = 0.0;
+              for (let c = 0; c < cols; c++) d += curV[c] * prev.v[c];
+              for (let c = 0; c < cols; c++) curV[c] -= d * prev.v[c];
+            }
+            const tmpR = new Float32Array(rows);
+            for (let r = 0; r < rows; r++) {
+              let acc = 0.0;
+              const b = r * cols;
+              for (let c = 0; c < cols; c++) acc += mat[b + c] * curV[c];
+              tmpR[r] = acc;
+            }
+            const nxt = new Float32Array(cols);
+            for (let r = 0; r < rows; r++) {
+              const b = r * cols;
+              const tv = tmpR[r];
+              for (let c = 0; c < cols; c++) nxt[c] += mat[b + c] * tv;
+            }
+            curV = nxt;
+          }
+        }
+        out.set(mat);
+        const alpha = s > 0 ? s * 1.45 : s * 0.78;
+        const maxSvSq = Math.max(1e-12, basis[0]?.svSq || sigmaSq);
+        for (const comp of basis) {
+          const weight = alpha * (comp.svSq / maxSvSq);
+          for (let r = 0; r < rows; r++) {
+            const scaleR = weight * comp.wv[r];
+            const b = r * cols;
+            for (let c = 0; c < cols; c++) out[b + c] += scaleR * comp.v[c];
+          }
+        }
+        return out;
+      }
+
+      // Default / `spatial`: Separable 2D Gaussian Blur (`G_r * G_c * W`), then Blur (`s < 0`) or Unsharp Mask (`s > 0`)
+      const rad = Math.max(1, Math.min(8, Math.round(Number(radius || 2))));
+      const sig = Math.max(0.65, rad * 0.65);
+      const ker = new Float32Array(2 * rad + 1);
+      let kSum = 0.0;
+      for (let d = -rad; d <= rad; d++) {
+        const kv = Math.exp(-(d * d) / (2 * sig * sig));
+        ker[d + rad] = kv;
+        kSum += kv;
+      }
+      for (let i = 0; i < ker.length; i++) ker[i] /= kSum;
+
+      const tmp = new Float32Array(mat.length);
+      for (let r = 0; r < rows; r++) {
+        const b = r * cols;
+        for (let c = 0; c < cols; c++) {
+          let acc = 0.0;
+          for (let d = -rad; d <= rad; d++) {
+            const cc = Math.max(0, Math.min(cols - 1, c + d));
+            acc += mat[b + cc] * ker[d + rad];
+          }
+          tmp[b + c] = acc;
+        }
+      }
+      const blurred = new Float32Array(mat.length);
+      if (rows > 1) {
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            let acc = 0.0;
+            for (let d = -rad; d <= rad; d++) {
+              const rr = Math.max(0, Math.min(rows - 1, r + d));
+              acc += tmp[rr * cols + c] * ker[d + rad];
+            }
+            blurred[r * cols + c] = acc;
+          }
+        }
+      } else {
+        blurred.set(tmp);
+      }
+
+      if (s < 0) {
+        const blend = Math.abs(s);
+        for (let i = 0; i < mat.length; i++) out[i] = (1.0 - blend) * mat[i] + blend * blurred[i];
+      } else {
+        const gain = s * 1.85;
+        for (let i = 0; i < mat.length; i++) out[i] = mat[i] + gain * (mat[i] - blurred[i]);
+      }
+      return out;
+    };
+
+    let primaryStats = null;
+    let totalDeltaSq = 0.0;
+    let woTouched = false;
+
+    for (const k of targetKeys) {
+      const arr = this.tensors[k];
+      const sh = this.shapes[k];
+      if (!arr || !sh) continue;
+      if (!this.editAnchors.has(k)) {
+        const baseAnc = k === "out0.Wo" ? this.anchorWo : (k === this.w2Key ? this.anchorW2 : arr);
+        this.editAnchors.set(k, baseAnc.slice());
+      }
+      const before = computeMoments(arr);
+      if (sh.length === 3) {
+        const [nh, rDim, cDim] = sh;
+        const slSz = rDim * cDim;
+        for (let h = 0; h < nh; h++) {
+          const sub = arr.subarray(h * slSz, (h + 1) * slSz);
+          const subBefore = computeMoments(sub);
+          const fil = filter2d(sub, rDim, cDim);
+          if (preserveNorm) {
+            const subAfter = computeMoments(fil);
+            if (subAfter.frob > 1e-12 && subBefore.frob > 1e-12) {
+              const scF = subBefore.frob / subAfter.frob;
+              for (let i = 0; i < fil.length; i++) fil[i] *= scF;
+            }
+          }
+          sub.set(fil);
+        }
+      } else {
+        const rows = sh.length === 1 ? 1 : sh[0];
+        const cols = sh.length === 1 ? sh[0] : sh[1];
+        const fil = filter2d(arr, rows, cols);
+        if (preserveNorm) {
+          const afterRaw = computeMoments(fil);
+          if (afterRaw.frob > 1e-12 && before.frob > 1e-12) {
+            const scF = before.frob / afterRaw.frob;
+            for (let i = 0; i < fil.length; i++) fil[i] *= scF;
+          }
+        }
+        arr.set(fil);
+      }
+
+      const after = computeMoments(arr);
+      const anc = this.editAnchors.get(k);
+      let dSq = 0.0, dot = 0.0, aSq = 0.0, cSq = 0.0;
+      for (let i = 0; i < arr.length; i++) {
+        const dv = arr[i] - anc[i];
+        dSq += dv * dv;
+        dot += arr[i] * anc[i];
+        cSq += arr[i] * arr[i];
+        aSq += anc[i] * anc[i];
+      }
+      totalDeltaSq += dSq;
+      if (k.startsWith("attn") && k.endsWith(".Wo")) woTouched = true;
+      this.staticTensorStats.delete(k);
+
+      if (k === name || !primaryStats) {
+        primaryStats = {
+          tensor: k,
+          frob_before: Number(before.frob.toFixed(5)),
+          frob_after: Number(after.frob.toFixed(5)),
+          kurtosis_before: Number(before.kurtosis.toFixed(3)),
+          kurtosis_after: Number(after.kurtosis.toFixed(3)),
+          sparsity_before_pct: Number(before.sparsityPct.toFixed(2)),
+          sparsity_after_pct: Number(after.sparsityPct.toFixed(2)),
+          cosine_to_anchor: Number((dot / Math.max(1e-12, Math.sqrt(cSq * aSq))).toFixed(5)),
+        };
+      }
+    }
+
+    if (woTouched) this._rebuildLayerViews();
+    if (this.gpu) this.gpu.syncTensorKeys(this.tensors, this.woFlatByLayer, targetKeys);
+    this.kvCachedIds = [];
+    this.updateCount += 1;
+    this.lastReward = s;
+    this.lastActionText = `Filter ${fKind} (${s >= 0 ? "+" : ""}${s.toFixed(2)}) on ${sc === "tensor" ? targetKeys[0] : sc}`;
+    this._captureProbe('"You are Lily, you like to play." said James.\n"');
+
+    return {
+      ok: true,
+      filter: fKind,
+      strength: s,
+      scope: sc,
+      preserve_norm: Boolean(preserveNorm),
+      filtered_tensors: targetKeys,
+      update_count: this.updateCount,
+      delta_norm: Number(Math.sqrt(totalDeltaSq).toFixed(6)),
+      metrics: primaryStats,
+    };
+  }
+
+  /**
+   * Export sparse outer DiLoCo delta (`Δ_i = W_anchor - W_worker`) for WebSocket Swarm synchronization!
+   */
+  exportSparseOuterDelta({ maxTensors = 4 } = {}) {
+    const plasticKeys = ["out0.Wo", this.w2Key];
+    for (const k of this.editAnchors.keys()) {
+      if (!plasticKeys.includes(k) && this.tensors[k]) plasticKeys.push(k);
+    }
+    const deltas = {};
+    let sq = 0.0;
+    for (const k of plasticKeys.slice(0, maxTensors)) {
+      const cur = this.tensors[k];
+      const anc = this.editAnchors.get(k) || (k === "out0.Wo" ? this.anchorWo : (k === this.w2Key ? this.anchorW2 : null));
+      if (!cur || !anc || cur.length !== anc.length) continue;
+      const d = new Float32Array(cur.length);
+      let kSq = 0.0;
+      for (let i = 0; i < cur.length; i++) {
+        const diff = anc[i] - cur[i];
+        d[i] = diff;
+        kSq += diff * diff;
+      }
+      if (kSq > 1e-14) {
+        deltas[k] = d;
+        sq += kSq;
+      }
+    }
+    return {
+      model: this.canonicalModelId(),
+      parameters: this.paramCount,
+      shapes: Object.fromEntries(Object.keys(deltas).map((k) => [k, this.shapes[k]])),
+      deltas,
+      l2Norm: Math.sqrt(sq),
+      localUpdates: this.updateCount,
+    };
+  }
+
+  /**
+   * Apply verified outer-Nesterov DiLoCo consensus weights (`theta_next = theta_anchor - consensusDelta`)
+   * and advance local anchors to the new global round!
+   */
+  applyOuterConsensusDelta(consensusDeltas, { eta = 0.7 } = {}) {
+    const touched = [];
+    for (const [k, deltaArr] of Object.entries(consensusDeltas || {})) {
+      const cur = this.tensors[k];
+      if (!cur || cur.length !== deltaArr.length) continue;
+      const base = this.editAnchors.get(k) || (k === "out0.Wo" ? this.anchorWo : (k === this.w2Key ? this.anchorW2 : cur));
+      for (let i = 0; i < cur.length; i++) {
+        cur[i] = base[i] - eta * deltaArr[i];
+      }
+      if (k === "out0.Wo") this.anchorWo.set(cur);
+      else if (k === this.w2Key) this.anchorW2.set(cur);
+      if (this.editAnchors.has(k)) this.editAnchors.set(k, cur.slice());
+      this.staticTensorStats.delete(k);
+      touched.push(k);
+    }
+    if (touched.length) {
+      if (touched.some((k) => k.endsWith(".Wo") && k.startsWith("attn"))) this._rebuildLayerViews();
+      if (this.gpu) this.gpu.syncTensorKeys(this.tensors, this.woFlatByLayer, touched);
+      this.kvCachedIds = [];
+    }
+    return { ok: true, applied_tensors: touched };
   }
 }

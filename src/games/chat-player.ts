@@ -63,8 +63,17 @@ function readLiveSocialSnapshot(): SocialCircleSnapshot {
 export interface DirectChatTurn {
   speaker: "user" | "lily" | "system";
   text: string;
+  thought?: string;
   ts: number;
   delta?: number;
+}
+
+let globalCotEnabled = true;
+export function setGlobalCotEnabled(enabled: boolean): void {
+  globalCotEnabled = Boolean(enabled);
+}
+export function isGlobalCotEnabled(): boolean {
+  return globalCotEnabled;
 }
 
 export interface DirectChatState {
@@ -256,15 +265,48 @@ class DirectChatController {
         else if (t.speaker === "lily") apiMessages.push({ role: "assistant", content: t.text });
       }
 
+      let lilyThought = "";
+      if (globalCotEnabled) {
+        try {
+          const cotResp = await fetch(`${bbtBaseUrl()}/chat/completions`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: "bigger-lily-202m",
+              messages: [
+                ...apiMessages,
+                { role: "user", content: "Think quietly step by step in one short sentence about how you want to answer." },
+              ],
+              temperature: 0.36,
+              top_p: 0.90,
+              max_tokens: 26,
+              stream: false,
+            }),
+          });
+          if (cotResp.ok) {
+            const cotData = (await cotResp.json()) as { choices?: Array<{ message?: { content?: string } }> };
+            lilyThought = String(cotData.choices?.[0]?.message?.content || "").replace(/\s+/g, " ").trim();
+          }
+        } catch { /* fallback to direct reply */ }
+      }
+
+      const finalMessages = lilyThought
+        ? [
+            ...apiMessages,
+            { role: "assistant", content: `(Thinking: ${lilyThought})` },
+            { role: "user", content: "Now speak your concise, natural reply directly to me." },
+          ]
+        : apiMessages;
+
       const resp = await fetch(`${bbtBaseUrl()}/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model: "bigger-lily-202m",
-          messages: apiMessages,
+          messages: finalMessages,
           temperature: 0.72,
           top_p: 0.92,
-          max_tokens: 56,
+          max_tokens: 48,
           stream: false,
         }),
       });
@@ -344,7 +386,7 @@ class DirectChatController {
         void applyGameRewardWeightUpdate(rPen, reply, 3.8e-4, "", repFactor);
       }
 
-      this.turns.push({ speaker: "lily", text: reply, ts: Date.now(), delta: repDelta });
+      this.turns.push({ speaker: "lily", text: reply, thought: lilyThought || undefined, ts: Date.now(), delta: repDelta });
       if (oovNote) {
         this.turns.push({ speaker: "system", text: oovNote, ts: Date.now() });
       }

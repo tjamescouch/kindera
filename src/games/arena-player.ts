@@ -24,6 +24,7 @@ import { bodyStream } from "../body-stream.js";
 import { estimateSpeechDurationMs } from "../local-voice.js";
 import { inferAffect } from "../tools/affect-infer.js";
 import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech-bridge.js";
+import { isGlobalCotEnabled } from "./chat-player.js";
 import { getSystemPrompt } from "./system-prompt-store.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
@@ -1048,6 +1049,38 @@ class ArenaGameController {
     }
   }
 
+  /** Optional Stage-1 silent Chain-of-Thought scratchpad before Lily speaks her graded concise answer! */
+  private async generateLilyThoughtScratchpad(userHint?: string): Promise<string> {
+    const baseUrl = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+    const lastPartner = [...(this.state.transcript || [])].reverse().find((t) => t.speaker === "sam" || t.speaker === "twin");
+    const cue = String(lastPartner?.text || userHint || this.state.title || "").slice(0, 280);
+    if (!cue) return "";
+    try {
+      const r = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "bigger-lily-202m",
+          stream: false,
+          temperature: 0.32,
+          top_p: 0.88,
+          max_tokens: 24,
+          messages: [
+            { role: "user", content: `${cue}\nThink quietly step by step in one short sentence to find the exact concise answer.` },
+          ],
+        }),
+      });
+      if (!r.ok) return "";
+      const d = (await r.json()) as any;
+      return String(d?.choices?.[0]?.message?.content || "")
+        .replace(/^["']+|["']+$/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    } catch {
+      return "";
+    }
+  }
+
   /** Step one voiced turn (Sam in `Reed`, Lily in `Ava (Premium)` + 3D lip-sync, Referee in `Daniel`). */
   async step(userHint?: string): Promise<ArenaGameState> {
     if (this.zipping) {
@@ -1086,9 +1119,15 @@ class ArenaGameController {
       this.emitState();
 
       let lilyUtterance = "";
+      let lilyThought = "";
       if (this.state.currentPlayer === "lily" && process.env.KINDERA_MUTE !== "1") {
         publishAvatarMood({ curiosity: 0.72, calm: 0.35 }, "curiosity", "inward", "tilted", 8);
-        lilyUtterance = await this.generateBiggerLilyLine(userHint);
+        if (isGlobalCotEnabled()) {
+          lilyThought = await this.generateLilyThoughtScratchpad(userHint);
+        }
+        lilyUtterance = await this.generateBiggerLilyLine(
+          lilyThought ? `${userHint || ""} (Your silent reasoning: ${lilyThought} — now give ONLY the short concise answer!)`.trim() : userHint,
+        );
       }
       if (this.matchGeneration !== stepGen || this.state.gameKey !== stepKey) {
         return this.state;
@@ -1117,6 +1156,7 @@ class ArenaGameController {
       const snap = await this.sendReq({
         op: "step_match",
         lily_utterance: lilyUtterance,
+        lily_thought: lilyThought,
         user_hint: userHint || "",
       });
       if (this.matchGeneration !== stepGen || this.state.gameKey !== stepKey) {
