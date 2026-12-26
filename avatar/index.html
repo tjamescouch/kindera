@@ -558,7 +558,79 @@
   .zw-lbl { color: #fbbf24; font-weight: 600; min-width: 92px; }
   .z-dm-hdr { color: #fcd34d; font-size: 11.5px; font-weight: 600; margin-bottom: 4px; letter-spacing: .03em; }
   .z-pill { background: rgba(20,56,51,.55); border: 1px solid #1c524b; padding: 2px 9px; border-radius: 999px; }
-  .z-score { color: #fde68a; border-color: rgba(251,191,36,.45); background: rgba(55,40,10,.45); font-weight: 600; }
+  .z-score {
+    color: #fde68a; border-color: rgba(251,191,36,.45); background: rgba(55,40,10,.45); font-weight: 700;
+    transition: transform 0.18s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+  }
+  .z-score.pulse-pos {
+    border-color: #34d399; color: #ecfdf5; background: rgba(6, 95, 70, 0.72);
+    box-shadow: 0 0 16px rgba(16, 185, 129, 0.62); transform: scale(1.10);
+  }
+  .z-score.pulse-neg {
+    border-color: #f87171; color: #ffe4e6; background: rgba(127, 29, 29, 0.75);
+    box-shadow: 0 0 16px rgba(239, 68, 68, 0.62); transform: scale(1.10);
+  }
+  /* Center-Screen Floating Points Pop-Up Animation */
+  #points-popup-stage {
+    position: fixed; inset: 0; pointer-events: none; z-index: 95; overflow: hidden;
+  }
+  .pts-popup {
+    position: absolute; left: calc(50% + var(--pop-dx, 0px)); top: calc(46% + var(--pop-dy, 0px));
+    transform: translate(-50%, -50%);
+    display: inline-flex; flex-direction: column; align-items: center; gap: 3px;
+    padding: 9px 20px 10px; border-radius: 14px;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    user-select: none; white-space: nowrap; will-change: transform, opacity;
+  }
+  .pts-popup-main {
+    font-weight: 900; letter-spacing: 0.03em; line-height: 1.05;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92), 0 0 22px currentColor;
+  }
+  .pts-popup-sub {
+    font-size: 11px; font-weight: 800; letter-spacing: 0.11em; text-transform: uppercase;
+    opacity: 0.94; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  }
+  .pts-popup.win {
+    background: radial-gradient(circle at 50% 25%, rgba(16, 185, 129, 0.44), rgba(6, 48, 38, 0.88));
+    border: 2px solid #34d399;
+    box-shadow: 0 0 34px rgba(16, 185, 129, 0.58), 0 12px 30px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    animation: ptsPopRise 1.48s cubic-bezier(0.18, 0.88, 0.32, 1) forwards;
+  }
+  .pts-popup.win .pts-popup-main { font-size: 38px; color: #fef08a; }
+  .pts-popup.win .pts-popup-sub { color: #a7f3d0; }
+  .pts-popup.partial {
+    background: radial-gradient(circle at 50% 25%, rgba(56, 189, 248, 0.40), rgba(8, 38, 56, 0.88));
+    border: 1.8px solid #38bdf8;
+    box-shadow: 0 0 28px rgba(56, 189, 248, 0.50), 0 10px 26px rgba(0, 0, 0, 0.70), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    animation: ptsPopRise 1.36s cubic-bezier(0.18, 0.88, 0.32, 1) forwards;
+  }
+  .pts-popup.partial .pts-popup-main { font-size: 32px; color: #a5f3fc; }
+  .pts-popup.partial .pts-popup-sub { color: #bae6fd; }
+  .pts-popup.loss {
+    background: radial-gradient(circle at 50% 25%, rgba(239, 68, 68, 0.48), rgba(69, 10, 18, 0.90));
+    border: 2px solid #f87171;
+    box-shadow: 0 0 34px rgba(239, 68, 68, 0.60), 0 12px 30px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    animation: ptsPopShakeDrop 1.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  .pts-popup.loss .pts-popup-main { font-size: 36px; color: #fecdd3; }
+  .pts-popup.loss .pts-popup-sub { color: #fda4af; }
+  @keyframes ptsPopRise {
+    0%   { opacity: 0; transform: translate(-50%, -35%) scale(0.38); }
+    15%  { opacity: 1; transform: translate(-50%, -54%) scale(1.16); }
+    28%  { opacity: 1; transform: translate(-50%, -58%) scale(1.00); }
+    74%  { opacity: 0.96; transform: translate(-50%, -108%) scale(1.00); }
+    100% { opacity: 0; transform: translate(-50%, -142%) scale(0.92); }
+  }
+  @keyframes ptsPopShakeDrop {
+    0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.42); }
+    12%  { opacity: 1; transform: translate(calc(-50% - 9px), -52%) scale(1.14); }
+    20%  { opacity: 1; transform: translate(calc(-50% + 9px), -52%) scale(1.08); }
+    28%  { opacity: 1; transform: translate(calc(-50% - 5px), -50%) scale(1.02); }
+    36%  { opacity: 1; transform: translate(-50%, -50%) scale(1.00); }
+    76%  { opacity: 0.95; transform: translate(-50%, -20%) scale(0.99); }
+    100% { opacity: 0; transform: translate(-50%, 10%) scale(0.90); }
+  }
   #zork-log {
     flex: 1 1 0%; min-height: 0; overflow-y: scroll; overscroll-behavior: contain;
     padding: 14px 16px; display: flex; flex-direction: column; gap: 11px;
@@ -651,6 +723,7 @@
 </head>
 <body>
 <div id="hud">kindera · <span id="hud-state">…</span></div>
+<div id="points-popup-stage" aria-live="polite" aria-atomic="true"></div>
 <div id="yt-play-overlay" role="button" tabindex="0" aria-label="Play">
   <button id="yt-play-btn" type="button" aria-label="Play">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l11.02-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z"/></svg>
@@ -3621,6 +3694,63 @@ function drawDivergingMatrix(canvas, mat, palette = "signed") {
 
 let latestRlHistory = [];
 let rlHoverIdx = -1;
+let ptsPopupBootSettledAt = Date.now() + 900;
+let ptsPopupStaggerIdx = 0;
+let lastDirectPointsPopupMs = 0;
+let lastZipPointsPopupMs = 0;
+let lastRlEvalPopupU = -1;
+let scorePulseTimer = null;
+
+function pulseHeaderScorePill(delta) {
+  if (!zScore || !delta) return;
+  zScore.classList.remove("pulse-pos", "pulse-neg");
+  void zScore.offsetWidth;
+  zScore.classList.add(delta > 0 ? "pulse-pos" : "pulse-neg");
+  if (scorePulseTimer) clearTimeout(scorePulseTimer);
+  scorePulseTimer = setTimeout(() => {
+    zScore.classList.remove("pulse-pos", "pulse-neg");
+  }, 620);
+}
+
+function spawnPointsPopup(deltaPts, subtitle = "", isDirectGameTurn = true) {
+  const num = Number(deltaPts);
+  if (!Number.isFinite(num) || Math.abs(num) < 0.05) return;
+  if (Date.now() < ptsPopupBootSettledAt) return;
+  const stage = document.getElementById("points-popup-stage");
+  if (!stage) return;
+  if (isDirectGameTurn) lastDirectPointsPopupMs = performance.now();
+  pulseHeaderScorePill(num);
+
+  // Keep at most 4 active popups on screen so rapid bursts never clutter
+  while (stage.children.length >= 4) {
+    stage.firstElementChild?.remove();
+  }
+  const el = document.createElement("div");
+  const tier = num >= 7.95 ? "win" : (num > 0 ? "partial" : "loss");
+  el.className = `pts-popup ${tier}`;
+  const slot = (ptsPopupStaggerIdx++) % 3;
+  const dx = slot === 0 ? 0 : (slot === 1 ? -34 : 34);
+  const dy = slot === 0 ? 0 : (slot === 1 ? -16 : 16);
+  el.style.setProperty("--pop-dx", `${dx}px`);
+  el.style.setProperty("--pop-dy", `${dy}px`);
+
+  const rounded = Math.abs(num - Math.round(num)) < 0.06 ? String(Math.round(num)) : num.toFixed(1);
+  const signStr = num > 0 ? `+${rounded}` : rounded;
+  const unitStr = Math.abs(num) === 1 ? "PT" : "PTS";
+  const mainEl = document.createElement("div");
+  mainEl.className = "pts-popup-main";
+  mainEl.textContent = `${signStr} ${unitStr}${num >= 8 ? "!" : ""}`;
+  el.appendChild(mainEl);
+
+  if (subtitle) {
+    const subEl = document.createElement("div");
+    subEl.className = "pts-popup-sub";
+    subEl.textContent = subtitle;
+    el.appendChild(subEl);
+  }
+  stage.appendChild(el);
+  setTimeout(() => { el.remove(); }, 1600);
+}
 
 function classifyRlMoveGrade(delta) {
   const d = Number(delta || 0);
@@ -3816,6 +3946,22 @@ function renderChessRlEvaluation(rl) {
   }
 
   latestRlHistory = Array.isArray(rl.history) ? rl.history : [];
+  if (latestRlHistory.length) {
+    const newest = latestRlHistory[latestRlHistory.length - 1];
+    const uCur = Number(newest?.u ?? -1);
+    if (lastRlEvalPopupU < 0) {
+      lastRlEvalPopupU = uCur;
+    } else if (uCur > lastRlEvalPopupU) {
+      lastRlEvalPopupU = uCur;
+      const nowP = performance.now();
+      const dRl = Number(newest?.d ?? 0);
+      // Fallback pop-up for Corpus study / Sleep distillation / external RL updates when no turn-level popup just fired
+      if (Math.abs(dRl) >= 0.4 && (nowP - lastDirectPointsPopupMs) > 950 && (nowP - lastZipPointsPopupMs) > 550) {
+        lastZipPointsPopupMs = nowP;
+        spawnPointsPopup(dRl, String(newest?.lbl || "RL UPDATE"), false);
+      }
+    }
+  }
   drawRlEvaluationSparkline();
 }
 
@@ -4205,6 +4351,11 @@ function renderChatState(st) {
   zTitle.innerHTML = `💬 DIRECT CHAT WITH LILY <span style="opacity:.6;font-weight:400">(VOICED 3D + LIVE MATRICES)</span>`;
   zRoom.textContent = "💬 Face-to-Face";
   const fb = Number(st.feedbackScore || 0);
+  if (typeof window._lastChatFbScore === "number" && fb !== window._lastChatFbScore) {
+    const fbDiff = fb - window._lastChatFbScore;
+    spawnPointsPopup(fbDiff, fbDiff <= -30 ? "SILENCE FOUL" : (fbDiff > 0 ? "💬 GOOD REPLY" : "💬 OFF-TRACK"), true);
+  }
+  window._lastChatFbScore = fb;
   zScore.textContent = `★ Feedback ${fb >= 0 ? "+" + fb : fb} ΔW`;
   const turns = st.turns || [];
   zMoves.textContent = `Turns: ${turns.length}`;
@@ -4379,6 +4530,44 @@ function renderArenaState(st) {
   zStep.disabled = !!st.thinking;
 
   const turns = st.historyTranscript || st.transcript || [];
+  (() => {
+    const rawTr = Array.isArray(st.transcript) ? st.transcript : [];
+    const zippedNow = Number(stats.episodes_zipped ?? 0);
+    let scoredTurn = null;
+    for (let i = rawTr.length - 1; i >= 0; i--) {
+      const ti = rawTr[i];
+      if (ti && ti.name !== "Round Divider" && Number(ti.delta || 0) !== 0) {
+        scoredTurn = { idx: i, delta: Number(ti.delta), factor: ti.factor, text: ti.text || "" };
+        break;
+      }
+    }
+    const prev = window._arenaPtsTracker;
+    const turnSig = scoredTurn ? `${zippedNow}:${scoredTurn.idx}:${scoredTurn.delta}:${scoredTurn.text.slice(0, 40)}` : "";
+    if (!prev || prev.gk !== gk) {
+      window._arenaPtsTracker = { gk, zipped: zippedNow, signedNet, turnSig, zipAccum: 0 };
+    } else {
+      const zipDiff = zippedNow - prev.zipped;
+      const netDiff = signedNet - prev.signedNet;
+      if (st.zipping || activeZipUI || zipDiff > 1) {
+        prev.zipAccum = (prev.zipAccum || 0) + netDiff;
+        const nowP = performance.now();
+        if (Math.abs(prev.zipAccum) >= 0.5 && ((!st.zipping && !activeZipUI) || (nowP - lastZipPointsPopupMs) >= 420)) {
+          lastZipPointsPopupMs = nowP;
+          spawnPointsPopup(prev.zipAccum, `⚡ ZIP · ${zippedNow.toLocaleString()} GAMES`, true);
+          prev.zipAccum = 0;
+        }
+      } else if (scoredTurn && turnSig !== prev.turnSig) {
+        const dVal = scoredTurn.delta;
+        const fVal = typeof scoredTurn.factor === "number" ? `×${scoredTurn.factor.toFixed(2)} · ` : "";
+        const sub = dVal <= -40 ? `${fVal}SILENCE FOUL` : (dVal >= 8 ? `${fVal}WIN` : (dVal > 0 ? `${fVal}PARTIAL CREDIT` : `${fVal}PENALTY`));
+        spawnPointsPopup(dVal, sub, true);
+        prev.zipAccum = 0;
+      }
+      prev.zipped = zippedNow;
+      prev.signedNet = signedNet;
+      prev.turnSig = turnSig;
+    }
+  })();
   const arenaHtml = turns.map((t) => {
     if (t.name === "Round Divider") {
       return `<div class="z-round-div">${escapeHtml(t.text)}</div>`;
@@ -4475,6 +4664,19 @@ function renderGameState(st) {
   zStep.disabled = !!st.thinking;
 
   const entries = st.entries || [];
+  if (entries.length) {
+    const latestEn = entries[entries.length - 1];
+    const zTurn = Number(latestEn?.turn ?? -1);
+    if (typeof window._lastZorkPtsTurn !== "number") {
+      window._lastZorkPtsTurn = zTurn;
+    } else if (zTurn > window._lastZorkPtsTurn) {
+      window._lastZorkPtsTurn = zTurn;
+      const sd = Number(latestEn.scoreDelta || 0);
+      const pd = Number(latestEn.penaltyDelta || 0);
+      if (sd > 0) spawnPointsPopup(sd, "🗡 ZORK TREASURE", true);
+      else if (pd < 0) spawnPointsPopup(pd, `🗡 ${String(latestEn.penaltyReason || "ZORK PENALTY").toUpperCase()}`, true);
+    }
+  }
   const zorkHtml = entries.map((en) => {
     const lilyHtml = en.lilySpeech
       ? `<div class="z-lily">🔊 <b>Lily:</b> "${escapeHtml(en.lilySpeech)}"</div>`

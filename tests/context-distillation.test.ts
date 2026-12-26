@@ -38,6 +38,12 @@ test("Dashboard preserves large Zip counts (up to 1,000,000), allows T=0.00 gree
   assert.ok(html.includes(".rl-chip.neg.dominant"));
   assert.ok(html.includes('stripEl.classList.toggle("pos-dominant", posDominant)'));
   assert.ok(html.includes('stripEl.classList.toggle("neg-dominant", negDominant)'));
+
+  // 6. Center-screen animated points pop-up stage & spawner wired across Arena, Chat, Zork, and RL updates
+  assert.ok(html.includes('id="points-popup-stage"'));
+  assert.ok(html.includes("function spawnPointsPopup("));
+  assert.ok(html.includes("@keyframes ptsPopRise"));
+  assert.ok(html.includes("@keyframes ptsPopShakeDrop"));
 });
 
 test("DirectChatController avoids overflowing L=128 KV window with static family primer on non-family turns", () => {
