@@ -27,7 +27,7 @@ Switch to the **`Scanner`** view inside the dashboard (or open **`http://localho
 
 ## Checkpoint Audit & Scaling Diagnostics ([`results/`](results/README.md))
 
-See **[`results/README.md`](results/README.md)** for the full 16-plate checkpoint audit comparing Step-0 `202M → 943M` upscaling against DiLoCo Round 39 (`638,976` tokens) and online `ΔW` plasticity:
+See **[`results/README.md`](results/README.md)** for the full 18-plate checkpoint audit comparing Step-0 `202M → 943M` upscaling against DiLoCo Round 39–40 (`~640k` tokens), counterfactual `act0.attn` decomposition, 24-layer `[A B … A] → B` induction-head measurements, and online `ΔW` plasticity:
 
 ![24-Layer Output Scale Genealogy and Empirical Twin-Subspace Activation Divergence](results/images/15_genealogy_and_twin_divergence.png)
 

@@ -1,96 +1,62 @@
-# Weight Inspection & Scaling Audit · `Biggest-Lily` (`943M`, Round 39)
+# Checkpoint Audit, Scaling Genealogy & Attention Analysis · `Biggest-Lily` (`943M`)
 
-This directory records a checkpoint audit of `Biggest-Lily` (`24` layers, `d_model = 1792`, `32` heads, `d_k = 56`, `d_ff = 7168`, `L = 2048`, `V = 4096` BPE) comparing the **Step-0 upscaled checkpoint** (`biggest_lily_943m_init.npz`), **DiLoCo Round 39** (`638,976` tokens trained at `batch = 1, H = 8`), and the **live online plasticity overlay** (`kindera_sleep_consolidated_tensors.npz`), alongside 16 reference plates from the weight viewer (`/weights`) and diagnostic scripts.
+This directory documents an empirical audit of `Biggest-Lily` (`24` layers, `d_model = 1792`, `32` heads, `d_k = 56`, `d_ff = 7168`, `L = 2048`, `V = 4096` byte-level BPE) comparing the **Step-0 upscaled checkpoint** (`biggest_lily_943m_init.npz`), **DiLoCo Round 39–40** (`~640k–655k` tokens trained at `batch = 1, H = 8`), and the **online plasticity overlay** (`kindera_sleep_consolidated_tensors.npz`), across **18 plates** (`14` viewer captures + `4` controlled diagnostic plots).
 
-It separates **construction artifacts** (patterns put into the weights by the upscaling and update rules themselves, which serve only as pipeline sanity checks) from **empirical training measurements** (how much the `943M` model has actually diverged from its `202M` parent).
-
----
-
-## 1. Summary of Findings
-
-1. **The `943M` model has barely departed from its `202M` functional subspace (`8.5%` final-layer twin divergence, worse held-out prose loss).**
-   - At Step 0, `202M → 943M` upscaling matches the `202M` parent's `float64` logits to `2.29 × 10⁻¹⁴`, with `‖h[:896] − h[896:]‖₂ / ‖h‖₂ = 0.00%` at every layer.
-   - After `39` DiLoCo rounds (`638,976` tokens, `~2.5 MB` of mixed procedural/story text at `batch = 1`), twin residual-stream divergence `‖h[:896] − h[896:]‖₂ / ‖h‖₂` reaches only **`3.87%` at `L12` and `8.53%` after `L23`** (`100%` corresponds to orthogonal equal-norm halves).
-   - Over the same 39 rounds, held-out prose cross-entropy **regressed** relative to the `202M` parent (`0.36263` nats/char at Step 0 → `0.38958` at Round 28 → **`0.37641` nats/char at Round 39**, `+0.01378` nats/char worse than Step 0). The four newly interleaved blocks (`L5, L11, L17, L23`) remain at **`0.8%–1.6%`** of base-layer output norm (`‖attn.Wo‖_F = 0.20–0.38` vs. `22.9–29.2`).
-2. **All four scaling rungs (`23M → 104M → 202M → 943M`) remain visibly stratified by output norm—explaining `L22`.**
-   - Plotting `‖attn.Wo‖_F` across all 24 layers (**Plate 15, left**) reveals four discrete strata corresponding to when each block was zero-initialized:
-     - **Rung 1 (`23M` original 8 blocks → `L0, 2, 4, 7, 12, 14, 16, 19`)**: `‖Wo‖_F = 22.92–29.17`, `‖W2‖_F = 38.56–46.41`.
-     - **Rung 2 (`23M → 104M`, 2 zero-init blocks → `L9, L21`)**: `‖Wo‖_F = 8.52, 9.16`, `‖W2‖_F = 23.63, 24.09`.
-     - **Rung 3 (`104M → 202M`, 10 zero-init odd blocks → `L1, 3, 6, 8, 10, 13, 15, 18, 20, 22`)**: `‖Wo‖_F = 5.42–5.48`, `‖W2‖_F = 10.91–11.14`. `L22` (`src = 19` in `202M`) is `4×` smaller than `L0` or `L12` simply because it was a zero-init block from the `104M → 202M` expansion, not because of depth regularization.
-     - **Rung 4 (`202M → 943M`, 4 zero-init blocks → `L5, 11, 17, 23`)**: `‖Wo‖_F = [0.200, 0.222, 0.307, 0.377]` and `‖W2‖_F = [0.745, 0.798, 0.881, 0.843]` (non-monotonic in `W2`, peaking at `L17`; `L23` is additionally touched by online REINFORCE).
-3. **Online plasticity (`ΔW`) is overwhelmingly shaping newline / stop behavior (`'\n'`), not game strategy.**
-   - Cumulative online REINFORCE + sleep consolidation on `out0.Wo` (`‖ΔW‖_F = 1.6485`) has effective stable rank `‖ΔW‖_F² / σ₁² = 1.804` (`70.32%` of energy in the top 5 singular values `1.227, 0.463, 0.289, 0.243, 0.217`).
-   - Decoding the vocabulary axis shows **`token_id = 10` (`'\n'`) has the largest row update (`‖Δw₁₀‖₂ = 0.13956`)**, `1.75×` larger than the next highest BPE piece (`' sle'` at `0.07991`, `' newsp'` `0.07816`, `' teleph'` `0.07689`). In live free generation (**Plate 01**), Lily still emits cross-game prompt fragments and puts `98.0%` readout probability on `'\n'`; the `74% win rate` and `1000000.0 pts (×10000.00)` banner beside it are artifacts of template-constrained scoring and multiplicative `10⁶` point capping during headless `⚡ Zip`.
-4. **High-norm residual channel pairs (`(152, 1048)`, `(584, 1480)`) are ordinary Gaussian maxima—causal ablation shows zero special effect.**
-   - Across `896` independent channel-pair norms, the median maximum of standard normal draws is **`3.166σ`**, and `P(\max_{1..896} Z > 2.835) = 87.2%`. Thus `+2.835σ` at `(152, 1048)` is not an outlier.
-   - Knocking out `(152, 1048)` across all 24 layers on held-out prompts shifts output distributions by **`KL(p_clean ‖ p_ablated) = 0.00250` nats** (`3.81%` top-1 flips), virtually identical to the mean of 24 random twin pairs (**`0.00247 ± 0.00196` nats**, **`z = +0.014σ`**, **Plate 16, right**).
-5. **Visual seams and plaids in the viewer are construction sanity checks, not emergent features.**
-   - The cross-hair seams at `(r = 1024, c = 896)` in `posenc0.P` (**Plate 03**) and `(r = 896, c = 3584)` in `ffn23.W2` (**Plate 11**) confirm where the `L: 1024 → 2048` and `2×` width concatenations were spliced. The orthogonal lines in `out0.Wo (ΔW)` (**Plate 13**) reflect the rank-1 outer-product form $\Delta W = \eta R (e_{\text{tok}} - p) h^\top$ of the REINFORCE rule. Under a tight `±0.15σ` window (**Plate 06**), near-Gaussian weights clip into speckled red/green texture and should not be over-interpreted as structured bands.
+Throughout, **pipeline construction artifacts** (seams, symmetry copies, and rank-1 outer-product lines created directly by the upscaling and REINFORCE equations) are separated from **measured post-upscale training effects**, with explicit Gaussian, random-channel, and counterfactual controls.
 
 ---
 
-## 2. Corrected Twin-Clone Symmetry-Breaking Algebra & Step-0 Weight Diffs
+## 1. Main Conclusions
 
-An earlier draft wrote the `2×` width expansion as a single-perturbation symmetric block $\frac{1}{2}\bigl[\begin{smallmatrix} W+\varepsilon U & W-\varepsilon U \\ W-\varepsilon U & W+\varepsilon U \end{smallmatrix}\bigr]$. That formula would **not** break symmetry: on twin inputs $[h; h]$, both halves would produce identical activations and receive identical gradients forever.
+1. **Both the fresh `202M → 943M` width doubling and the older `23M → 104M` width doubling broke symmetry weakly (`8.6%` and `21.0%` final-layer divergence).**
+   - At Step 0 of `202M → 943M`, `float64` logits match the `202M` parent to `2.29 × 10⁻¹⁴` and `‖h[:896] − h[896:]‖₂ / ‖h‖₂ = 0.00%` across all 24 layers.
+   - After `~640k` tokens (Round 39–40), the fresh Rung-4 twin split `‖h[:896] − h[896:1792]‖₂ / ‖h‖₂` reaches only **`4.20%` at `L12` and `8.61%` after `L23`** (**Plate 15, right**; `100%` = orthogonal equal-norm halves).
+   - More tellingly, measuring the **older Rung-2 twin split inside the same checkpoint** (`‖h[:448] − h[448:896]‖₂ / ‖h[:896]‖₂`, from the earlier `23M → 104M` `448 → 896` width doubling that already completed `104M` and `202M` training) reaches only **`12.79%` at `L12` and `21.04%` after `L23`**, with `L12` attention-map correlation between `H0..7` and `H8..15` still at **`r = 0.9080`** (**Plate 18, left**). Because `perturb_scale = 0.006–0.008` is small relative to base-layer `‖Wo‖_F ≈ 24`, the 32 heads in base layers still operate largely as **`4` near-copies of `Lily-23M`'s original `8` heads**.
+2. **All four historical scaling rungs (`23M → 104M → 202M → 943M`) remain stratified by output norm.**
+   - Unstrided `‖attn.Wo‖_F` across `L0..L23` (**Plate 15, left**) partitions cleanly into four strata:
+     - **Rung 1 (`23M` base, 8 blocks — `L0, 2, 4, 7, 12, 14, 16, 19`)**: `‖Wo‖_F = 22.92–29.17`, `‖W2‖_F = 38.56–46.41`.
+     - **Rung 2 (`23M → 104M` zero-init, 2 blocks — `L9, L21`)**: `‖Wo‖_F = 8.52, 9.16`, `‖W2‖_F = 23.63, 24.09`.
+     - **Rung 3 (`104M → 202M` zero-init, 10 odd blocks — `L1, 3, 6, 8, 10, 13, 15, 18, 20, 22`)**: `‖Wo‖_F = 5.42–5.48`, `‖W2‖_F = 10.91–11.14`. `L22` (`src = 19` in `202M`) is `4×` smaller than `L0` or `L12` because it was zero-initialized in Rung 3, not due to depth regularization.
+     - **Rung 4 (`202M → 943M` zero-init, 4 blocks — `L5, 11, 17, 23`)**: `‖Wo‖_F = [0.222, 0.241, 0.323, 0.393]` (`~1%–1.6%` of Rung 1) and `‖W2‖_F = [0.792, 0.846, 0.933, 0.885]` (non-monotonic in `W2`, peaking at `L17`).
+3. **Rung-4 zero-init output matrices are low-rank (`stable rank 4.2–6.7`), though `±0.15σ` display windowing visually clips them into speckle.**
+   - Against an isotropic `[1792 × 1792]` Gaussian null (Marchenko–Pastur stable rank `‖W‖_F² / σ₁² = 455.9`, base `L12` `attn12.Wo = 86.9`), `attn{5,11,17,23}.Wo` have stable ranks **`5.51, 6.70, 4.47, 4.21`** (`ffn{5,11,17,23}.W2` = **`42.3, 35.4, 30.1, 13.9`** vs. `827.7` Gaussian null). Few outer DiLoCo steps have populated only a small number of singular directions, even though a `±0.15σ` viewer window clips `~88%` of pixels to colormap endpoints (**Plate 06**).
+4. **Held-out prose loss has not improved over the `202M` parent, and online `ΔW` mostly adjusts newline (`'\n'`) stopping.**
+   - Held-out prose cross-entropy started at **`0.36263` nats/char** at Step 0 (`202M` parent), rose (worsened) to **`0.38958`** at Round 28 under `batch = 1` mixed-domain/code updates, and stands at **`0.37641` nats/char** at Round 39 (`+0.01378` nats/char worse than Step 0, **Plate 16, left**).
+   - Online REINFORCE + sleep updates on `out0.Wo` (`‖ΔW‖_F = 1.6485`, stable rank `1.804`, `70.32%` energy in top 5 singular values) are led by **`token_id = 10` (`'\n'`, row `‖Δw₁₀‖₂ = 0.1396`)**, `1.75×` any lexical token (`' sle'` `0.0799`, `' newsp'` `0.0782`, `' teleph'` `0.0769`).
+   - Across all 24 layers on `[A B … A] → B` repeated random 32-token sequences (**Plate 18, right**), peak induction-head mass $\mathbb{E}[P(i, i-31)]$ reaches only **`12.48%` (`L14`) and `10.51%` (`L15`)**, yielding a modest `0.82`-nat second-half copy reduction (`12.18 → 11.36` nats; `+0.31` nats lost when top 6 induction pairs are ablated vs. `-0.21` nats for low-induction controls).
+5. **High-norm residual channel pairs (`(152, 1048)`, `+2.84σ`) are ordinary Gaussian maxima with null causal ablation effect, whereas `act0.attn` diagonals split cleanly under counterfactuals into Positional Shift (`j = i − 1`) vs. Content Self-Affinity (`j = i`) heads.**
+   - Across `896` independent standard-normal draws, the median maximum is `3.166σ` ($P(\max_{1 \le c \le 896} Z_c > 2.835) = 0.872$, i.e. `87.2%`), and ablating `(152, 1048)` across all 24 layers shifts logits by `KL = 0.00250` nats vs. `0.00247 ± 0.00196` nats for 24 random twin pairs (`z = +0.014σ`, **Plate 16, right**).
+   - Conversely, in `act0.attn` (**Plate 17**), zeroing token embeddings (`Em = 0`) vs. zeroing positional encodings (`P = 0` on 64 distinct BPE tokens) cleanly separates `4` **positional previous-token shift quadruplets** ($j = i - 1$, `91.6%–97.5%` mass when `Em = 0`, collapsing to `4.2%–8.3%` when `P = 0`; group ablation `+0.636` nats/tok) from `8` **content self-affinity quadruplets** ($j = i$, `88.3%–99.88%` mass when `P = 0` driven by positive bilinear trace $\frac{1}{\sqrt{d_k}}\mathrm{Tr}(W_q^\top W_k) = +1.03\text{ to }+2.03$; group ablation `+3.395` nats/tok) and `4` **diffuse context-wedge quadruplets** (`entropy = 0.40–0.87`; group ablation `+0.598` nats/tok, highest single-pair impact `+0.0815` nats/tok).
 
-The actual implementation in `emergent_inference/upscale_incontext.py` (`upscale_kid_bpe_params`, `perturb_scale = 0.006`) breaks backward-pass symmetry using **independent** Gaussian perturbations for Twin A vs. Twin B and for the top vs. bottom halves of the residual stream:
+---
 
-1. **Input projections (`Wq, Wk, Wv` per head `h ∈ 0..15`, and `ffn.W1`)**: draw **two independent** noise tensors $D_a \neq D_b$:
-   $$W_{q,\text{twin }A} = \tfrac{1}{2}[\,W_q + D_a,\; W_q - D_a\,], \qquad W_{q,\text{twin }B} = \tfrac{1}{2}[\,W_q + D_b,\; W_q - D_b\,]$$
-   On identical Step-0 halves $[h; h]$, both evaluate to $W_q h$, so head outputs satisfy $v_A = v_B$ at Step 0. (Comparing `H0` against `H16` in a single snapshot therefore shows $D_a - D_b$ even at Step 0 with zero learning.)
-2. **Residual write-backs (`attn.Wo`, `ffn.W2`) and LM readout (`out0.Wo`)**: draw **independent** top-half and bottom-half perturbations $\Gamma_o \neq H_o$ and $D_{\text{out}} \neq 0$:
-   $$W_{o,\text{twin }A} = \tfrac{1}{2}\begin{bmatrix} W_o + \Gamma_o \\ W_o + H_o \end{bmatrix}, \quad W_{o,\text{twin }B} = \tfrac{1}{2}\begin{bmatrix} W_o - \Gamma_o \\ W_o - H_o \end{bmatrix}, \quad W_{\text{out}} = \tfrac{1}{2}[\,W_{\text{out},s} + D_{\text{out}},\; W_{\text{out},s} - D_{\text{out}}\,]$$
-   At Step 0 forward pass, $v_A = v_B \implies W_{o,A} v_A + W_{o,B} v_B = \bigl[\begin{smallmatrix} W_o v \\ W_o v \end{smallmatrix}\bigr]$, cancelling $\pm\Gamma_o, \pm H_o, \pm D_{\text{out}}$ to `2.29 × 10⁻¹⁴` in `float64`. On the backward pass, $D_{\text{out}} \neq 0$ makes $\nabla_{h[:896]}\mathcal{L} \neq \nabla_{h[896:]}\mathcal{L}$, and $\Gamma_o \neq H_o$ projects different gradients onto Twin A and Twin B ($\nabla_{v_A}\mathcal{L} - \nabla_{v_B}\mathcal{L} = \Gamma_o^\top g_{\text{top}} + H_o^\top g_{\text{bot}} \neq 0$).
+## 2. Twin-Clone Symmetry-Breaking Algebra & Step-0 Diffs
 
-### Diffing Twin Pairs Against Step 0 (`Δ_A = W_{A,39} − W_{A,0}` vs. `Δ_B = W_{B,39} − W_{B,0}`)
+In `emergent_inference/upscale_incontext.py` (`upscale_kid_bpe_params`, `perturb_scale = 0.006`), `2×` width expansion (`DM: 896 → 1792`, `NH: 16 → 32`, `DH: 3584 → 7168`) uses **independent** Gaussian perturbations across Twin A vs. Twin B and across top vs. bottom residual halves (not a single symmetric perturbation matrix, which would leave the twin subspace invariant forever):
 
-Measuring actual **training updates** relative to Step 0 (rather than comparing `H0` to `H16` at a single step) exposes why overall functional divergence is still small at Round 39:
+```math
+W_{q,\text{twin }A} = \frac{1}{2}\begin{bmatrix} W_q + D_a & W_q - D_a \end{bmatrix}, \qquad W_{q,\text{twin }B} = \frac{1}{2}\begin{bmatrix} W_q + D_b & W_q - D_b \end{bmatrix} \qquad (D_a \neq D_b)
+```
+
+```math
+W_{o,\text{twin }A} = \frac{1}{2}\begin{bmatrix} W_o + \Gamma_o \\ W_o + H_o \end{bmatrix}, \quad W_{o,\text{twin }B} = \frac{1}{2}\begin{bmatrix} W_o - \Gamma_o \\ W_o - H_o \end{bmatrix} \quad (\Gamma_o \neq H_o), \qquad W_{\text{out}} = \frac{1}{2}\begin{bmatrix} W_{\text{out},s} + D_{\text{out}} & W_{\text{out},s} - D_{\text{out}} \end{bmatrix}
+```
+
+- **Forward Step 0**: On twin input $h_{\text{twin}} = (h, h)$, $W_{q,A} h_{\text{twin}} = W_{q,B} h_{\text{twin}} = W_q h \implies v_A = v_B$, so $\pm\Gamma_o, \pm H_o, \pm D_{\text{out}}$ cancel identically (`2.29 × 10⁻¹⁴` in `float64`).
+- **Backward Step 0**: $D_{\text{out}} \neq 0$ makes $g_{\text{top}} = \nabla_{h[:896]}\mathcal{L} \neq g_{\text{bot}} = \nabla_{h[896:]}\mathcal{L}$, and $\Gamma_o \neq H_o$ gives $\nabla_{v_A}\mathcal{L} - \nabla_{v_B}\mathcal{L} = \Gamma_o^\top g_{\text{top}} + H_o^\top g_{\text{bot}} \neq 0$.
+- **Why base-layer divergence is slow**: Relative to `‖Wo‖_F ≈ 24–29` in Rung-1 blocks, `perturb_scale = 0.006` injects only a `~0.2%` gradient asymmetry per step, so `cos(ΔWq_A, ΔWq_B)` stays `0.971–0.990` in Rung-1 blocks vs. `-0.13 .. +0.58` in smaller-norm Rung-3 blocks (`‖Wo‖_F ≈ 5.44`).
 
 ![Plate 15: 24-Layer Output Scale Genealogy across 4 Scaling Rungs and Empirical Twin Activation Divergence](images/15_genealogy_and_twin_divergence.png)
 
-- **In Rung-1 (`23M`) high-norm layers (`L0, 2, 4, 7, 12, 14, 16, 19`)**, `‖Wo‖_F ≈ 24–29` dwarfs `perturb_scale = 0.006`. As a result, the shared component of the backpropagated gradient dominates the asymmetric $\Gamma_o, H_o$ terms: **`cos(Δ_A, Δ_B) = 0.971–0.990`** (`‖Δ_A − Δ_B‖_F / \sqrt{‖Δ_A‖_F² + ‖Δ_B‖_F²} = 0.10–0.17`). Roughly `98%` of `Wq` movement in `L12` is still symmetric across twins.
-- **In Rung-3 (`104M → 202M`) smaller-norm layers (`L1, 3, 6, 8, 10, 13, 15, 18, 20, 22`)**, where `‖Wo‖_F ≈ 5.44` is `4.5×` smaller relative to the same `perturb_scale = 0.006`, asymmetric gradient routing is proportionally stronger and **`cos(Δ_A, Δ_B)` drops to `-0.13 .. +0.58`** (`asymmetry ratio = 0.65–1.06`).
-- Across the full 24-layer stack on 6 held-out prose and game prompts, `‖h_l[:896] − h_l[896:]‖₂ / ‖h_l‖₂` grows smoothly from `0.14%` after embeddings (due only to `posenc` / `embed` updates) to `3.87%` at `L12` and **`8.53%` at `L23`** (**Plate 15, right**). Output predictions at Round 39 differ from Step 0 by `KL(p_0 ‖ p_39) = 0.343` nats (`68.6%` top-1 token agreement).
-
----
-
-## 3. Held-Out Loss vs. `202M` Parent & Causal Channel-Knockout Ablation
-
 ![Plate 16: Held-Out Prose Loss Rounds 0..39 vs 202M Parent and Causal Channel Knockout Null Distribution](images/16_heldout_loss_and_channel_ablation.png)
 
-- **Held-Out Prose Loss Trajectory (Plate 16, left)**:
-  - Step 0 (`202M` parent equivalence): **`0.36263` nats/char** full (`0.36856` strided tail).
-  - Rounds `1..28` (`batch = 1`, `H = 8`, mixed procedural subjects + code): prose loss degraded to **`0.38958` nats/char** (`0.39693` tail) due to domain shift and `batch = 1` gradient variance.
-  - Rounds `29..39` (code excluded from mix): prose loss recovered partially to **`0.37641` nats/char** (`0.38363` tail), still `+0.01378` nats/char worse than the `202M` parent. Out-of-distribution subject accuracy moved trivially (`56.67%` → `56.76%`; `preschool` `33.33%` → `36.11%`). At `638,976` tokens (`< 0.3` tokens per parameter), `Biggest-Lily` is severely under-trained relative to its parameter count.
-- **Causal Knockout Ablation of High-Norm Channel Pairs (Plate 16, right)**:
-  - Zeroing residual dimensions `(152, 1048)` at every layer yields `KL(p_clean ‖ p_ablated) = 0.002498` nats (`3.81%` top-1 flips); zeroing `(584, 1480)` yields `0.002019` nats (`4.29%` top-1 flips).
-  - Across `24` randomly sampled twin pairs `(c, c + 896)`, the null distribution is **`0.002471 ± 0.001956` nats** (`min = 0.001442`, `max = 0.011378`, mean top-1 flip rate `3.25%`). Pair `(152, 1048)` sits at `z = +0.014σ` (`79.2`nd percentile)—indistinguishable from a typical channel pair.
+![Plate 18: Mature Rung-2 vs Fresh Rung-4 Twin Divergence and 24-Layer Induction Circuit Survey](images/18_twin_maturity_and_induction_circuit.png)
 
 ---
 
-## 3.5 Counterfactual Proof of the `4 × 8` Attention Diagonal Streaking (`act0.attn`)
+## 3. Complete 24-Layer Norm, Genealogy & Step-0 Movement Table
 
-When viewing live attention activations (`act0.attn`, shape `[32, 64, 64]`), `kindera_server.py` reshapes the `32` heads into a **`4 rows × 8 columns`** grid (`arr.reshape(4, 8, 64, 64).transpose(0, 2, 1, 3).reshape(256, 512)`), producing `32` lower-triangular tiles against a uniform sky-blue background with sharp gold diagonal streaks and dark diffuse wedges.
-
-Every visual element in that mosaic is explained—and separated into two distinct diagonal mechanisms—by three exact tests:
-
-1. **Why every tile has a flat sky-blue upper-right triangle (`j > i`)**:
-   - Causal masking sets $P_{h,i,j} = 0$ for all future keys $j > i$. Because each row $i \in 0..63$ sums to $1$, the mean of *any* `[32, 64, 64]` attention probability tensor is identically $\mu = 1/64 = 0.015625$ ($\sigma = 0.08610$ in `act0.attn`). Centering the diverging Cyan–Black–Amber colormap at $WL = \mu = +0.015625$ places `0.0` at $-0.1815\sigma$ on the negative **cyan/sky-blue** side, uniform diffuse attention ($P \approx 1/64$) at **black**, and concentrated attention ($P \gg 1/64$) in **gold**.
-2. **Why Rows `2–3` repeat Rows `0–1`**:
-   - Row `0` (`H0..H7`) and Row `1` (`H8..H15`) are the `16` primary heads; Row `2` (`H16..H23`) and Row `3` (`H24..H31`) are their Twin-Cloned partners directly two rows below. In `L0`, primary and twin attention maps correlate at **`r = 1.0000`** (`cos(ΔWq_A, ΔWq_B) = 0.9889`).
-3. **Two opposite algebraic mechanisms generate the gold diagonals (Counterfactual Decomposition, Plate 17)**:
-   - Although `12` of the `16` primary heads in `act0.attn` look like similar gold diagonal streaks in a normal forward pass ($h_0 = E_{x} + P$, **Panel 1**), running two counterfactual passes—**Positional-Only** ($E = 0, h_0 = P$, **Panel 2**) vs. **Content-Only** ($P = 0$ on `64` *distinct* non-repeating tokens $x_0 \neq \dots \neq x_{63}$, **Panel 3**)—splits them cleanly into three disjoint head classes:
-     - **Positional Previous-Token Shift Heads (`H0, H3, H8, H11` and twins `H16, H19, H24, H27` in Cols 0 & 3)**: Put `46.2%–62.0%` mass on the **first sub-diagonal $j = i - 1$** (shifted 1 pixel below/left of the corner) on real text. Setting **$E = 0$ (Panel 2)** sharpens their $j = i - 1$ sub-diagonal to **`91.6%–97.5%`** even with zero words in the input, whereas setting **$P = 0$ (Panel 3)** destroys their diagonal completely (`lag-1` collapses to `4.2%–8.3%`; $\frac{1}{\sqrt{d_k}}\operatorname{Tr}(W_q^\top W_k) = 0.16–0.63$). Their streak is a pure positional shift operator $P_i W_q^\top W_k P_{i-1}^\top$.
-     - **Content Self-Affinity Diagonal Heads (`H2, H4, H5, H7, H10, H12, H13, H15` and twins in Cols 2, 4, 5, 7)**: Put `48.5%–76.5%` mass on the **main diagonal $j = i$**. Setting **$P = 0$ on 64 distinct tokens (Panel 3)** sharpens their $j = i$ main diagonal to **`88.3%–99.88%`** (`99.85%` in `H2`, `99.88%` in `H10`), whereas setting **$E = 0$ (Panel 2)** breaks Col 2 (`H2, H10`) into blocky positional patches (`lag-0` drops to `10.8%–13.0%`). Algebraically, these heads have large positive bilinear trace $\frac{1}{\sqrt{d_k}}\operatorname{Tr}(W_q^{(h)\top} W_k^{(h)}) = +1.03\text{ to }+2.03$ (`13×` `H8`), so every token embedding $e_x$ aligns strongly with itself ($e_x^\top W_q^\top W_k e_x \gg e_x^\top W_q^\top W_k e_y$ for $x \neq y$, also lighting up off-diagonal dots whenever the same token repeats earlier in the window).
-     - **Broad Context-Wedge Heads (`H1, H6, H14` and twins `H17, H22, H30` in Cols 1 & 6)**: Small bilinear trace (`0.12–0.59`) and high normalized row entropy (`0.58–0.87`), spreading probability near `1/64` across the causal prefix (rendering as dark black/blue lower triangles with vertical stripes on shared anchor tokens).
-
-![Plate 17: Three-panel counterfactual decomposition of act0.attn proving Positional Shift (j=i-1) vs Content Self-Affinity (j=i) diagonals](images/17_attention_mosaic_counterfactual_proof.png)
-
----
-
-## 4. Complete 24-Layer Norm, Genealogy & Step-0 Movement Table
-
-All norms below are exact `float64` Frobenius norms over the full `3D`/`2D` tensors (`[32, 1792, 56]` for `attn.Wo`, `[1792, 7168]` for `ffn.W2`, `[32, 56, 1792]` for `attn.Wq`) comparing Step 0 (`biggest_lily_943m_init.npz`) against DiLoCo Round 39 (`round_000039/shared_weights.npz`):
+Exact unstrided `float64` Frobenius norms comparing Step 0 (`biggest_lily_943m_init.npz`) against DiLoCo Round 39 (`shared_weights.npz`). *(Note: In the `/weights` UI screenshots below, full-tensor mosaic previews downsample by `2×2` or `3×3` striding and report the norm of the strided preview buffer—roughly `1/2` or `1/3` of the full tensor norm.)*
 
 | Block | `202M` Src | Rung Origin | `‖Wo‖_F` (Step 0) | `‖Wo‖_F` (R39) | `‖ΔWo‖_F` | `‖W2‖_F` (Step 0) | `‖W2‖_F` (R39) | `‖ΔW2‖_F` | `‖ΔWq‖ / ‖Wq₀‖` | `cos(ΔWq_A, ΔWq_B)` | Twin Asym Ratio |
 |---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -119,61 +85,104 @@ All norms below are exact `float64` Frobenius norms over the full `3D`/`2D` tens
 | `L22` | `19` | Rung 3 (`104→202M`) | `5.4363` | `5.4648` | `0.5498` | `10.9144` | `10.9864` | `1.0465` | `3.27%` | `0.3993` | `0.7751` |
 | `L23` | `—` | **Rung 4 (`202→943M`)** | **`0.0000`** | **`0.3767`** | `0.3767` | **`0.0000`** | **`0.8425`** | `0.8425` | `2.96%` | `0.0084` | `0.9958` |
 
-*(Note: In the live `/weights` viewer UI table captured in Plates 03–13, full-matrix mosaic previews report norms over `2×2` or `3×3` strided preview slices—hence ~`1/2` or ~`1/3` of the exact unstrided Frobenius norms tabulated above.)*
+---
+
+## 4. Plate-by-Plate Quantitative Breakdown (`Plates 01`–`18`)
+
+### Plate 01 · Live `Stag Hunt` Turn, 4-Panel Mini-Strip & Behavioral Failure Mode
+![Plate 01: Live Stag Hunt turn and 4-panel activation strip](images/01_arena_stag_hunt_plasticity.png)
+- **What each mini-canvas actually plots (`24` rows = layers `L0..L23`, `32` cols)**:
+  - `Activations [24×32]`: last-token residual vector sampled at stride `56` (`h_l[T-1, ::56]`). Continuous vertical columns simply mean the residual stream `h_{l+1} = h_l + Δ_l` preserves channel sign across depth.
+  - `Attn [24×32]`: peak attention weight per head on the final token (`max_j P[l, h, T-1, j]`). Notice two exact artifacts: (a) columns `0..15` and `16..31` are visually identical (Rung-4 twin heads), and columns `0..7` and `8..15` also closely repeat (Rung-2 twin heads); (b) rows `5, 11, 17, 23` are noticeably darker/more uniform because Rung-4 blocks have random-initialized `Wq, Wk` (`σ = 0.012`) producing high-entropy uniform softmax rows (`max_j P ≈ 1/T`), whereas Rung-1 rows (`L0, 2, 4, 7, 12, 14, 16, 19`) show bright focused peaks.
+  - `ReLU 20.0%`: mean fraction of positive post-ReLU FFN units (`act > 0`) on the final token across layers.
+- **Behavioral diagnosis**: On live free-form Turn 2, Lily outputs `"Repeat me: the exact answer is my exact word for a simple definition matches that"` (`-12 pts · ×0.52`, uncommitted foul) and places `98.0%` probability on `'\n'`. As **Plate 14** shows directly, earlier `Vocabulary Puzzle` and `Telephone` turns remained inside the shared `1,892`-token KV prompt buffer and bled into `Stag Hunt` generation. Meanwhile, the green banner above (`74.0% win rate · Score 1000000.0 pts (×10000.00)`) came from `126` headless `⚡ Zip` episodes, where candidates are chosen from pre-written valid templates and `max(prev_pts + delta, prev_pts * factor)` hits the `1,000,000.0` ceiling in `arena_daemon.py`.
 
 ---
 
-## 5. Reference Viewer Plates (`results/images/01`–`14`)
-
-### Plate 01 · Live `Stag Hunt` Turn, Activation Strip & Behavioral Failure Mode
-![Plate 01: Live Stag Hunt turn and 4-panel activation strip](images/01_arena_stag_hunt_plasticity.png)
-- Shows both the live 4-panel telemetry (`Activations [24×32]`, `Attn [24×32]` with `ReLU 20.0%` active units, `ffn23.W2`, `Update ΔW`) and the current behavioral limitations: during free-form BPE decoding on Turn 2, Lily outputs cross-game prompt bleed (`"Repeat me: the exact answer is my exact word..."`, `-12 pts · ×0.52`) with `'\n' 98.0%` as top next-token logit, while the `74.0% win rate` and `1000000.0 pts (×10000.00)` banner above came from template-scored `⚡ Zip` hitting the `10⁶` multiplicative point cap.
-
-### Plate 02 · Split-Screen Avatar & Embedded Weight Viewer (`attn0.Wq`)
+### Plate 02 · Split-Screen VRM Avatar & Embedded `/weights` Viewer (`attn0.Wq`)
 ![Plate 02: Split-screen VRM avatar and embedded weight viewer](images/02_ct_split_vrm_avatar.png)
-- `50/50` split view of the VRM avatar and `/weights?embed=1` inspecting `attn0.Wq` (`±1σ` window).
+- **Left pane**: Dual Three.js VRM instances (Lily and Lily's Twin, rendered side-by-side when a Rung-4 Twin mode is active).
+- **Right pane**: `/weights?embed=1` filtered to `Embed/Out` (`5/269` catalog items) while displaying `attn0.Wq` at `2×2` striding (`[896 × 896]` of `[1792 × 1792]`). Because `2×2` striding samples `1/4` of entries (`802,816` voxels), the UI's preview L2 norm (`11.0379`) is `≈ 1/2` of the full unstrided Frobenius norm (`21.8260`, since $\sqrt{N/4} \cdot \sigma = \frac{1}{2}\sqrt{N} \cdot \sigma$).
 
-### Plate 03 · `posenc0.P [2048 × 1792]` — Splicing Seams Sanity Check
-![Plate 03: Positional table posenc0.P showing r=1024 and c=896 construction seams](images/03_ct_posenc_2048_quadrant_seams.png)
-- Pipeline construction check: row `1024` marks where `L = 1024` learned positional embeddings were extended to `2048`, and column `896` marks where `[P_s, P_s]` was concatenated across twin width halves.
+---
 
-### Plate 04 · `embed0.Em [4096 × 1792]` — BPE Token Embeddings
+### Plate 03 · `posenc0.P [2048 × 1792]` — Multi-Rung Context & Width Splicing Map
+![Plate 03: Positional table posenc0.P showing multi-rung row seams and 4x448 column strips](images/03_ct_posenc_2048_quadrant_seams.png)
+- **Four `448`-column vertical strips (`448 → 896 → 1792`)**: Two successive `2×` width doublings duplicated `Lily-23M`'s `448`-dim positional table into four `448`-wide strips (`[0:448], [448:896], [896:1344], [1344:1792]`). Measuring pairwise correlations confirms `corr(cols 0:448, 448:896) = 0.9814` (Rung-2 twins) and `corr(cols 0:896, 896:1792) = 1.0000` (Rung-4 twins).
+- **Horizontal discontinuities & `64`-row tiling**: Computing adjacent-row L2 jumps `‖P[r] − P[r−1]‖₂` across `0..2047` (median jump `0.7394`) pinpoints sharp splicing jumps at **`r = 1024` (`2.1485`, `2.91×` median)**, **`r = 1536` (`2.1780`)**, **`r = 1792` (`1.7352`)**, **`r = 768` (`1.7342`)**, and **`r = 1280` (`1.7033`)**, plus a `64`-row periodic autocorrelation (`r = 0.6677` at lag `64`) produced directly by `0.5 * P_interp[L_s:] + 0.5 * np.tile(P_s[-64:], ...)` in `upscale_incontext.py:171`.
+
+---
+
+### Plate 04 (`embed0.Em`) & Plate 12 (`out0.Wo`) · Why Rows `0..255` Flip from Dark to Bright
 ![Plate 04: BPE token embeddings embed0.Em](images/04_ct_embed0_bpe_4096x1792.png)
-- `4,096` BPE token embeddings (`σ = 0.0448`). Rows `0..255` at top are single-byte base tokens; the right half (`896..1791`) mirrors the left half (`0..895`) from Step-0 duplication plus subsequent gradient drift.
+![Plate 12: out0.Wo readout matrix](images/12_ct_out0_wo_bpe_readout_streaks.png)
+- Both matrices have shape `[4096 × 1792]` (`2×2` strided `[2048 × 896]` in full preview) with four `448`-column vertical echoes (`corr(0:448, 448:896) = 0.9969` in `Em`, `0.9550` in `out0.Wo`; `corr(0:896, 896:1792) = 1.0000` in `Em`, `0.9635` in `out0.Wo`).
+- **Why the top `256`-row byte band (`rows 0..255`) is dark in `embed0.Em` (Plate 04) yet bright white-gold in `out0.Wo` (Plate 12)**:
+  - In byte-level BPE, token IDs `0..255` are raw single bytes (`161` of which are ASCII control bytes `0..31` or non-ASCII bytes `127..255` that almost never appear unmerged in English inputs).
+  - In **`embed0.Em`**, unused input rows receive zero gradient while AdamW weight decay (`λ = 0.05`) shrinks them toward zero: their mean row L2 norm is **`0.7610`**, **`2.6×` smaller** than printable ASCII bytes (`1.8134`) and merged BPE subwords (`1.9815` for early merges `256..767`; `1.9100` for merges `768..4095`). Under `Magma`, small-magnitude rows near zero render dark.
+  - In **`out0.Wo`**, every vocabulary row receives negative softmax gradient $-\sum p_v h$ on *every* predicted token, pushing never-occurring byte tokens to large **negative-logit** projection vectors (`mean row L2 = 1.2489` vs. `0.9530` for early BPE merges and `0.9118` for late merges) so $p(\text{dead byte}) \to 0$ — creating the high-contrast top crown in Plate 12.
 
-### Plate 05 · `attn0.Wq` (`L0`, 32-Head Strided Mosaic)
+---
+
+### Plates 05 (`L0 attn0.Wq`) & 07 (`L12 attn12.Wq`) · 32-Head Query Mosaics
 ![Plate 05: L0 attn0.Wq mosaic](images/05_ct_L0_attn0_wq_32head_mosaic.png)
-- Rung-1 base layer `L0` (`σ = 0.01232`).
-
-### Plate 06 · `attn5.Wo` (`L5` Zero-Init Block under `±0.15σ` Window)
-![Plate 06: L5 attn5.Wo under tight 0.15 sigma window](images/06_ct_L5_hyperclone_attn5_wo_micro.png)
-- Rung-4 zero-init block `L5` (`σ = 0.00011`, `~1%` of base-layer scale). Because the `±0.15σ` window (`WW = 3.25 × 10⁻⁵`) clips `~88%` of a Gaussian distribution to the colormap endpoints, the speckled red/green field largely reflects clipped small-scale weights rather than discrete macro-circuits.
-
-### Plate 07 · `attn12.Wq` (`L12`, 32-Head Strided Mosaic)
 ![Plate 07: L12 attn12.Wq mosaic](images/07_ct_L12_attn12_wq_32head_mosaic.png)
-- Rung-1 base layer `L12` (`σ = 0.01388`).
+- `[32 × 56 × 1792]` reshaped to `[1792 × 1792]` (`2×2` strided `[896 × 896]`). Because both Rung-2 (`8H → 16H`, `448 → 896`) and Rung-4 (`16H → 32H`, `896 → 1792`) correlations remain high (`0.8995` and `0.9532` in `L12`), horizontal `56`-row head bands repeat `4×` vertically (`H_k, H_{k+8}, H_{k+16}, H_{k+24}`) and `448`-col blocks repeat `4×` horizontally.
 
-### Plates 08 & 09 · `attn12.Wq` Single Heads `H0` vs. `H16` (`1:1` `[56 × 1792]`)
+---
+
+### Plates 06 (`L5 attn5.Wo`), 10 (`L23 attn23.Wo`) & 11 (`ffn23.W2`) · Zero-Init Expansion Blocks
+![Plate 06: L5 attn5.Wo under tight 0.15 sigma window](images/06_ct_L5_hyperclone_attn5_wo_micro.png)
+![Plate 10: L23 attn23.Wo grayscale](images/10_ct_L23_hyperclone_attn23_wo_grayscale.png)
+![Plate 11: ffn23.W2 showing r=896 and c=3584 seams](images/11_ct_ffn23_w2_twin_seams_plasticity.png)
+- **Visual texture vs. underlying rank**: All three tensors started strictly at `0.0` at Step 0 and remain `50×–120×` smaller in elementwise `σ` (`0.00011–0.00023`) than Rung-1 blocks (`σ ≈ 0.012–0.014`). Viewing them under `Micro (±0.15σ)` clips `~88%` of entries to the colormap extremes, producing a dense speckled appearance in **Plates 06 & 10**. However, singular-value analysis shows they are **not** isotropic Gaussian matrices: `attn5.Wo` and `attn23.Wo` have stable ranks **`5.51` and `4.21`** (vs. `455.9` Gaussian null), and `ffn23.W2` has stable rank **`13.94`** (vs. `827.7` Gaussian null).
+- **Seams in Plate 11 (`ffn23.W2 [1792 × 7168]`, `3×3` strided `[598 × 2390]`)**: Because `ffn23.W1` was initialized with i.i.d. random Gaussian rows (breaking `3584 + 3584` FFN hidden symmetry on `L23`), while the incoming residual stream $h_{23}$ still has `~91.4%` identical top (`0..895`) and bottom (`896..1791`) halves (`corr ≈ 0.99`), the backpropagated gradient $\nabla_{W_2}\mathcal{L} = g_{24} a_{23}^\top$ writes nearly identical updates onto rows `0..895` and `896..1791`, creating a `2×` vertical duplication with a visible horizontal seam at `r = 896` (plus subtle horizontal outlier lines where online REINFORCE updated `ffn23.W2`).
+
+---
+
+### Plates 08 & 09 · `1:1` Single-Head Comparison (`attn12.Wq` Head `H0` vs. Twin `H16`)
 ![Plate 08: L12 Head H0](images/08_ct_L12_twin_head_H0_1to1.png)
 ![Plate 09: L12 Head H16](images/09_ct_L12_twin_head_H16_1to1.png)
-- Single-head `1:1` slices of Twin pair `H0` (`‖W‖_F = 4.2870`) and `H16` (`‖W‖_F = 4.2862`). Note that visible voxel-level differences between `H0` and `H16` in a single snapshot are dominated by the Step-0 $D_a \neq D_b$ initialization (`perturb_scale = 0.006`); as shown in Section 4 (`L12` `cos(ΔWq_A, ΔWq_B) = 0.9824`), their actual learned updates since Step 0 remain `98.2%` aligned.
+- Full `1:1` unstrided `[56 × 1792]` slices (`‖W_{H0}‖_F = 4.2872`, `‖W_{H16}‖_F = 4.2864`).
+- **Exact decomposition of why individual pixels differ**:
+  - Step-0 initialization difference `‖W_{H0,0} − W_{H16,0}‖_F = 1.34188` (from $D_a - D_b$ at `perturb_scale = 0.006`).
+  - Round-40 total difference `‖W_{H0,40} − W_{H16,40}‖_F = 1.34183`.
+  - Actual learned differential update `‖(W_{H0,40} − W_{H0,0}) − (W_{H16,40} − W_{H16,0})‖_F = 0.02418` (`1.8%` in norm, `0.03%` in energy).
+  - Thus **virtually 100% of the visible pixel differences between Plates 08 and 09 are the Step-0 $D_a - D_b$ perturbation**, not post-upscale specialization. (For comparison, `H0` vs. its older Rung-2 twin `H8` has total difference `1.88073`.)
 
-### Plate 10 · `attn23.Wo` (`L23` Zero-Init Block, Grayscale `±0.15σ`)
-![Plate 10: L23 attn23.Wo grayscale](images/10_ct_L23_hyperclone_attn23_wo_grayscale.png)
-- Rung-4 zero-init block `L23` (`σ = 0.00020`, `‖Wo‖_F = 0.3767` unstrided).
+---
 
-### Plate 11 · `ffn23.W2 [1792 × 7168]` — Twin Concatenation Seams
-![Plate 11: ffn23.W2 showing r=896 and c=3584 seams](images/11_ct_ffn23_w2_twin_seams_plasticity.png)
-- Final FFN projection (`σ = 0.00023`), showing the expected `r = 896` (`1792 / 2`) and `c = 3584` (`7168 / 2`) Twin-FFN block boundaries.
-
-### Plate 12 · `out0.Wo [4096 × 1792]` — Vocabulary Readout Weights
-![Plate 12: out0.Wo readout matrix](images/12_ct_out0_wo_bpe_readout_streaks.png)
-- Full BPE readout matrix (`σ = 0.02259`), showing the byte-token band at rows `0..255` and duplicated twin columns (`0..895` and `896..1791`).
-
-### Plate 13 · `out0.Wo (ΔW)` — Outer-Product REINFORCE Update Check
+### Plate 13 · `out0.Wo (ΔW)` — Rank-1 Outer-Product REINFORCE Sanity Check
 ![Plate 13: out0.Wo live Delta W outer-product lines](images/13_ct_out0_wo_delta_rank1_plaid.png)
-- Live session `ΔW` (`σ = 1.82 × 10⁻⁵`), confirming that online REINFORCE updates touch sparse vocabulary rows (`'\n'` and recently spoken game tokens) as rank-1 outer products.
+- Switching `/weights` to `ΔW (Plasticity)` subtracts the session anchor (`W_live − W_anchor`, `10` online updates in that session, `‖ΔW‖_F = 0.0247`). Because each online step adds $\eta R (e_{\text{tok}} - p) h_{\text{last}}^\top$, only the small set of spoken/target BPE token rows receive non-zero updates (horizontal lines, led by `row 10` = `'\n'` and active dialogue subwords), while shared peak coordinates of $h_{\text{last}}$ across those 10 turns (`col 1714` and its `-896` twin `col 818`) appear as faint vertical lines.
 
-### Plate 14 · `2,048`-Token KV-Cache Context Inspector
+---
+
+### Plate 14 · `2,048`-Token KV-Cache Context Inspector — Root Cause of Cross-Game Bleed
 ![Plate 14: Context tab showing 1892/2048 active BPE tokens](images/14_context_2048_kv_cache_inspector.png)
-- Live `Context` view verifying sliding `2,048`-token (`1,892` active) BPE prompt assembly and editable system prompt injection.
+- Displays the verbatim `1,892`-token BPE prompt inside the `2,048`-token KV buffer during `gt_stag_hunt`. Inspecting the text directly explains **Plate 01's failure**: `persistent_recent_turns` threaded prior `Synonyms & Antonyms`, `Vocabulary Puzzle`, and `Repeat me` turns directly ahead of the `Stag Hunt` prompt, and without strong late-layer induction/instruction-routing heads (**Plate 18, right**), the model copied the repeated `"Repeat me: the exact answer..."` prefix rather than committing to `stag` or `hare`.
+
+---
+
+### Plate 17 · Counterfactual & Causal Proof of the `4 × 8` Attention Diagonal Mosaic (`act0.attn`)
+![Plate 17: Three-panel counterfactual decomposition of act0.attn on real BPE tokens](images/17_attention_mosaic_counterfactual_proof.png)
+
+In `/weights`, `act0.attn` (`[32, 64, 64]`) is tiled into `4` rows × `8` columns (`[256 × 512]`): Row `0` = `H0..7`, Row `1` = `H8..15` (Rung-2 twins of Row `0`), Row `2` = `H16..23`, Row `3` = `H24..31` (Rung-4 twins of Rows `0–1`).
+- **Sky-blue upper triangles**: Causal masking forces $P_{h,i,j} = 0$ for $j > i$. Because each of the `64` rows sums to `1`, the exact tensor mean is $\mu = 1/64 = 0.015625$ ($\sigma = 0.0861$). Centering the Cyan–Black–Amber window at $WL = +0.015625$ maps `0.0` to `-0.18σ` (sky blue), diffuse `~1/64` weights to black, and focused weights ($P \gg 1/64$) to gold.
+- **Four-row column repetition**: Because both Rung-2 (`H0..7` vs. `H8..15`) and Rung-4 (`H0..15` vs. `H16..31`) twin correlations remain high in `L0`, **all four tiles in each of the 8 columns execute nearly the same head pattern** (with partial divergence in Col `1` between `H1` and `H9`).
+- **Counterfactual separation & real-BPE causal head ablations** (`8` held-out BPE passages, baseline `NLL = 4.1249` nats/tok):
+
+| `L0` Column(s) | Head Quadruplets | Live BPE Pattern (Panel 1) | Positional-Only `Em = 0` (Panel 2) | Content-Only `P = 0`, 64 Distinct BPE Tokens (Panel 3) | $\frac{1}{\sqrt{d_k}}\mathrm{Tr}(W_q^\top W_k)$ | Group Ablation $\Delta\text{NLL}$ (Mean 1-Pair) |
+|---|---|---|---|---|---:|---:|
+| **Cols `0, 3`** | `(H0,8,16,24)`, `(H3,11,19,27)` | Offset sub-diagonal $j = i - 1$ (`46%–62%` mass) | $j = i - 1$ **sharpens to `91.6%–97.5%`** | **Diagonal vanishes** (`lag-1` drops to `4.2%–8.3%`) | `+0.16 .. +0.63` | **`+0.636` nats/tok** (`+0.048` / pair) |
+| **Cols `2, 4, 5, 7`** | `(H2,10,18,26)`, `(H4,12,20,28)`, `(H5,13,21,29)`, `(H7,15,23,31)` | Main diagonal $j = i$ (`49%–77%` mass) + repeat-token dots | Col `2` shatters into blocky patches (`lag-0 = 11%–13%`) | $j = i$ **sharpens to `88.3%–99.88%`** (`99.88%` in `H10`) | **`+1.03 .. +2.03`** | **`+3.395` nats/tok** (`+0.062` / pair) |
+| **Cols `1, 6`** | `(H1,9,17,25)`, `(H6,14,22,30)` | Dark diffuse causal wedge (`entropy = 0.40–0.87`) | Diffuse positional wedge | Diffuse content wedge | `+0.12 .. +0.59` | **`+0.598` nats/tok** (**`+0.081` / pair**) |
+
+Thus the two visually similar gold diagonals in `act0.attn` have opposite causes: **Columns `0` & `3` are pure positional previous-token shift operators** ($P_i W_q^\top W_k P_{i-1}^\top$), whereas **Columns `2, 4, 5, 7` are content self-affinity operators** ($\mathrm{Tr}(W_q^\top W_k) \gg 0 \implies e_x^\top W_q^\top W_k e_x \gg e_x^\top W_q^\top W_k e_y$).
+
+---
+
+### Plates 15, 16 & 18 · Controlled Scaling, Ablation & Induction Diagnostics
+- **Plate 15** (embedded in Section 2): 24-layer `‖attn.Wo‖_F` genealogy across Rungs 1–4 (`L0..L23`) and fresh Rung-4 twin residual-stream divergence (`0.00%` at Step 0 → `8.53%–8.61%` at `L23`).
+- **Plate 16** (embedded in Section 2): Held-out prose cross-entropy trajectory across DiLoCo Rounds `0..39` vs. the `202M` parent (`0.3626 → 0.3896 → 0.3764` nats/char) and the `24`-pair random twin-channel knockout null distribution (`(152, 1048)` at `z = +0.014σ`).
+- **Plate 18** (embedded in Section 2): Mature Rung-2 (`448` vs. `448:896`, `21.04%` at `L23`) vs. fresh Rung-4 (`896` vs. `896:1792`, `8.61%` at `L23`) twin divergence, alongside the 24-layer previous-token ($j = i - 1$) to induction-head ($j = i - 31$ on `[A B … A] → B`, peaking at `12.48%` in `L14` and `10.51%` in `L15`) circuit profile.
