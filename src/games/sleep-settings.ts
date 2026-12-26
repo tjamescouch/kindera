@@ -1,4 +1,4 @@
-let autoFlushKvOnSleep = false;
+let autoFlushKvOnSleep = true;
 
 export function getAutoFlushKvOnSleep(): boolean {
   return autoFlushKvOnSleep;

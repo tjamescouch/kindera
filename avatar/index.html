@@ -622,9 +622,9 @@
     <div style="display:flex;align-items:center;gap:6px">
       <button class="g-tab train-all-tog" id="train-all-btn" title="One-click full curriculum trainer: zips foundational words, preschool sets, dictionary/vocab, game theory, natural-language corpora, and sleep-consolidates into weights" style="margin-left:0">🚀 Train All</button>
       <button class="g-tab sleep-tog" id="force-sleep-btn" title="Consolidate working context into weights & save tensors to disk" style="margin-left:0">🌙 Force Sleep</button>
-      <div class="flush-kv-group" id="flush-kv-group">
-        <label class="flush-kv-auto-lbl" title="Check to automatically flush the KV cache whenever Lily sleeps (Force Sleep, Timed Corpus finish, or Train All)">
-          <input type="checkbox" id="auto-flush-kv-chk" aria-label="Auto-flush KV cache on sleep" />
+      <div class="flush-kv-group auto-on" id="flush-kv-group">
+        <label class="flush-kv-auto-lbl" title="Check to automatically flush the KV cache whenever Lily sleeps (checked by default)">
+          <input type="checkbox" id="auto-flush-kv-chk" checked aria-label="Auto-flush KV cache on sleep" />
         </label>
         <button class="g-tab flush-kv-tog" id="flush-kv-btn" title="Flush the active KV working window across Chat & Games right now">🧹 Flush KV</button>
       </div>
@@ -2686,8 +2686,11 @@ const forceSleepBtn = document.getElementById("force-sleep-btn");
 const flushKvBtn = document.getElementById("flush-kv-btn");
 const flushKvGroup = document.getElementById("flush-kv-group");
 const autoFlushKvChk = document.getElementById("auto-flush-kv-chk");
-let autoFlushKvOnSleep = false;
-try { autoFlushKvOnSleep = localStorage.getItem("kindera_auto_flush_kv_on_sleep") === "1"; } catch {}
+let autoFlushKvOnSleep = true;
+try {
+  const savedAutoFlush = localStorage.getItem("kindera_auto_flush_kv_on_sleep");
+  if (savedAutoFlush !== null) autoFlushKvOnSleep = savedAutoFlush === "1";
+} catch {}
 
 function syncAutoFlushKvUI(notifyServer = true) {
   if (autoFlushKvChk) autoFlushKvChk.checked = autoFlushKvOnSleep;

@@ -26,8 +26,9 @@ test("Dashboard preserves large Zip counts (up to 1,000,000), allows T=0.00 gree
   const gtIdx = html.indexOf('<div id="game-tabs">');
   assert.ok(wsIdx > 0 && rlIdx > wsIdx && rlIdx < gtIdx, "rl-eval-strip must render directly under workspace-tier");
 
-  // 4. Auto-Flush KV on Sleep checkmark is attached directly to the Flush KV control and wired to /sleep & /sleep/settings
-  assert.match(html, /id="auto-flush-kv-chk"[^>]*type="checkbox"|type="checkbox"[^>]*id="auto-flush-kv-chk"/);
+  // 4. Auto-Flush KV on Sleep checkmark is checked by default, attached directly to Flush KV, and wired to /sleep & /sleep/settings
+  assert.match(html, /id="auto-flush-kv-chk"\s+checked/);
+  assert.ok(html.includes("let autoFlushKvOnSleep = true;"));
   assert.ok(html.includes('localStorage.getItem("kindera_auto_flush_kv_on_sleep")'));
   assert.ok(html.includes('fetch("/sleep/settings"'));
   assert.ok(html.includes("flushKv: shouldFlushKv"));
