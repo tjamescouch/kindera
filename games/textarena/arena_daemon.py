@@ -504,11 +504,14 @@ def _auto_sleep_consolidate_ring_eviction_8421(evicted_entries: Sequence[Dict[st
     for ex in evicted_entries:
         pt = str(ex.get("partner_text") or "").strip()
         lt = str(ex.get("lily_text") or "").strip()
+        rt = _clean_referee_context_note(str(ex.get("referee_text") or ""))
         pn = str(ex.get("partner") or "Sam").strip()
         if pt:
             lines.append(f'"{pt}" said {pn}.')
         if lt:
             lines.append(f'Lily said, "{lt}"')
+        if rt and ex.get("game") != "telephone":
+            lines.append(f'"Referee note: {rt}" said the Referee.')
     if not lines:
         return False
     base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
@@ -5134,6 +5137,7 @@ def verify_speech_action_consistency(
 
 
 _DAEMON_FULL_VALIDATION_DICT: set[str] | None = None
+_DAEMON_FAKER_NAMES: set[str] | None = None
 _KNOWN_VALID_PROPER_AND_CONTRACTIONS = {
     "lily", "sam", "clara", "arthur", "nana", "rose", "evelyn", "marcus", "maya", "leo",
     "tobias", "iris", "noah", "hannah", "chloe", "devon", "james", "scarlet", "mustard",
@@ -5145,14 +5149,72 @@ _KNOWN_VALID_PROPER_AND_CONTRACTIONS = {
     "cant", "couldnt", "wouldnt", "shouldnt", "wont", "isnt", "arent", "wasnt", "werent",
     "hasnt", "havent", "hadnt",
 }
+_FAKER_CITY_SUFFIXES: Tuple[str, ...] = (
+    "borough", "chester", "burgh", "ville", "shire", "mouth", "haven",
+    "town", "land", "berg", "bury", "view", "port", "stad", "furt", "fort", "side", "ton",
+)
+
+
+def _get_faker_names_daemon() -> set[str]:
+    """Load the full Faker proper-name lexicon (`faker.providers.person` + `address` + exported `faker-names.txt`)."""
+    global _DAEMON_FAKER_NAMES
+    if _DAEMON_FAKER_NAMES is not None:
+        return _DAEMON_FAKER_NAMES
+    names: set[str] = set()
+
+    def _harvest(items: Any) -> None:
+        if isinstance(items, dict):
+            seq = items.keys()
+        elif isinstance(items, (list, tuple, set, frozenset)):
+            seq = items
+        else:
+            return
+        for item in seq:
+            for tok in re.findall(r"[A-Za-z']+", str(item)):
+                w = tok.strip("'").lower()
+                if len(w) >= 2 and w.isalpha():
+                    names.add(w)
+
+    try:
+        from faker.providers.person.en_US import Provider as _P_US
+        from faker.providers.person.en import Provider as _P_EN
+        for _P in (_P_US, _P_EN):
+            for attr in (
+                "first_names", "first_names_male", "first_names_female", "first_names_nonbinary",
+                "last_names", "last_names_male", "last_names_female", "last_names_nonbinary",
+            ):
+                _harvest(getattr(_P, attr, None))
+    except Exception:
+        pass
+    try:
+        from faker.providers.address.en_US import Provider as _A_US
+        from faker.providers.address.en import Provider as _A_EN
+        for _A in (_A_US, _A_EN):
+            for attr in ("countries", "states", "city_prefixes"):
+                _harvest(getattr(_A, attr, None))
+    except Exception:
+        pass
+
+    static_txt = Path(__file__).resolve().parents[2] / "src" / "games" / "faker-names.txt"
+    if static_txt.is_file():
+        try:
+            with static_txt.open("r", encoding="utf-8", errors="ignore") as fh:
+                for ln in fh:
+                    w = ln.strip().lower()
+                    if w:
+                        names.add(w)
+        except Exception:
+            pass
+    _DAEMON_FAKER_NAMES = names
+    return _DAEMON_FAKER_NAMES
 
 
 def _get_full_validation_dict_daemon() -> set[str]:
-    """Load full case-folded macOS `/usr/share/dict/words` + `/usr/share/dict/connectives` (`234,456+` words of all lengths)."""
+    """Load full case-folded macOS `/usr/share/dict/words` + `/usr/share/dict/connectives` + Faker proper-name sets."""
     global _DAEMON_FULL_VALIDATION_DICT
     if _DAEMON_FULL_VALIDATION_DICT is not None:
         return _DAEMON_FULL_VALIDATION_DICT
-    words = set(_KNOWN_VALID_PROPER_AND_CONTRACTIONS)
+    words = set(_KNOWN_VALID_PROPER_AND_CONTRACTIONS) | _get_faker_names_daemon()
     for dp in (Path("/usr/share/dict/words"), Path("/usr/share/dict/web2"), Path("/usr/share/dict/connectives")):
         if dp.is_file():
             try:
@@ -5236,6 +5298,9 @@ def detect_non_dictionary_tokens(
             or (w.endswith("est") and len(w) > 4 and (w[:-3] in full_d or w[:-2] in full_d))
             or (w.endswith("ly") and len(w) > 3 and w[:-2] in full_d)
         ):
+            continue
+        faker_s = _get_faker_names_daemon()
+        if any(w.endswith(cs) and len(w) > len(cs) + 2 and (w[: -len(cs)] in faker_s or w[: -len(cs)] in full_d) for cs in _FAKER_CITY_SUFFIXES):
             continue
         if raw_t.strip("'") not in bad_tokens:
             bad_tokens.append(raw_t.strip("'"))
@@ -6250,8 +6315,15 @@ class LiveArenaSession:
             return cached
         base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
         try:
-            last_line = self.transcript[-1]["text"][:110] if self.transcript else self.game_key
-            q_probe = urllib.parse.quote(f'"{last_line}" said Sam.\nLily said, "')
+            last_line = next((t["text"][:100] for t in reversed(self.transcript) if t["speaker"] in ("sam", "twin")), self.game_key)
+            last_ref = next(
+                (_clean_referee_context_note(t["text"])[:85] for i, t in enumerate(reversed(self.transcript)) if t["speaker"] == "narrator" and i < len(self.transcript) - 1),
+                "",
+            )
+            if not last_ref and self.game_key != "telephone":
+                last_ref = str((load_sam_lily_state().get("last_referee_by_game") or {}).get(self.game_key) or "")[:85]
+            ref_line = f'\n"Referee note: {last_ref}" said the Referee.' if (last_ref and self.game_key != "telephone") else ""
+            q_probe = urllib.parse.quote(f'"{last_line}" said Sam.{ref_line}\nLily said, "')
             raw = json.loads(urllib.request.urlopen(f"{base}/fast_readout?probe={q_probe}", timeout=0.45).read().decode("utf-8"))
             if raw.get("ok"):
                 self._cached_fast_readout = raw
@@ -6306,6 +6378,15 @@ class LiveArenaSession:
         """2,000+ games/sec neural move scoring using Lily's live :8421 readout distribution + ΔW (zero per-turn HTTP stall, zero oracle!)."""
         last_partner = next((t["text"] for t in reversed(self.transcript) if t["speaker"] in ("sam", "twin")), "")
         clean_p = re.sub(r"\[[^\]]*\]", "", last_partner).strip()[:160]
+        if self.game_key != "telephone":
+            live_ref = next(
+                (_clean_referee_context_note(t["text"]) for idx, t in enumerate(self.transcript) if idx > 0 and t["speaker"] == "narrator" and t.get("text")),
+                "",
+            )
+            if not live_ref:
+                live_ref = str((load_sam_lily_state().get("last_referee_by_game") or {}).get(self.game_key) or "")
+            if live_ref:
+                clean_p = f"{clean_p} Referee note: {live_ref[:110]}".strip()
         b = self._board_summary()
         ro = fast_readout or self._fetch_fast_readout_8421()
         w_lp: Dict[str, float] = ro.get("word_logp") or {}
@@ -6545,7 +6626,7 @@ class LiveArenaSession:
                     if ep_delta > 0:
                         bpe_lines: List[str] = []
                         lily_seen = 0
-                        for turn in self.transcript:
+                        for turn_i, turn in enumerate(self.transcript):
                             if turn["speaker"] in ("sam", "twin"):
                                 u = turn["text"].replace('"', "'").strip()
                                 v = "asked" if u.endswith("?") else "said"
@@ -6557,6 +6638,10 @@ class LiveArenaSession:
                                 else:
                                     bpe_lines.append(f'Lily said, "{u}"')
                                 lily_seen += 1
+                            elif turn["speaker"] == "narrator" and turn_i > 0 and self.game_key != "telephone":
+                                r_clean = _clean_referee_context_note(turn.get("text", "")).replace('"', "'")
+                                if r_clean:
+                                    bpe_lines.append(f'"Referee note: {r_clean}" said the Referee.')
                         if len(bpe_lines) >= 2:
                             bpe_joined = "\n".join(bpe_lines)
                             fh.write(
@@ -6669,19 +6754,28 @@ class LiveArenaSession:
         for ex in ring:
             pt = str(ex.get("partner_text") or "").strip()
             lt = str(ex.get("lily_text") or "").strip()
+            rt = _clean_referee_context_note(str(ex.get("referee_text") or ""))
             if pt:
                 lines.append(f'"{pt}" said Sam.')
             if lt:
                 lines.append(f'Lily said, "{lt}"')
-        for t in self.transcript:
+            if rt and ex.get("game") != "telephone":
+                lines.append(f'"Referee note: {rt}" said the Referee.')
+        for idx_t, t in enumerate(self.transcript):
             sp = t.get("speaker")
             tx = str(t.get("text") or "").strip()
             if sp in ("sam", "twin") and tx:
                 lines.append(f'"{tx}" said Sam.')
             elif sp == "lily" and tx:
                 lines.append(f'Lily said, "{tx}"')
+            elif sp == "narrator" and idx_t > 0 and tx and self.game_key != "telephone":
+                rc = _clean_referee_context_note(tx)
+                if rc:
+                    lines.append(f'"Referee note: {rc}" said the Referee.')
         st["dialogue_ring"] = []
         st["last_lily_by_game"] = {}
+        st["last_referee_by_game"] = {}
+        st["last_referee_note"] = ""
         st["last_partner_speech"] = ""
         st["last_lily_speech"] = ""
         save_sam_lily_state(st, force_disk=True)
