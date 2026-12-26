@@ -139,6 +139,7 @@
   body.ct-tab-open #turbo-banner,
   body.ct-tab-open #zork-worldbar,
   body.ct-tab-open #mech-panel,
+  body.ct-tab-open #rl-eval-strip,
   body.ct-tab-open #chess-board-wrap,
   body.ct-tab-open #zork-log,
   body.ct-tab-open #z-jump-latest,
@@ -148,6 +149,7 @@
   body.ctx-tab-open #turbo-banner,
   body.ctx-tab-open #zork-worldbar,
   body.ctx-tab-open #mech-panel,
+  body.ctx-tab-open #rl-eval-strip,
   body.ctx-tab-open #chess-board-wrap,
   body.ctx-tab-open #zork-log,
   body.ctx-tab-open #z-jump-latest,
@@ -375,6 +377,67 @@
   .mech-canvas {
     width: 100%; height: 66px; image-rendering: pixelated; border-radius: 4px;
     background: #03060c; border: 1px solid rgba(255,255,255,.07);
+  }
+  /* Chess-Style Cumulative +RL / -RL Evaluation Bar & Advantage Line */
+  #rl-eval-strip {
+    padding: 7px 14px 8px;
+    background: linear-gradient(180deg, rgba(6, 13, 20, 0.96), rgba(4, 9, 15, 0.98));
+    border-bottom: 1px solid rgba(45, 212, 191, 0.24);
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  #rl-eval-hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    font: 600 10.8px/1.2 ui-monospace, Menlo, monospace; color: #cbd5e1;
+  }
+  .rl-tally {
+    display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  }
+  .rl-chip {
+    padding: 1.5px 7px; border-radius: 999px; font-size: 10.5px; border: 1px solid rgba(148,163,184,.28);
+    background: rgba(15, 23, 42, 0.72);
+  }
+  .rl-chip.pos { color: #86efac; border-color: rgba(52, 211, 153, 0.45); background: rgba(6, 62, 46, 0.45); }
+  .rl-chip.neg { color: #fca5a5; border-color: rgba(248, 113, 113, 0.45); background: rgba(88, 18, 28, 0.45); }
+  .rl-chip.net { color: #f8fafc; font-weight: 700; border-color: rgba(125, 211, 252, 0.45); }
+  .rl-move-grade {
+    padding: 1.5px 7px; border-radius: 5px; font-weight: 700; font-size: 10.5px;
+    background: rgba(30, 41, 59, 0.8); color: #94a3b8; border: 1px solid rgba(148,163,184,.25);
+  }
+  #rl-chess-bar {
+    position: relative; height: 15px; width: 100%; border-radius: 4px; overflow: hidden;
+    background: linear-gradient(90deg, #1e2430 0%, #2b1620 100%);
+    border: 1px solid rgba(148, 163, 184, 0.36);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65);
+  }
+  #rl-chess-white-fill {
+    height: 100%; width: 50%;
+    background: linear-gradient(90deg, #e2e8f0 0%, #f8fafc 65%, #a7f3d0 100%);
+    transition: width 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #rl-chess-midtick {
+    position: absolute; top: 0; bottom: 0; left: 50%; width: 1.5px;
+    transform: translateX(-50%); background: rgba(251, 191, 36, 0.85); pointer-events: none; z-index: 2;
+  }
+  #rl-chess-score-lbl {
+    position: absolute; top: 50%; left: 7px; transform: translateY(-50%);
+    font: 800 10.5px/1 ui-monospace, Menlo, monospace; color: #0f172a;
+    z-index: 3; pointer-events: none; letter-spacing: .02em;
+  }
+  #rl-chess-score-lbl.neg-lead {
+    left: auto; right: 7px; color: #fecaca;
+  }
+  #rl-eval-line-wrap {
+    position: relative; width: 100%; height: 42px;
+    background: #04080e; border: 1px solid rgba(56, 189, 248, 0.20); border-radius: 5px; overflow: hidden;
+  }
+  #rl-eval-line-cv {
+    width: 100%; height: 100%; display: block; cursor: crosshair;
+  }
+  #rl-eval-tooltip {
+    display: none; position: absolute; top: 3px; left: 8px; pointer-events: none;
+    background: rgba(4, 10, 18, 0.92); color: #e2f1fc; border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 4px; padding: 1.5px 6px; font: 600 10px/1.3 ui-monospace, Menlo, monospace;
+    white-space: nowrap; max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis;
   }
   #turbo-banner {
     display: none; margin: 0; padding: 6px 14px; background: linear-gradient(90deg, rgba(16,185,129,.18), rgba(245,158,11,.16));
@@ -748,6 +811,28 @@
       </div>
     </div>
     <div id="m-tokens" style="font-size:10.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Top next BPE tokens: awaiting turn…</div>
+  </div>
+  <div id="rl-eval-strip" title="Chess-style cumulative Positive (+RL) vs Negative (-RL) Reinforcement Learning evaluation bar &amp; trajectory">
+    <div id="rl-eval-hdr">
+      <div style="display:flex;align-items:center;gap:6px">
+        <span style="color:#f8fafc;font-weight:700">♟️ RL EVAL</span>
+        <span class="rl-move-grade" id="rl-last-grade">0.00 · Even</span>
+      </div>
+      <div class="rl-tally">
+        <span class="rl-chip pos" id="rl-pos-chip">+RL: +0.0 (0)</span>
+        <span class="rl-chip neg" id="rl-neg-chip">−RL: -0.0 (0)</span>
+        <span class="rl-chip net" id="rl-net-chip">Eval: 0.00</span>
+      </div>
+    </div>
+    <div id="rl-chess-bar">
+      <div id="rl-chess-white-fill" style="width:50%"></div>
+      <div id="rl-chess-midtick" title="0.00 Neutral RL Balance"></div>
+      <span id="rl-chess-score-lbl">0.00</span>
+    </div>
+    <div id="rl-eval-line-wrap">
+      <canvas id="rl-eval-line-cv" width="480" height="42"></canvas>
+      <div id="rl-eval-tooltip"></div>
+    </div>
   </div>
   <div id="chess-board-wrap" style="display:none;padding:8px 14px;border-bottom:1px solid rgba(111,220,203,.16);background:rgba(7,14,22,.72);align-items:center;gap:14px;flex-wrap:wrap"></div>
   <div id="zork-log"></div>
@@ -3401,6 +3486,213 @@ function drawDivergingMatrix(canvas, mat, palette = "signed") {
   ctx2d.putImageData(img, 0, 0);
 }
 
+let latestRlHistory = [];
+let rlHoverIdx = -1;
+
+function classifyRlMoveGrade(delta) {
+  const d = Number(delta || 0);
+  if (d >= 15) return { tag: "!! Brilliant +RL", bg: "rgba(6, 95, 70, 0.78)", col: "#6ee7b7", bdr: "#10b981" };
+  if (d >= 9)  return { tag: "! Great +RL", bg: "rgba(13, 92, 82, 0.72)", col: "#99f6e4", bdr: "#2dd4bf" };
+  if (d > 0.05) return { tag: "✓ Good +RL", bg: "rgba(20, 83, 45, 0.62)", col: "#bbf7d0", bdr: "#22c55e" };
+  if (d <= -38) return { tag: "?? Blunder (Silence)", bg: "rgba(127, 29, 29, 0.85)", col: "#fecaca", bdr: "#ef4444" };
+  if (d <= -16) return { tag: "? Mistake −RL", bg: "rgba(124, 45, 18, 0.78)", col: "#fed7aa", bdr: "#f97316" };
+  if (d < -0.05) return { tag: "?! Inaccuracy −RL", bg: "rgba(113, 63, 18, 0.72)", col: "#fef08a", bdr: "#eab308" };
+  return { tag: "0.00 · Even", bg: "rgba(30, 41, 59, 0.8)", col: "#cbd5e1", bdr: "rgba(148,163,184,.3)" };
+}
+
+function drawRlEvaluationSparkline() {
+  const cv = document.getElementById("rl-eval-line-cv");
+  if (!cv) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const rect = cv.getBoundingClientRect();
+  const cssW = Math.max(200, Math.round(rect.width || 480));
+  const cssH = Math.max(32, Math.round(rect.height || 42));
+  if (cv.width !== Math.round(cssW * dpr) || cv.height !== Math.round(cssH * dpr)) {
+    cv.width = Math.round(cssW * dpr);
+    cv.height = Math.round(cssH * dpr);
+  }
+  const ctx = cv.getContext("2d");
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  const midY = cssH * 0.5;
+  // Subtle Lichess upper (light) / lower (dark) background split
+  ctx.fillStyle = "rgba(241, 245, 249, 0.035)";
+  ctx.fillRect(0, 0, cssW, midY);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+  ctx.fillRect(0, midY, cssW, midY);
+
+  // Dashed 0.00 center balance line
+  ctx.strokeStyle = "rgba(251, 191, 36, 0.42)";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(0, midY);
+  ctx.lineTo(cssW, midY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const pts = [{ e: 0, d: 0, u: 0, lbl: "Start (0.00)" }, ...latestRlHistory];
+  if (pts.length <= 1) {
+    ctx.fillStyle = "rgba(148, 163, 184, 0.65)";
+    ctx.font = "10.5px ui-monospace, Menlo, monospace";
+    ctx.fillText("Play a turn, give +/- feedback, or Zip games to plot live +RL / -RL evaluation curve…", 10, midY + 3.5);
+    ctx.restore();
+    return;
+  }
+
+  let maxAbsE = 2.0;
+  for (const p of pts) maxAbsE = Math.max(maxAbsE, Math.abs(Number(p.e || 0)));
+  const padX = 8, padY = 5;
+  const plotW = Math.max(20, cssW - padX * 2);
+  const halfH = Math.max(10, midY - padY);
+  const xOf = (i) => padX + (i / Math.max(1, pts.length - 1)) * plotW;
+  // Soft hyperbolic scaling so small swings are crisp and huge runs never clip flat
+  const yOf = (eVal) => {
+    const norm = Math.tanh(Number(eVal || 0) / (maxAbsE * 0.85)) / Math.tanh(1 / 0.85);
+    return midY - clamp(norm, -1, 1) * halfH;
+  };
+
+  // Positive advantage fill (above 0.00 midline -> ivory/mint)
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, cssW, midY);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), midY);
+  for (let i = 0; i < pts.length; i++) ctx.lineTo(xOf(i), yOf(pts[i].e));
+  ctx.lineTo(xOf(pts.length - 1), midY);
+  ctx.closePath();
+  const posGrad = ctx.createLinearGradient(0, 0, 0, midY);
+  posGrad.addColorStop(0, "rgba(167, 243, 208, 0.52)");
+  posGrad.addColorStop(1, "rgba(241, 245, 249, 0.12)");
+  ctx.fillStyle = posGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // Negative advantage fill (below 0.00 midline -> crimson)
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, midY, cssW, midY);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), midY);
+  for (let i = 0; i < pts.length; i++) ctx.lineTo(xOf(i), yOf(pts[i].e));
+  ctx.lineTo(xOf(pts.length - 1), midY);
+  ctx.closePath();
+  const negGrad = ctx.createLinearGradient(0, midY, 0, cssH);
+  negGrad.addColorStop(0, "rgba(248, 113, 113, 0.14)");
+  negGrad.addColorStop(1, "rgba(239, 68, 68, 0.52)");
+  ctx.fillStyle = negGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // Crisp chess evaluation trajectory line
+  ctx.strokeStyle = "#f1f5f9";
+  ctx.lineWidth = 1.75;
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    const px = xOf(i), py = yOf(pts[i].e);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  // Step impulse dots (+RL emerald, -RL crimson)
+  const stride = Math.max(1, Math.floor(pts.length / 48));
+  for (let i = 1; i < pts.length; i++) {
+    const d = Number(pts[i].d || 0);
+    const isLast = i === pts.length - 1;
+    const isHover = i === rlHoverIdx;
+    if (!isLast && !isHover && Math.abs(d) < 20 && (i % stride !== 0)) continue;
+    const px = xOf(i), py = yOf(pts[i].e);
+    ctx.beginPath();
+    ctx.arc(px, py, isHover ? 4.2 : (isLast ? 3.5 : 2.1), 0, Math.PI * 2);
+    ctx.fillStyle = d > 0 ? "#34d399" : (d < 0 ? "#f87171" : "#cbd5e1");
+    ctx.fill();
+    if (isLast || isHover) {
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function renderChessRlEvaluation(rl) {
+  if (!rl) return;
+  const posPts = Number(rl.pos_points ?? 0);
+  const negPts = Number(rl.neg_points ?? 0);
+  const posCnt = Number(rl.pos_count ?? 0);
+  const negCnt = Number(rl.neg_count ?? 0);
+  const evalPawns = Number(rl.eval_pawns ?? 0);
+  const whitePct = clamp(Number(rl.white_pct ?? 50), 2, 98);
+  const lastDelta = Number(rl.last_delta ?? 0);
+
+  const fillEl = document.getElementById("rl-chess-white-fill");
+  const scoreLbl = document.getElementById("rl-chess-score-lbl");
+  const posChip = document.getElementById("rl-pos-chip");
+  const negChip = document.getElementById("rl-neg-chip");
+  const netChip = document.getElementById("rl-net-chip");
+  const gradeEl = document.getElementById("rl-last-grade");
+
+  const fmtSign = (v) => (v > 0 ? "+" : "") + v.toFixed(2);
+  if (fillEl) fillEl.style.width = `${whitePct.toFixed(2)}%`;
+  if (scoreLbl) {
+    scoreLbl.textContent = fmtSign(evalPawns);
+    scoreLbl.classList.toggle("neg-lead", whitePct < 38);
+  }
+  if (posChip) posChip.textContent = `+RL: +${posPts.toFixed(1)} (${posCnt})`;
+  if (negChip) negChip.textContent = `−RL: -${negPts.toFixed(1)} (${negCnt})`;
+  if (netChip) {
+    netChip.textContent = `Eval: ${fmtSign(evalPawns)}`;
+    netChip.style.color = evalPawns > 0.05 ? "#86efac" : (evalPawns < -0.05 ? "#fca5a5" : "#f8fafc");
+  }
+  if (gradeEl) {
+    const gr = classifyRlMoveGrade(lastDelta);
+    const dStr = Math.abs(lastDelta) > 0.05 ? ` (${lastDelta > 0 ? "+" : ""}${lastDelta.toFixed(1)})` : "";
+    gradeEl.textContent = `${gr.tag}${dStr}`;
+    gradeEl.style.background = gr.bg;
+    gradeEl.style.color = gr.col;
+    gradeEl.style.borderColor = gr.bdr;
+  }
+
+  latestRlHistory = Array.isArray(rl.history) ? rl.history : [];
+  drawRlEvaluationSparkline();
+}
+
+(() => {
+  const cv = document.getElementById("rl-eval-line-cv");
+  const tip = document.getElementById("rl-eval-tooltip");
+  if (!cv || !tip) return;
+  cv.addEventListener("pointermove", (e) => {
+    if (!latestRlHistory.length) return;
+    const r = cv.getBoundingClientRect();
+    const u = clamp((e.clientX - r.left - 8) / Math.max(1, r.width - 16), 0, 1);
+    const ptsCount = latestRlHistory.length + 1;
+    const idx = Math.round(u * (ptsCount - 1));
+    rlHoverIdx = idx;
+    drawRlEvaluationSparkline();
+    if (idx <= 0) {
+      tip.textContent = "Step #0 · Eval 0.00 (checkpoint anchor)";
+    } else {
+      const item = latestRlHistory[idx - 1];
+      const d = Number(item.d || 0);
+      const ev = Number(item.e || 0);
+      tip.textContent = `#${item.u} · ${d >= 0 ? "+" : ""}${d.toFixed(1)} RL (×${Number(item.f || 1).toFixed(2)}) → Eval ${ev >= 0 ? "+" : ""}${ev.toFixed(2)} · ${item.lbl || ""}`;
+    }
+    tip.style.display = "block";
+  });
+  cv.addEventListener("pointerleave", () => {
+    rlHoverIdx = -1;
+    tip.style.display = "none";
+    drawRlEvaluationSparkline();
+  });
+  window.addEventListener("resize", () => drawRlEvaluationSparkline());
+})();
+
 function renderMechInterp(m) {
   if (!m || !m.ok) return;
   const nParamsNum = Number(m.parameters) || 201940480;
@@ -3454,6 +3746,7 @@ function renderMechInterp(m) {
   // Show cumulative ΔW (or step ΔW if first step) so plastic structure visibly accumulates!
   const dwMat = (m.update_count > 0 && m.delta_w_matrix) ? m.delta_w_matrix : m.step_delta_w_matrix;
   drawDivergingMatrix(document.getElementById("cv-dw"), dwMat, "delta");
+  if (m.rl_eval) renderChessRlEvaluation(m.rl_eval);
 
   if (Array.isArray(m.top_tokens) && m.top_tokens.length) {
     const tStr = m.top_tokens.map((t) => `'${t.token}' ${(t.prob * 100).toFixed(1)}%`).join(" · ");

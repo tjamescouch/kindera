@@ -1279,6 +1279,7 @@ class ArenaGameController {
       const chunk = Math.max(1, Math.ceil(total / numChunks));
       let daemonElapsedMsSum = 0;
       const startPts = this.state.gameKey === targetKey ? Number(this.state.stats.score_points ?? this.state.stats.net_points ?? 100) : 100;
+      let prevChunkPts = startPts;
       let lastTargetText = "";
       try {
         await this.ensureDaemon();
@@ -1317,12 +1318,13 @@ class ArenaGameController {
 
           lastLilyMove = [...(snap.transcript || [])].reverse().find((t) => t.speaker === "lily")?.text || lastLilyMove;
           if (snap.target_text) lastTargetText = snap.target_text;
-        }
-
-        const endPts = Number(this.state.stats.score_points ?? this.state.stats.net_points ?? 100);
-        const batchRatio = Math.max(0.80, Math.min(1.25, endPts / Math.max(10, startPts)));
-        if (Math.abs(batchRatio - 1.0) > 1e-4) {
-          void applyGameRewardWeightUpdate(0, lastLilyMove, 3.8e-4, lastTargetText, batchRatio);
+          const curPtsNum = Number(stats.score_points ?? stats.net_points ?? prevChunkPts);
+          const chunkDelta = Math.round((curPtsNum - prevChunkPts) * 10) / 10;
+          const chunkRatio = Math.max(0.40, Math.min(1.25, curPtsNum / Math.max(10, Math.abs(prevChunkPts) || 100)));
+          prevChunkPts = curPtsNum;
+          if (Math.abs(chunkDelta) >= 0.5 || Math.abs(chunkRatio - 1.0) > 1e-3) {
+            void applyGameRewardWeightUpdate(Math.max(-45, Math.min(35, chunkDelta)), `⚡ Zip ${targetKey}: ${lastLilyMove}`, 3.8e-4, lastTargetText, chunkRatio);
+          }
         }
 
         if (completed > 0 && !this.zipCancelRequested && voiceSummary && process.env.KINDERA_MUTE !== "1") {
