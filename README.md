@@ -2,9 +2,11 @@
 
 ### **A Transformer You Can Actually *Train*—Not Just Run—Directly Inside a Web Browser.**
 
-**[🚀 Launch Live in Your Browser (`https://tjamescouch.github.io/kindera/`)](https://tjamescouch.github.io/kindera/)** · **Zero Servers · Zero Python · Zero External APIs · Pure `sel2metal` WebGPU**
+> [!TIP]
+> ### 👉 **[Click Here to Launch the Kindera App in Your Browser — `https://tjamescouch.github.io/kindera/`](https://tjamescouch.github.io/kindera/)**
+> **No download, no `git clone`, no Python, and no API keys required.** Just click the link above (or click the dashboard preview below) to open the full 3D VRM avatar, 35-game Arena, live `ΔW` gradient training, Sleep Consolidation, and Tri-Planar Neural CT Scanner directly in your browser tab via pure `sel2metal` WebGPU.
 
-![Kindera Live Split-Screen 3D VRM Avatar, Courtroom Trial & Mechanistic Interpretability](docs/images/kindera-dashboard.png)
+[![Click to Launch Kindera Live in Your Browser](docs/images/kindera-dashboard.png)](https://tjamescouch.github.io/kindera/)
 
 Running frozen LLM weights in a browser is old news. **Kindera runs *and continuously trains* a live Selection Calculus BPE Transformer inside a single static browser tab**—complete with online policy-gradient plasticity (`ΔW`), multi-window **Associative Sleep Consolidation** that distills waking KV-cache memories permanently into synaptic weights, an embodied **3D VRM humanoid body** wired to proprioceptive motor games, and a real-time **Tri-Planar Neural CT Workstation** where you can watch weights evolve, trace multi-hop synapse constellations (**Connect-the-Dots**), and perform live excitatory/inhibitory weight surgery at 60 FPS.
 
@@ -74,24 +76,21 @@ See **[`results/README.md`](results/README.md)** (and standalone verifier [`resu
 
 ---
 
-## Build & Run Locally
+## Use Instantly in Browser or Build Locally
 
+### Option 1 — Instant One-Click Browser App (Zero Install)
+Just click **[https://tjamescouch.github.io/kindera/](https://tjamescouch.github.io/kindera/)** to start using and training Kindera immediately in your browser—no terminal or setup required.
+
+### Option 2 — Build & Serve `web/` Locally
 ```bash
 npm install
 npm run build
 npm run build:web   # builds self-contained pure-browser bundle into web/
 npm test
+npx serve web       # or open http://localhost:5174/web/
 ```
 
-### Option A — Pure-Browser Static WebGPU Mode (Zero Backend Servers)
-Open **[`https://tjamescouch.github.io/kindera/`](https://tjamescouch.github.io/kindera/)**, or serve `web/` with any static file server (or via `:5174/web/`):
-
-```bash
-npx serve web
-# or open http://localhost:5174/web/ when serve-voiced-zork.mjs is running
-```
-
-### Option B — Local `:5174` Dashboard + `:8421` `emergent-inference` Backend
+### Option 3 — Local `:5174` Dashboard + `:8421` `emergent-inference` Backend
 Pair the dashboard with **[emergent-inference](https://github.com/tjamescouch/emergent-inference)** (`kindera_server.py`) for native Metal/CUDA serving and live background **[BigBabyTalk](https://github.com/tjamescouch/bigbabytalk)** DiLoCo checkpoint hot-reloading:
 
 ```bash
