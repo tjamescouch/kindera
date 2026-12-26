@@ -293,6 +293,17 @@ function defaultAvatarModelFilename(): string {
   }
   return "";
 }
+function avatarBinaryAsset(filename: string): Buffer | null {
+  const candidates = [
+    join(__dirname_resolved, "..", "avatar", filename),
+    join(__dirname_resolved, "..", "..", "avatar", filename),
+  ];
+  for (const p of candidates) {
+    if (existsSync(p)) return readFileSync(p);
+  }
+  return null;
+}
+
 function avatarModel(filename: string): Buffer | null {
   const candidates = [
     join(__dirname_resolved, "..", "avatar", "models", filename), // dist/ → repo/avatar/models
@@ -416,6 +427,20 @@ export function startBodyServer(port: number): void {
         game: currentGameState(),
         mech: bodyStream.latestMech(),
       }));
+      return;
+    }
+
+    if (url === "/favicon.svg" || url === "/favicon.ico") {
+      const fname = url === "/favicon.svg" ? "favicon.svg" : "favicon.ico";
+      const data = avatarBinaryAsset(fname);
+      if (!data) {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("favicon not found");
+        return;
+      }
+      const ctype = url === "/favicon.svg" ? "image/svg+xml" : "image/x-icon";
+      res.writeHead(200, { "Content-Type": ctype, "Cache-Control": "public, max-age=3600" });
+      res.end(data);
       return;
     }
 
