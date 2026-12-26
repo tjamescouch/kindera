@@ -64,7 +64,7 @@ function transformHtmlForStaticWeb(rawHtml, isIndex) {
   out = out.replace(/href="\/favicon\.(svg|ico)"/g, 'href="./favicon.$1"');
   if (isIndex) {
     out = out.replace(/src="\/weights"/g, 'src="./weights.html"');
-    out = out.replace(/"\/weights\?embed=1"/g, '"./weights.html?embed=1"');
+    out = out.replace(/"\/weights\?/g, '"./weights.html?');
     out = out.replace(/"\/weights"/g, '"./weights.html"');
     out = out.replace(/<title>([^<]*)<\/title>/, "<title>$1 · Pure-Browser WebGPU</title>");
   } else {
