@@ -54,6 +54,9 @@ export interface ZorkGameState {
   visitedRooms: string[];
   candidates: string[];
   entries: ZorkTurnEntry[];
+  zipping?: boolean;
+  zipRemaining?: number;
+  zipTotal?: number;
   lastTurboSummary?: string;
   error?: string;
 }
@@ -123,7 +126,7 @@ export function evaluateBadPlayPenalty(opts: {
   const cmd = (opts.command || "").trim().toLowerCase();
 
   if (/you have died|eaten by a grue|killed you/i.test(txt)) {
-    return { penalty: -5, reason: "walked into a lethal hazard" };
+    return { penalty: -10, reason: "walked into a lethal hazard" };
   }
   if (/i don't know the word|that sentence isn't one i recognize|there was no verb/i.test(txt)) {
     return { penalty: -2, reason: "invalid parser phrasing" };
@@ -133,7 +136,7 @@ export function evaluateBadPlayPenalty(opts: {
       txt,
     )
   ) {
-    return { penalty: -1, reason: "blocked or impossible action" };
+    return { penalty: -2, reason: "blocked or impossible action" };
   }
   // Repeating the exact same command inside the last 3 turns
   if (opts.recentCommands.slice(-3).includes(cmd)) {
@@ -147,7 +150,7 @@ export function evaluateBadPlayPenalty(opts: {
     opts.recentRooms[rLen - 2] === opts.newRoom &&
     opts.newInventory.join("|") === opts.prevInventory.join("|")
   ) {
-    return { penalty: -1, reason: `aimless backtracking to ${opts.newRoom}` };
+    return { penalty: -2, reason: `aimless backtracking to ${opts.newRoom}` };
   }
   return { penalty: 0 };
 }
@@ -193,6 +196,8 @@ class ZorkGameController {
   private pendingResolvers: Array<(resp: DaemonResponse) => void> = [];
   private stepping = false;
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
+  private zipping = false;
+  private zipCancelRequested = false;
   private recentCommands: string[] = [];
   private roomHistory: string[] = [];
   private lastPenaltyNote = "";
@@ -372,6 +377,9 @@ class ZorkGameController {
   }
 
   setAutoPlay(enabled: boolean): ZorkGameState {
+    if (!enabled && this.zipping) {
+      this.zipCancelRequested = true;
+    }
     this.state.autoPlaying = enabled;
     if (!enabled && this.autoTimer) {
       clearTimeout(this.autoTimer);
@@ -594,8 +602,8 @@ class ZorkGameController {
         }
       }
       if (speechMismatchReason) {
-        const speechPen = -5 - Math.max(0, res.score_delta); // guarantee net turn reward is strictly <= -5!
-        penalty += speechPen;
+        // Symmetric -10 major penalty matching +10 Zork treasure/milestone benefit (no double stacking beyond -10)
+        penalty = -10 - Math.max(0, res.score_delta);
         penaltyReason = penaltyReason ? `${penaltyReason} + ${speechMismatchReason}` : speechMismatchReason;
       }
 
@@ -611,11 +619,14 @@ class ZorkGameController {
         ? `Referee deduction: ${absPen} points lost (point deduction) on '${command}' for ${penaltyReason} — match your spoken words to your exact move!`
         : "";
 
-      // Apply live reward-modulated ΔW weight update (`+score_delta` or `-penalty`, or `+0.4` clean discovery pulse)!
+      // Symmetric Zork turn reward: +10 milestone vs -10 major penalty, and +2 clean room/item discovery vs -2 minor stall!
       const noveltyReward = (res.score_delta === 0 && penalty === 0 && (res.room !== prevRoom || newInv.length > prevInv.length))
-        ? 0.6
+        ? 2
         : 0;
-      const effectiveTurnReward = res.score_delta + penalty + (speechMismatchReason ? 0 : noveltyReward);
+      const milestoneBenefit = res.score_delta > 0 ? Math.max(10, res.score_delta) : 0;
+      const effectiveTurnReward = speechMismatchReason
+        ? -10
+        : (milestoneBenefit > 0 && penalty === 0 ? milestoneBenefit : (milestoneBenefit + penalty + noveltyReward));
       if (effectiveTurnReward !== 0) {
         void applyGameRewardWeightUpdate(effectiveTurnReward, speechMismatchReason && lilySpeech ? lilySpeech : command);
       }
@@ -701,77 +712,130 @@ class ZorkGameController {
     }
   }
 
-  /** ⚡ Headless Zork I Z-machine Turbo Zip (`1..5,000` moves in milliseconds + live ΔW update)! */
+  /** ⚡ Headless Zork I Z-machine Turbo Zip with live SSE countdown (`N -> N-1 -> ... -> 0`)! */
   async turboZip(steps = 25, voiceSummary = true): Promise<ZorkGameState> {
+    if (this.zipping) {
+      this.zipCancelRequested = true;
+      return this.state;
+    }
+    const total = Math.max(1, Math.min(10000, Math.round(Number(steps) || 25)));
     const wasAutoPlaying = this.state.autoPlaying;
     this.setAutoPlay(false);
-    const waitStart = Date.now();
-    while (this.stepping && Date.now() - waitStart < 4500) {
-      await new Promise((r) => setTimeout(r, 40));
-    }
-    if (!this.state.active || !this.proc) {
-      await this.start(false);
-    }
-    const res = await this.sendDaemonReq({ op: "turbo_zip", steps });
-    const gained = Number(res.score_gained ?? 0);
-    const pens = Number(res.penalties ?? 0);
-    const updatedPenalties = this.state.totalPenalties + pens;
-    const netScore = res.score + updatedPenalties;
-    const discovered = res.rooms_discovered || [res.room];
-    const mergedVisited = [...this.state.visitedRooms];
-    for (const r of discovered) {
-      if (!mergedVisited.includes(r)) mergedVisited.push(r);
-    }
-    const tail = res.history_tail || [];
-    const baseTurn = (this.state.entries[this.state.entries.length - 1]?.turn ?? 0);
-    const newEntries: ZorkTurnEntry[] = tail.map((h, i) => ({
-      turn: baseTurn + i + 1,
-      room: h.room,
-      score: h.score,
-      netScore: h.score + updatedPenalties,
-      moves: h.moves,
-      scoreDelta: h.score_delta,
-      penaltyDelta: h.penalty_delta,
-      penaltyReason: h.penalty_delta < 0 ? "blocked/hazard during zip" : undefined,
-      zorkText: h.text,
-      command: h.command,
-    }));
-
-    const summary = `⚡ Zipped ${res.turbo_steps ?? steps} Zork moves in ${res.elapsed_ms ?? 0} ms (${res.steps_per_sec ?? 0} moves/sec) · Score ${res.score}/350 (+${gained} pts, ${pens} pen) · ${discovered.length} rooms explored!`;
+    this.zipCancelRequested = false;
+    this.zipping = true;
     this.state = {
       ...this.state,
-      active: true,
-      room: res.room,
-      score: res.score,
-      netScore,
-      totalPenalties: updatedPenalties,
-      moves: res.moves,
-      thinking: false,
-      inventory: res.inventory || [],
-      roomObjects: res.room_objects || [],
-      visitedRooms: mergedVisited.slice(-12),
-      candidates: res.candidates || [],
-      lastTurboSummary: summary,
-      entries: [...this.state.entries.slice(-10), ...newEntries].slice(-24),
+      zipping: true,
+      zipTotal: total,
+      zipRemaining: total,
+      lastTurboSummary: `⚡ Zipping ${total} Zork moves (${total} remaining)…`,
     };
     this.emitState();
 
-    const lastCmd = tail.length ? tail[tail.length - 1].command : "open window";
-    const netBatchSignal = gained + pens * 0.25;
-    if (netBatchSignal !== 0) {
-      void applyGameRewardWeightUpdate(Math.max(-6, Math.min(12, netBatchSignal)), lastCmd, 4.5e-4);
-    }
+    void (async () => {
+      const waitStart = Date.now();
+      while (this.stepping && Date.now() - waitStart < 4500) {
+        await new Promise((r) => setTimeout(r, 35));
+      }
+      const t0 = Date.now();
+      let completed = 0;
+      let totalGained = 0;
+      let totalPens = 0;
+      const allDiscovered = new Set<string>([this.state.room]);
+      let lastCmd = "open window";
+      const chunk = total <= 40 ? 1 : Math.ceil(total / 40);
+      try {
+        if (!this.state.active || !this.proc) {
+          await this.start(false);
+        }
+        while (completed < total && !this.zipCancelRequested) {
+          const stepChunk = Math.min(chunk, total - completed);
+          const res = await this.sendDaemonReq({ op: "turbo_zip", steps: stepChunk });
+          completed += Number(res.turbo_steps ?? stepChunk);
+          const remaining = Math.max(0, total - completed);
+          const gained = Number(res.score_gained ?? 0);
+          const pens = Number(res.penalties ?? 0);
+          totalGained += gained;
+          totalPens += pens;
+          const updatedPenalties = this.state.totalPenalties + pens;
+          const netScore = res.score + updatedPenalties;
+          const discovered = res.rooms_discovered || [res.room];
+          const mergedVisited = [...this.state.visitedRooms];
+          for (const r of discovered) {
+            allDiscovered.add(r);
+            if (!mergedVisited.includes(r)) mergedVisited.push(r);
+          }
+          const tail = res.history_tail || [];
+          if (tail.length) lastCmd = tail[tail.length - 1].command;
+          const baseTurn = (this.state.entries[this.state.entries.length - 1]?.turn ?? 0);
+          const newEntries: ZorkTurnEntry[] = tail.map((h, i) => ({
+            turn: baseTurn + i + 1,
+            room: h.room,
+            score: h.score,
+            netScore: h.score + updatedPenalties,
+            moves: h.moves,
+            scoreDelta: h.score_delta,
+            penaltyDelta: h.penalty_delta,
+            penaltyReason: h.penalty_delta < 0 ? "blocked/hazard during zip" : undefined,
+            zorkText: h.text,
+            command: h.command,
+          }));
+          const elapsedMs = Math.max(1, Date.now() - t0);
+          const sps = Math.round((completed * 1000) / elapsedMs);
+          const summary = remaining > 0 && !this.zipCancelRequested
+            ? `⚡ Zipping ${completed}/${total} Zork moves (${remaining} remaining · ${sps} moves/sec) · Score ${res.score}/350`
+            : `⚡ Zipped ${completed} Zork moves in ${elapsedMs} ms (${sps} moves/sec) · Score ${res.score}/350 (+${totalGained} pts, ${totalPens} pen) · ${allDiscovered.size} rooms explored!`;
+          this.state = {
+            ...this.state,
+            active: true,
+            room: res.room,
+            score: res.score,
+            netScore,
+            totalPenalties: updatedPenalties,
+            moves: res.moves,
+            thinking: false,
+            zipping: remaining > 0 && !this.zipCancelRequested,
+            zipTotal: total,
+            zipRemaining: remaining > 0 && !this.zipCancelRequested ? remaining : 0,
+            inventory: res.inventory || [],
+            roomObjects: res.room_objects || [],
+            visitedRooms: mergedVisited.slice(-12),
+            candidates: res.candidates || [],
+            lastTurboSummary: summary,
+            entries: [...this.state.entries.slice(-10), ...newEntries].slice(-24),
+          };
+          this.emitState();
+          if (remaining > 0 && !this.zipCancelRequested) {
+            await new Promise((r) => setTimeout(r, 35));
+          }
+        }
 
-    if (voiceSummary && process.env.KINDERA_MUTE !== "1") {
-      publishAvatarMood({ excitement: 0.88, joy: 0.8 }, "excitement", "you", "lifted", 11);
-      bodyStream.publishSpeech(
-        `Zipped ${res.turbo_steps ?? steps} Zork moves into ${res.room} at ${Math.round(Number(res.steps_per_sec ?? 1000))} moves per second!`,
-        "narrator",
-      );
-    }
-    if (wasAutoPlaying) {
-      this.setAutoPlay(true);
-    }
+        const netBatchSignal = totalGained + totalPens * 0.25;
+        if (netBatchSignal !== 0) {
+          void applyGameRewardWeightUpdate(Math.max(-10, Math.min(10, netBatchSignal)), lastCmd, 4.5e-4);
+        }
+
+        if (completed > 0 && !this.zipCancelRequested && voiceSummary && process.env.KINDERA_MUTE !== "1") {
+          const sps = Math.max(1, Math.round((completed * 1000) / Math.max(1, Date.now() - t0)));
+          publishAvatarMood({ excitement: 0.88, joy: 0.8 }, "excitement", "you", "lifted", 11);
+          bodyStream.publishSpeech(
+            `Zipped ${completed} Zork moves into ${this.state.room} at ${sps} moves per second!`,
+            "narrator",
+          );
+        }
+      } finally {
+        const wasCanceled = this.zipCancelRequested;
+        this.zipping = false;
+        this.zipCancelRequested = false;
+        this.state.zipping = false;
+        this.state.zipRemaining = 0;
+        this.emitState();
+        if (wasAutoPlaying && !wasCanceled) {
+          this.setAutoPlay(true);
+        }
+      }
+    })();
+
     return this.state;
   }
 }

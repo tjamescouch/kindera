@@ -34,13 +34,15 @@ export async function applyGameRewardWeightUpdate(
   reward: number,
   actionText: string,
   lr = 3.5e-4,
+  targetText = "",
+  factor?: number,
 ): Promise<unknown | null> {
   if (process.env.KINDERA_MUTE === "1") return null;
   try {
     const resp = await fetch(`${serverBase()}/mech_interp/update`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reward, action_text: actionText, lr }),
+      body: JSON.stringify({ reward, action_text: actionText, lr, target_text: targetText, factor }),
     });
     if (!resp.ok) return null;
     const data = await resp.json();

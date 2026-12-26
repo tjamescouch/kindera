@@ -97,6 +97,14 @@
     background: rgba(56,189,248,.24); color: #e0f2fe; border-color: #38bdf8;
     box-shadow: 0 0 14px rgba(56,189,248,.25);
   }
+  .g-tab.sleep-tog {
+    color: #c4b5fd; border-color: rgba(167, 139, 250, .42); background: rgba(36, 22, 68, .52);
+  }
+  .g-tab.sleep-tog:hover { background: rgba(58, 34, 108, .72); color: #ede9fe; }
+  .g-tab.sleep-tog.sleeping {
+    background: rgba(139, 92, 246, .30); color: #fef08a; border-color: #a78bfa;
+    box-shadow: 0 0 14px rgba(139, 92, 246, .35);
+  }
   #ct-pane-wrap {
     display: none; flex: 1; min-height: 0; width: 100%; background: #03060a;
   }
@@ -231,9 +239,31 @@
     box-shadow: 0 0 16px rgba(56, 189, 248, 0.28);
   }
   #game-tabs {
-    display: flex; gap: 6px; padding: 8px 14px; background: rgba(5, 13, 16, 0.96);
-    border-bottom: 1px solid #133631; align-items: center; flex-wrap: wrap;
+    display: flex; gap: 8px; padding: 7px 14px; background: rgba(5, 13, 16, 0.96);
+    border-bottom: 1px solid #133631; align-items: center; flex-wrap: nowrap;
   }
+  .game-select-lbl {
+    font: 700 10px ui-monospace, Menlo, monospace; letter-spacing: .1em;
+    color: #6ea89f; text-transform: uppercase; white-space: nowrap; margin-left: 2px;
+  }
+  #game-mode-select {
+    flex: 1; min-width: 170px; max-width: 340px;
+    background: rgba(11, 31, 29, 0.92); color: #d9fff8; border: 1px solid #24685e;
+    border-radius: 7px; padding: 5px 10px; font: 600 12px ui-monospace, Menlo, monospace;
+    cursor: pointer; outline: none; transition: border-color .15s, box-shadow .15s;
+  }
+  #game-mode-select:hover, #game-mode-select:focus {
+    border-color: #2dd4bf; box-shadow: 0 0 10px rgba(45, 212, 191, 0.18);
+  }
+  #game-mode-select.is-game-active {
+    background: rgba(20, 184, 166, 0.18); border-color: #2dd4bf; color: #b2fff2;
+  }
+  .g-step-btn {
+    background: rgba(14, 36, 34, 0.65); color: #8fd9cd; border: 1px solid #184740;
+    border-radius: 6px; padding: 4px 8px; font: 700 11px ui-monospace, Menlo, monospace;
+    cursor: pointer; transition: all .15s;
+  }
+  .g-step-btn:hover { background: rgba(20, 62, 57, 0.9); color: #d9fff8; border-color: #2dd4bf; }
   .g-tab {
     background: rgba(14, 36, 34, 0.65); color: #8fd9cd; border: 1px solid #184740;
     border-radius: 7px; padding: 5px 11px; font: 600 11.5px ui-monospace, Menlo, monospace;
@@ -428,18 +458,38 @@
       <button class="ws-btn ct-ws" id="ct-tab-btn" title="Full-resolution Neural CT Tensor Scanner & Excitatory/Inhibitory Brush">Scanner</button>
       <button class="ws-btn ctx-ws" id="ctx-tab-btn" title="Inspect everything currently inside Lily's live context window">Context</button>
     </div>
-    <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight & activation matrices" style="margin-left:0">🧠 W · A · ΔW</button>
+    <div style="display:flex;align-items:center;gap:6px">
+      <button class="g-tab sleep-tog" id="force-sleep-btn" title="Put Lily to sleep immediately: pause active loops, close eyes, and consolidate online DiLoCo deltas" style="margin-left:0">🌙 Force Sleep</button>
+      <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight & activation matrices" style="margin-left:0">🧠 W · A · ΔW</button>
+    </div>
   </div>
   <div id="game-tabs">
     <button class="g-tab active" data-mode="chat" title="Chat directly face-to-face with Voiced Biggest-Lily (Default)">💬 Chat</button>
-    <button class="g-tab" data-mode="whisper_chess" title="Animal 4: Hand & Brain Whisper Chess vs Escalating 700+ Elo Engine">♟️ Whisper Chess</button>
-    <button class="g-tab" data-mode="family_social" title="Lily's Family, Extended Family & Evolving Friendships Game">🏡 Family &amp; Friends</button>
-    <button class="g-tab" data-mode="charades_nav" title="Our 2-Player Taboo Charades & +10/-10 World Navigation">🧭 Charades Nav</button>
-    <button class="g-tab" data-mode="courtroom_trial" title="Our Rhetorical Persuasion & Alibi Trial Game">⚖️ Courtroom</button>
-    <button class="g-tab" data-mode="pocket_clue" title="Our Pocket Clue Deduction + Mental LIFO Stack">🔎 Clue &amp; Stack</button>
-    <button class="g-tab" data-mode="truth_and_deception" title="MIT TextArena Social Deduction">🕵️ Deception</button>
-    <button class="g-tab" data-mode="simple_negotiation" title="MIT TextArena Asymmetric Trade">🤝 Negotiation</button>
-    <button class="g-tab" data-mode="zork" title="MIT Infocom Zork I + xyppy">🗡 Zork I</button>
+    <span class="game-select-lbl">Game:</span>
+    <select id="game-mode-select" aria-label="Select game or direct chat">
+      <optgroup label="Direct Conversation">
+        <option value="chat" selected>💬 Direct Chat (Face-to-Face)</option>
+      </optgroup>
+      <optgroup label="Language, Math &amp; Twin Relay">
+        <option value="telephone">📞 Telephone (Repeat &amp; Twin Relay)</option>
+        <option value="word_bag">🎒 Word Bag (Ordered Nouns/Verbs/Adj/Adv)</option>
+        <option value="math_puzzle">🧮 Math Puzzle (Equations &amp; Symbolic Solver)</option>
+      </optgroup>
+      <optgroup label="Menagerie Worlds">
+        <option value="whisper_chess">♟️ Whisper Chess (Hand &amp; Brain)</option>
+        <option value="family_social">🏡 Family &amp; Friends (Kinship Graph)</option>
+        <option value="charades_nav">🧭 Charades Nav (Taboo Doors)</option>
+        <option value="courtroom_trial">⚖️ Courtroom Trial (Alibi Defense)</option>
+        <option value="pocket_clue">🔎 Clue &amp; Stack (Detective LIFO)</option>
+      </optgroup>
+      <optgroup label="MIT TextArena &amp; Zork">
+        <option value="truth_and_deception">🕵️ Truth &amp; Deception (MIT TextArena)</option>
+        <option value="simple_negotiation">🤝 Simple Negotiation (MIT TextArena)</option>
+        <option value="zork">🗡 Zork I (Infocom Z-Machine)</option>
+      </optgroup>
+    </select>
+    <button class="g-step-btn" id="game-prev-btn" title="Previous game">◀</button>
+    <button class="g-step-btn" id="game-next-btn" title="Next game">▶</button>
   </div>
   <div id="ct-pane-wrap">
     <iframe id="ct-frame" title="Kindera Neural CT Weight Tensor Scanner"></iframe>
@@ -1046,6 +1096,9 @@ function blinkEnvelope(t) {
 }
 
 function applyState(s) {
+  if (s && typeof s.sleeping === "boolean" && typeof applySleepUI === "function" && s.sleeping !== lilySleeping) {
+    applySleepUI(s.sleeping);
+  }
   if (!s || s.idle) {
     Object.assign(tgt, { pitch: 0, roll: 0, breath: 5200, jitter: 0 });
     dominant = "resting"; gaze = "adrift"; lastAffect = {}; lastEventT = s && s.t || null; return;
@@ -1623,6 +1676,56 @@ const zHint = document.getElementById("zork-hint");
 const zSend = document.getElementById("z-send");
 const mechPanel = document.getElementById("mech-panel");
 const mechToggleBtn = document.getElementById("mech-toggle-btn");
+const forceSleepBtn = document.getElementById("force-sleep-btn");
+let lilySleeping = false;
+let sleepBlend = 0;
+
+function applySleepUI(isSleeping, noteText) {
+  lilySleeping = !!isSleeping;
+  if (forceSleepBtn) {
+    forceSleepBtn.classList.toggle("sleeping", lilySleeping);
+    forceSleepBtn.textContent = lilySleeping ? "☀️ Wake Lily" : "🌙 Force Sleep";
+    forceSleepBtn.title = lilySleeping
+      ? "Wake Lily from sleep consolidation"
+      : "Put Lily to sleep immediately: pause active loops, close eyes, and consolidate online DiLoCo deltas";
+  }
+  if (lilySleeping) {
+    clearSpeechQueue();
+    zorkAutoPlaying = false;
+    if (zAuto) {
+      zAuto.textContent = currentMode === "zork" ? "▶ Auto-Play" : "▶ Voiced Showcase";
+      zAuto.classList.remove("active");
+    }
+  }
+  if (noteText && turboBanner) {
+    turboBanner.textContent = noteText;
+    turboBanner.classList.add("visible");
+  }
+}
+
+if (forceSleepBtn) {
+  forceSleepBtn.addEventListener("click", async () => {
+    const targetSleep = !lilySleeping;
+    if (targetSleep) clearSpeechQueue();
+    try {
+      const resp = await fetch("/sleep", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sleep: targetSleep }),
+      });
+      const data = await resp.json();
+      const exp = data?.consolidation?.exported_diloco;
+      const msg = data.sleeping
+        ? (exp
+            ? `🌙 Lily is sleeping — paused loops & consolidated ${exp.update_count || 0} online updates (||Δ||=${exp.delta_l2_norm || 0}) into DiLoCo inbox.`
+            : "🌙 Lily is sleeping — active game/speech loops paused & synaptic state resting.")
+        : "☀️ Lily is awake and ready!";
+      applySleepUI(!!data.sleeping, msg);
+    } catch {
+      applySleepUI(targetSleep);
+    }
+  });
+}
 const mResetBtn = document.getElementById("m-reset-btn");
 const ctTabBtn = document.getElementById("ct-tab-btn");
 const ctxTabBtn = document.getElementById("ctx-tab-btn");
@@ -1724,6 +1827,11 @@ function renderContextPayload(payload) {
   if (soc && (Array.isArray(soc.friends) || Array.isArray(soc.not_friends))) {
     msgHtml += `<div class="ctx-msg role-system"><div style="font-size:10px;opacity:.75;margin-bottom:2px">ACTIVE SOCIAL &amp; KINSHIP MEMORY (INJECTED INTO CHAT/FAMILY CONTEXT)</div>Friends 💚: ${escapeHtml((soc.friends || []).join(", ") || "none")} · Not Friends 💔: ${escapeHtml((soc.not_friends || []).join(", ") || "none")}</div>`;
   }
+  const dy = payload.samLilyPersistentState;
+  if (dy && typeof dy === "object") {
+    const ringTail = Array.isArray(dy.dialogue_ring) ? dy.dialogue_ring.slice(-4) : [];
+    msgHtml += `<div class="ctx-msg role-system"><div style="font-size:10px;opacity:.75;margin-bottom:2px">PERSISTENT SAM ↔ LILY THREADED STATE (${Number(dy.turns_together || 0)} turns · ${Number(dy.episodes_together || 0)} matches)</div>${escapeHtml(JSON.stringify({ last_game: dy.last_game, last_lily_speech: dy.last_lily_speech, recent_ring: ringTail }, null, 2))}</div>`;
+  }
   if (sess && sess.board && Object.keys(sess.board).length) {
     msgHtml += `<div class="ctx-msg"><div style="font-size:10px;opacity:.75;margin-bottom:2px">ACTIVE GAME BOARD STATE (${escapeHtml(sess.gameKey || payload.activeGameMode || "")})</div>${escapeHtml(JSON.stringify(sess.board, null, 2))}</div>`;
   }
@@ -1767,6 +1875,11 @@ function setWorkspaceView(view) {
     document.body.classList.remove("ct-fullpage");
     for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
       btn.classList.toggle("active", btn.getAttribute("data-mode") === currentMode);
+    }
+    const gSel0 = document.getElementById("game-mode-select");
+    if (gSel0) {
+      gSel0.value = currentMode;
+      gSel0.classList.toggle("is-game-active", currentMode !== "chat");
     }
   }
   applySplitRatio(splitRatio);
@@ -1822,6 +1935,11 @@ function setActiveTabUI(mode, forceExitCt = false) {
     for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
       btn.classList.toggle("active", btn.getAttribute("data-mode") === mode);
     }
+    const gSel = document.getElementById("game-mode-select");
+    if (gSel) {
+      gSel.value = mode;
+      gSel.classList.toggle("is-game-active", mode !== "chat");
+    }
   }
   const isChat = mode === "chat";
   zAuto.style.display = isChat ? "none" : "";
@@ -1833,8 +1951,10 @@ function setActiveTabUI(mode, forceExitCt = false) {
     turboWrap.classList.add("show");
     zReset.textContent = "↻ Reset";
   }
-  zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
-  if (mode !== "whisper_chess" && mode !== "charades_nav") {
+  if (!activeZipUI) {
+    zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
+  }
+  if (mode !== "whisper_chess" && mode !== "charades_nav" && mode !== "telephone" && mode !== "word_bag" && mode !== "math_puzzle") {
     setTwinOnStage(false);
   }
   const chessWrapEl = document.getElementById("chess-board-wrap");
@@ -1843,7 +1963,13 @@ function setActiveTabUI(mode, forceExitCt = false) {
   }
   zHint.placeholder = isChat
     ? "Message Lily directly (ask about her family, friends, or anything!)…"
-    : mode === "whisper_chess"
+    : mode === "telephone"
+      ? "Type 'Repeat after me: <any sentence>' to test Lily live…"
+      : mode === "word_bag"
+      ? "Type 'nouns: <sentence>' (or verbs/adjectives/adverbs) to test Lily…"
+      : mode === "math_puzzle"
+      ? "Type any equation or puzzle (e.g. 3x + 7 = 22 or 14 * 6 - 5) to solve & test Lily…"
+      : mode === "whisper_chess"
       ? "Whisper a piece or move to Hand Lily (e.g. knight, bishop, e5d7)…"
       : mode === "family_social"
       ? "Coach Lily on family kinship or who is Friends vs Not Friends…"
@@ -1860,21 +1986,50 @@ function setActiveTabUI(mode, forceExitCt = false) {
               : "Coach Lily's trade (e.g. !accept or counter for Ore)…";
 }
 
-for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
-  btn.addEventListener("click", async () => {
-    const nextMode = btn.getAttribute("data-mode");
-    if (!nextMode) return;
-    unlockVoice();
-    clearSpeechQueue();
-    setActiveTabUI(nextMode, true);
-    if (nextMode === "chat") {
-      await sendGameAction("switch", undefined, "chat");
-      zHint.focus();
-    } else {
-      await sendGameAction("auto", undefined, nextMode);
-    }
-  });
+const ALL_GAME_MODES = [
+  "chat",
+  "telephone",
+  "word_bag",
+  "math_puzzle",
+  "whisper_chess",
+  "family_social",
+  "charades_nav",
+  "courtroom_trial",
+  "pocket_clue",
+  "truth_and_deception",
+  "simple_negotiation",
+  "zork",
+];
+
+async function switchToGameMode(nextMode) {
+  if (!nextMode) return;
+  unlockVoice();
+  clearSpeechQueue();
+  setActiveTabUI(nextMode, true);
+  if (nextMode === "chat") {
+    await sendGameAction("switch", undefined, "chat");
+    zHint.focus();
+  } else {
+    await sendGameAction("auto", undefined, nextMode);
+  }
 }
+
+for (const btn of document.querySelectorAll(".g-tab[data-mode]")) {
+  btn.addEventListener("click", () => void switchToGameMode(btn.getAttribute("data-mode")));
+}
+document.getElementById("game-mode-select")?.addEventListener("change", (e) => {
+  void switchToGameMode(e.target.value);
+});
+document.getElementById("game-prev-btn")?.addEventListener("click", () => {
+  const idx = Math.max(0, ALL_GAME_MODES.indexOf(currentMode));
+  const prev = ALL_GAME_MODES[(idx - 1 + ALL_GAME_MODES.length) % ALL_GAME_MODES.length];
+  void switchToGameMode(prev);
+});
+document.getElementById("game-next-btn")?.addEventListener("click", () => {
+  const idx = Math.max(0, ALL_GAME_MODES.indexOf(currentMode));
+  const next = ALL_GAME_MODES[(idx + 1) % ALL_GAME_MODES.length];
+  void switchToGameMode(next);
+});
 
 mechToggleBtn.addEventListener("click", () => {
   const collapsed = mechPanel.classList.toggle("collapsed");
@@ -2169,14 +2324,15 @@ function renderArenaState(st) {
   const gk = st.gameKey || "charades_nav";
   if (currentMode === "chat") return; // keep Chat on screen when Arena warms in background!
   setActiveTabUI(gk);
-  const icon = gk === "whisper_chess" ? "♟️" : gk === "family_social" ? "🏡" : gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
-  const tag = (gk === "whisper_chess" || gk === "family_social" || gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
+  const icon = gk === "telephone" ? "📞" : gk === "word_bag" ? "🎒" : gk === "math_puzzle" ? "🧮" : gk === "whisper_chess" ? "♟️" : gk === "family_social" ? "🏡" : gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
+  const tag = (gk === "telephone" || gk === "word_bag" || gk === "math_puzzle" || gk === "whisper_chess" || gk === "family_social" || gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
   zTitle.innerHTML = `${icon} ${escapeHtml(st.title)} <span style="opacity:.6;font-weight:400">${tag}</span>`;
   zRoom.textContent = `${icon} ` + (st.room || "Arena");
   const stats = st.stats || {};
   const winPct = stats.episodes_zipped > 0 ? ((100 * stats.wins) / stats.episodes_zipped).toFixed(0) + "% win" : "0 games";
-  const netPts = stats.net_points ?? 0;
-  zScore.textContent = `★ Net ${netPts >= 0 ? "+" + netPts : netPts} pts (${winPct})`;
+  const curPts = Number(stats.score_points ?? stats.net_points ?? 100).toFixed(1);
+  const multF = Number(stats.mult_factor ?? (Number(curPts) / 100)).toFixed(2);
+  zScore.textContent = `★ ${curPts} pts (×${multF} · ${winPct})`;
   zMoves.textContent = `Zipped: ${stats.episodes_zipped ?? 0} · BPE: ${stats.saved_bpe_trajectories ?? 0}`;
 
   if (st.lastTurboSummary) {
@@ -2185,7 +2341,7 @@ function renderArenaState(st) {
   }
 
   const b = st.board || {};
-  const showTwinNow = (gk === "whisper_chess" || gk === "charades_nav") && (
+  const showTwinNow = (gk === "whisper_chess" || gk === "charades_nav" || gk === "telephone" || gk === "word_bag" || gk === "math_puzzle") && (
     Number(b.hint_rung ?? 0) >= 2 ||
     String(b.brain_source || "").includes("Twin") ||
     (st.transcript || []).some((t) => t.speaker === "twin")
@@ -2207,11 +2363,11 @@ function renderArenaState(st) {
 
   const turns = st.transcript || [];
   zLog.innerHTML = turns.map((t) => {
-    const d = Number(t.delta || 0);
-    const badge = d > 0
-      ? `<span class="z-delta">+${d} PTS!</span>`
-      : d < 0
-        ? `<span class="z-delta neg">${d} PTS PENALTY</span>`
+    const f = typeof t.factor === "number" ? t.factor : (Number(t.delta || 0) > 0 ? 1.25 : Number(t.delta || 0) < 0 ? 0.80 : 1.0);
+    const badge = f > 1.001
+      ? `<span class="z-delta">×${f.toFixed(2)} GAIN!</span>`
+      : f < 0.999
+        ? `<span class="z-delta neg">×${f.toFixed(2)} FACTOR</span>`
         : "";
     if (t.speaker === "lily") {
       return `<div class="z-entry"><div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
@@ -2251,9 +2407,11 @@ function renderGameState(st) {
   }
   if (st.gameKind === "arena") {
     renderArenaState(st);
+    syncZipCountdownUI(st);
     return;
   }
   setActiveTabUI("zork");
+  syncZipCountdownUI(st);
   if (st.lastTurboSummary) {
     turboBanner.textContent = st.lastTurboSummary;
     turboBanner.classList.add("visible");
@@ -2352,14 +2510,54 @@ zAuto.addEventListener("click", () => {
   sendGameAction(zorkAutoPlaying ? "pause" : "auto");
 });
 zStep.addEventListener("click", () => sendGameAction("step"));
+var savedZipTarget = 25;
+var activeZipUI = false;
+var zipRestoreTimer = null;
+
 function getRequestedZipCount() {
+  if (activeZipUI) return savedZipTarget;
   const parsed = parseInt(zTurboCount.value, 10);
   const clamped = Number.isFinite(parsed) ? Math.max(1, Math.min(10000, parsed)) : 25;
   zTurboCount.value = String(clamped);
+  savedZipTarget = clamped;
   return clamped;
 }
+
+function syncZipCountdownUI(st) {
+  if (st && st.zipping && typeof st.zipRemaining === "number") {
+    if (zipRestoreTimer) {
+      clearTimeout(zipRestoreTimer);
+      zipRestoreTimer = null;
+    }
+    activeZipUI = true;
+    zTurboCount.readOnly = true;
+    zTurboCount.value = String(st.zipRemaining);
+    zTurboCount.style.color = "#fde047";
+    zTurbo.textContent = `⏳ ${st.zipRemaining} left…`;
+  } else if (activeZipUI) {
+    activeZipUI = false;
+    zTurboCount.value = "0";
+    zTurbo.textContent = "✓ 0 left";
+    if (zipRestoreTimer) clearTimeout(zipRestoreTimer);
+    zipRestoreTimer = setTimeout(() => {
+      zipRestoreTimer = null;
+      zTurboCount.readOnly = false;
+      zTurboCount.style.color = "";
+      zTurboCount.value = String(savedZipTarget);
+      zTurbo.textContent = currentMode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
+    }, 550);
+  }
+}
+
+zTurboCount.addEventListener("change", () => {
+  if (!activeZipUI) getRequestedZipCount();
+});
 zTurbo.addEventListener("click", () => {
   clearSpeechQueue();
+  if (activeZipUI) {
+    sendGameAction("pause");
+    return;
+  }
   sendGameAction("turbo", undefined, currentMode, getRequestedZipCount());
 });
 zTurboCount.addEventListener("keydown", (e) => {
@@ -2464,23 +2662,34 @@ function frame() {
   mouthSmooth = lerp(mouthSmooth, rawMouthTgt, kMouth);
   const aa = mouthSmooth;
 
-  if (vrm) {
-    for (const name of EXPR_NAMES) vrm.expressionManager?.setValue(name, curExpr[name] * EXPR_DAMP);
-    vrm.expressionManager?.setValue("aa", aa);
-    vrm.expressionManager?.setValue("blink", blink);
+  sleepBlend = lerp(sleepBlend, lilySleeping ? 1.0 : 0.0, 1 - Math.exp(-dt * 3.2));
+  const effBlink = clamp(Math.max(blink, sleepBlend), 0, 1);
+  const effAa = aa * (1 - sleepBlend);
 
-    gazeTargetObj.position.x = gazeBase.x + gazeCurX;
-    gazeTargetObj.position.y = gazeBase.y + gazeCurY;
+  if (vrm) {
+    for (const name of EXPR_NAMES) {
+      const baseVal = name === "relaxed"
+        ? lerp(curExpr[name], 0.72, sleepBlend)
+        : curExpr[name] * (1 - 0.85 * sleepBlend);
+      vrm.expressionManager?.setValue(name, baseVal * EXPR_DAMP);
+    }
+    vrm.expressionManager?.setValue("aa", effAa);
+    vrm.expressionManager?.setValue("blink", effBlink);
+
+    gazeTargetObj.position.x = gazeBase.x + gazeCurX * (1 - sleepBlend);
+    gazeTargetObj.position.y = gazeBase.y + lerp(gazeCurY, -0.18, sleepBlend);
 
     // Slow, viscous 3-axis honey drift (~28-40s cycles, max ~1.26 deg/sec!)
     const organicRoll = Math.sin(t * 0.095) * 0.005;
     const organicPitch = Math.sin(t * 0.075) * 0.005;
-    const organicYaw = Math.sin(t * 0.062) * 0.012 + gazeCurX * 0.22;
+    const organicYaw = Math.sin(t * 0.062) * 0.012 + gazeCurX * 0.22 * (1 - sleepBlend);
 
     if (headBone) {
-      const pitchGoal = clamp(-cur.pitch * 0.75 + organicPitch, -0.065, 0.065);
-      const rollGoal = clamp(cur.roll * 0.75 + organicRoll, -0.055, 0.055);
-      const yawGoal = clamp(organicYaw, -0.045, 0.045);
+      const awakePitch = clamp(-cur.pitch * 0.75 + organicPitch, -0.065, 0.065);
+      const awakeRoll = clamp(cur.roll * 0.75 + organicRoll, -0.055, 0.055);
+      const pitchGoal = lerp(awakePitch, 0.165, sleepBlend);
+      const rollGoal = lerp(awakeRoll, 0.048, sleepBlend);
+      const yawGoal = lerp(clamp(organicYaw, -0.045, 0.045), 0.0, sleepBlend);
       [headPitchCur, headPitchVel] = stepViscousHoney(
         headPitchCur, headPitchVel, pitchGoal, dt, HONEY_PULL, HONEY_VISCOSITY, MAX_HEAD_SPEED, MAX_HEAD_ACCEL
       );
@@ -2585,19 +2794,19 @@ function frame() {
 
     vrm.scene.position.y = 0;
 
-    key.intensity = 1.4 + Math.max(0, curExpr.happy) * 0.4;
+    key.intensity = lerp(1.4 + Math.max(0, curExpr.happy) * 0.4, 0.68, sleepBlend);
     vrm.update(dt);
 
     // Animate Lily's 3D Twin alongside her when active on stage!
     if (vrmTwin && vrmTwin.scene.visible && twinBones) {
-      if (twinSpeaking && !kokoroPlaying) {
+      if (twinSpeaking && !kokoroPlaying && !lilySleeping) {
         twinMouthDrive = Math.max(twinMouthDrive * 0.88, 0.22 + 0.14 * Math.abs(Math.sin(t * 9.8)));
       }
-      const twinRawMouth = twinSpeaking ? clamp(twinMouthDrive * 0.84, 0, 0.84) : 0.03;
+      const twinRawMouth = (twinSpeaking && !lilySleeping) ? clamp(twinMouthDrive * 0.84, 0, 0.84) : 0.03 * (1 - sleepBlend);
       const kTwinM = twinRawMouth > twinMouthSmooth ? (1 - Math.exp(-dt * 13)) : (1 - Math.exp(-dt * 7.5));
       twinMouthSmooth = lerp(twinMouthSmooth, twinRawMouth, kTwinM);
       const twinBlinkCycle = (t + 1.9) % 4.3;
-      const twinBlink = twinBlinkCycle < 0.22 ? (0.5 - 0.5 * Math.cos((2 * Math.PI * twinBlinkCycle) / 0.22)) : 0;
+      const twinBlink = Math.max(sleepBlend, twinBlinkCycle < 0.22 ? (0.5 - 0.5 * Math.cos((2 * Math.PI * twinBlinkCycle) / 0.22)) : 0);
 
       vrmTwin.expressionManager?.setValue("happy", (twinSpeaking ? 0.35 : 0.20) * EXPR_DAMP);
       vrmTwin.expressionManager?.setValue("relaxed", 0.38 * EXPR_DAMP);
@@ -2647,7 +2856,7 @@ function frame() {
   const mode = testing
     ? `<span style="color:#c9a227">⏸ TEST — press space for live</span>`
     : `event ${evt} · <span style="color:${ageCol}">${ageStr}</span> · #${eventCount}`;
-  hudState.innerHTML = `<b>${dominant}</b> · gaze ${gaze}${speaking ? ' · <span style="color:#6fdccb">🔊 speaking</span>' : ''}`
+  hudState.innerHTML = `<b>${lilySleeping ? "💤 sleeping" : dominant}</b> · gaze ${lilySleeping ? "closed" : gaze}${speaking && !lilySleeping ? ' · <span style="color:#6fdccb">🔊 speaking</span>' : ''}`
     + `<br><span style="opacity:.7">${mode}</span>`
     + `<br><span style="opacity:.7">in: ${aff}</span>`
     + `<br><span style="opacity:.55">expr: ${EXPR_NAMES.map(n => `${n} ${curExpr[n].toFixed(2)}`).join(" · ")}${vrm ? "" : (vrmConfigured ? " (loading custom mesh…)" : " (built-in face)")}</span>`

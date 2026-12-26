@@ -28,6 +28,9 @@ import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
 export type ArenaGameKey =
+  | "telephone"
+  | "word_bag"
+  | "math_puzzle"
   | "whisper_chess"
   | "family_social"
   | "charades_nav"
@@ -41,13 +44,17 @@ export interface ArenaTranscriptTurn {
   name: string;
   text: string;
   delta: number;
+  factor?: number;
 }
 
 export interface ArenaTurboStats {
   episodes_zipped: number;
   wins: number;
   losses: number;
+  score_points?: number;
   net_points: number;
+  mult_factor?: number;
+  last_factor?: number;
   penalties: number;
   saved_bpe_trajectories: number;
   last_batch_games_per_sec: number;
@@ -73,6 +80,9 @@ export interface ArenaGameState {
   stats: ArenaTurboStats;
   candidates: string[];
   transcript: ArenaTranscriptTurn[];
+  zipping?: boolean;
+  zipRemaining?: number;
+  zipTotal?: number;
   lastTurboSummary?: string;
   error?: string;
 }
@@ -88,12 +98,14 @@ interface ArenaDaemonResponse {
   action_note?: string;
   verdict_speech?: string;
   score_delta?: number;
+  score_factor?: number;
   transcript?: ArenaTranscriptTurn[];
   stats?: ArenaTurboStats;
   turbo_batch_episodes?: number;
   elapsed_ms?: number;
   games_per_sec?: number;
   saved_new_trajectories?: number;
+  target_text?: string;
   error?: string;
 }
 
@@ -129,6 +141,12 @@ function publishAvatarMood(
 
 function gameTitle(key: ArenaGameKey): string {
   switch (key) {
+    case "telephone":
+      return "TELEPHONE: REPEAT AFTER ME";
+    case "word_bag":
+      return "WORD BAG: ORDERED PARTS OF SPEECH";
+    case "math_puzzle":
+      return "MATH EQUATIONS & SYMBOLIC PUZZLES";
     case "whisper_chess":
       return "WHISPER CHESS: HAND & BRAIN VS ENGINE";
     case "family_social":
@@ -147,6 +165,37 @@ function gameTitle(key: ArenaGameKey): string {
 }
 
 function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Record<string, unknown>): string[] {
+  if (key === "telephone") {
+    return [
+      "Repeat sentence!",
+      "Repeat after me: Blue lanterns shine beside the quiet harbor.",
+      "!rung+ (Graduate Relay Rung)",
+      "!rung4 (3D Twin Relay)",
+      "!rung0 (Reset to Rung 0)",
+    ];
+  }
+  if (key === "word_bag") {
+    return [
+      "Pick words in order!",
+      "nouns: The silver sailors calmly crossed the snowy bridges.",
+      "adjectives: The bright sparrows quickly entered the sunny gardens.",
+      "adverbs: The warm bakers gladly gathered apples and neatly packed baskets.",
+      "verbs: The quiet owls softly observed the meadows and safely landed.",
+      "!rung+ (Graduate Rung)",
+    ];
+  }
+  if (key === "math_puzzle") {
+    return [
+      "Solve puzzle!",
+      "14 + 9",
+      "7 * 8",
+      "3x + 7 = 22",
+      "2*(x + 4) = 26",
+      "!rung+ (Graduate Math Rung)",
+      "!rung4 (3D Twin Algebra)",
+      "!rung0 (Reset to Rung 0)",
+    ];
+  }
   if (key === "whisper_chess") {
     return [
       "Follow Brain's whisper!",
@@ -194,6 +243,7 @@ class ArenaGameController {
   private pendingResolvers: Array<{ resolve: (resp: ArenaDaemonResponse) => void; reject: (err: Error) => void }> = [];
   private stepping = false;
   private zipping = false;
+  private zipCancelRequested = false;
   private stepStartedAt = 0;
   private stepAbort: AbortController | null = null;
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
@@ -325,7 +375,7 @@ class ArenaGameController {
       active: true,
       title: gameTitle(gameKey),
       room: `${String(board.mode || gameKey).split("(")[0].trim()} (Turn ${turnNum}/${maxTurns})`,
-      score: Math.max(0, stats.net_points - stats.penalties),
+      score: stats.net_points,
       netScore: stats.net_points,
       totalPenalties: stats.penalties,
       maxScore: Math.max(10, stats.episodes_zipped * 10),
@@ -347,6 +397,13 @@ class ArenaGameController {
     voiceIntro = false,
     preserveAuto = false,
   ): Promise<ArenaGameState> {
+    if (this.zipping) {
+      this.zipCancelRequested = true;
+      const tWait = Date.now();
+      while (this.zipping && Date.now() - tWait < 2500) {
+        await new Promise((r) => setTimeout(r, 30));
+      }
+    }
     if (!preserveAuto) {
       this.setAutoPlay(false);
     }
@@ -367,6 +424,9 @@ class ArenaGameController {
   }
 
   setAutoPlay(enabled: boolean, initialDelayMs = 600): ArenaGameState {
+    if (!enabled && this.zipping) {
+      this.zipCancelRequested = true;
+    }
     this.state.autoPlaying = enabled;
     if (!enabled) {
       if (this.autoTimer) {
@@ -424,7 +484,32 @@ class ArenaGameController {
     const row1 = String(board.row1_val || "").slice(0, 140);
     const row2 = String(board.row2_val || "").slice(0, 150);
     const negCue = String(board.lily_coaching_cue || "Tell Sam cheerfully that you want to make a fair trade at the market.");
-    const prompt = this.state.gameKey === "whisper_chess"
+    const rawUserTrim = (userHint || "").trim();
+    const isTelControl = /^!rung/i.test(rawUserTrim) || rawUserTrim === "Repeat sentence!";
+    const customTelTarget = (this.state.gameKey === "telephone" && rawUserTrim && !isTelControl)
+      ? rawUserTrim.replace(/^repeat\s+after\s+me\s*[:,-]?\s*/i, "").trim()
+      : "";
+    const telTarget = customTelTarget || String(board.relayed_sentence || board.target_sentence || cleanSam.replace(/^repeat\s+after\s+me\s*[:,-]?\s*/i, "")).trim();
+    const isWbControl = /^!rung/i.test(rawUserTrim) || rawUserTrim === "Pick words in order!";
+    let wbPos = String(board.target_pos_plural || "nouns");
+    let wbSent = String(board.source_sentence || cleanSam);
+    if (this.state.gameKey === "word_bag" && rawUserTrim && !isWbControl) {
+      const mPos = rawUserTrim.match(/^(nouns?|verbs?|adjectives?|adverbs?)\s*[:,-]\s*(.+)$/i);
+      if (mPos) {
+        const rawP = mPos[1].toLowerCase();
+        wbPos = rawP.endsWith("s") ? rawP : `${rawP}s`;
+        wbSent = mPos[2].trim();
+      } else {
+        wbSent = rawUserTrim;
+      }
+    }
+    const prompt = this.state.gameKey === "telephone"
+      ? `Repeat after me: ${telTarget}`
+      : this.state.gameKey === "word_bag"
+      ? `Word Bag — pick up all the ${wbPos} in exact order from this sentence: "${wbSent}".${refNotice}`
+      : this.state.gameKey === "math_puzzle"
+      ? `Math Puzzle (${String(board.equation || cleanSam)}): ${cleanSam}.${refNotice} State the exact numeric answer clearly in one short sentence.`
+      : this.state.gameKey === "whisper_chess"
       ? `We are playing Hand and Brain chess. ${partnerWho} whispered '${whisperWord}' (${cleanSam}).${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as Lily in one short sentence naming your ${whisperWord} move.`
       : this.state.gameKey === "family_social"
       ? `${partnerWho} asked about your family and friends (${row1}; Not friends: ${row2}): ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as Lily in one short accurate sentence naming that family relation and friend status.`
@@ -438,6 +523,44 @@ class ArenaGameController {
             ? `Fact 1: ${row1}. Fact 2: ${row2}. Sam said: ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as Lily testing which fact is true.`
             : `${negCue}${refNotice}${userHint ? ` ${userHint}.` : ""}`;
 
+    const memNote = typeof board.persistent_memory_note === "string" ? board.persistent_memory_note.trim() : "";
+    const sysPrefix: Array<{ role: string; content: string }> = memNote
+      ? [{ role: "system", content: memNote }]
+      : [];
+
+    // Thread persistent cross-match + live multi-turn Sam/Twin <-> Lily dialogue history into Lily's KV window!
+    const threadedDialogue: Array<{ role: string; content: string }> = [];
+    if (this.state.gameKey !== "telephone" && this.state.gameKey !== "word_bag") {
+      const livePairs: Array<{ p: string; l: string }> = [];
+      let pendingPartner = "";
+      for (const t of this.state.transcript) {
+        if (t.speaker === "sam" || t.speaker === "twin") {
+          pendingPartner = t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 140);
+        } else if (t.speaker === "lily" && t.text.trim()) {
+          livePairs.push({
+            p: pendingPartner,
+            l: t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 140),
+          });
+          pendingPartner = "";
+        }
+      }
+      if (livePairs.length === 0 && Array.isArray(board.persistent_recent_turns)) {
+        for (const rt of (board.persistent_recent_turns as Array<Record<string, unknown>>).slice(-2)) {
+          const pt = String(rt.partner_text || "").replace(/\s+/g, " ").trim().slice(0, 130);
+          const lt = String(rt.lily_text || "").replace(/\s+/g, " ").trim().slice(0, 130);
+          if (pt && lt) {
+            threadedDialogue.push({ role: "user", content: pt });
+            threadedDialogue.push({ role: "assistant", content: lt });
+          }
+        }
+      } else {
+        for (const pr of livePairs.slice(-3)) {
+          if (pr.p) threadedDialogue.push({ role: "user", content: pr.p });
+          if (pr.l) threadedDialogue.push({ role: "assistant", content: pr.l });
+        }
+      }
+    }
+
     const ctrl = new AbortController();
     this.stepAbort = ctrl;
     const timeoutTimer = setTimeout(() => ctrl.abort(), 5500);
@@ -450,13 +573,43 @@ class ArenaGameController {
         body: JSON.stringify({
           model: "bigger-lily-202m",
           stream: false,
-          temperature: 0.34,
-          max_tokens: 28,
-          messages: [
-            { role: "user", content: "Let us play a friendly trading and guessing game with Sam." },
-            { role: "assistant", content: "I would love to play! I will listen carefully to Sam and reply clearly." },
-            { role: "user", content: prompt },
-          ],
+          temperature: (this.state.gameKey === "telephone" || this.state.gameKey === "word_bag") ? 0.22 : 0.34,
+          max_tokens: (this.state.gameKey === "telephone" || this.state.gameKey === "word_bag") ? 36 : 28,
+          messages: this.state.gameKey === "telephone"
+            ? [
+                ...sysPrefix,
+                { role: "user", content: "Repeat after me: Warm sunlight sparkles across the calm river." },
+                { role: "assistant", content: "Warm sunlight sparkles across the calm river." },
+                { role: "user", content: "Repeat after me: The little robin sang beside the wooden barn." },
+                { role: "assistant", content: "The little robin sang beside the wooden barn." },
+                { role: "user", content: "Repeat after me: Two bright lanterns glowed near the quiet cottage." },
+                { role: "assistant", content: "Two bright lanterns glowed near the quiet cottage." },
+                { role: "user", content: prompt },
+              ]
+            : this.state.gameKey === "word_bag"
+            ? [
+                ...sysPrefix,
+                { role: "user", content: "Word Bag — pick up all the adjectives in exact order from this sentence: \"The golden owls quietly observed the mossy gardens.\"" },
+                { role: "assistant", content: "golden, mossy" },
+                { role: "user", content: prompt },
+              ]
+            : this.state.gameKey === "math_puzzle"
+            ? [
+                ...sysPrefix,
+                { role: "user", content: "Math Puzzle (8 + 5 = ?): If Lily has 8 apples and finds 5 more, what is 8 + 5?. State the exact numeric answer clearly in one short sentence." },
+                { role: "assistant", content: "8 plus 5 equals 13!" },
+                { role: "user", content: "Math Puzzle (3x + 4 = 19): Solve the equation for x: 3x + 4 = 19.. State the exact numeric answer clearly in one short sentence." },
+                { role: "assistant", content: "Subtracting 4 gives 15, so x = 5!" },
+                ...threadedDialogue,
+                { role: "user", content: prompt },
+              ]
+            : [
+                ...sysPrefix,
+                { role: "user", content: "Let us play together with Sam and remember what we say across turns." },
+                { role: "assistant", content: "I would love to play! I will listen carefully to Sam and reply clearly." },
+                ...threadedDialogue,
+                { role: "user", content: prompt },
+              ],
         }),
       });
       if (resp.ok) {
@@ -548,8 +701,9 @@ class ArenaGameController {
       }
 
       const turnDelta = Number(snap.score_delta ?? 0);
-      if (turnDelta !== 0) {
-        void applyGameRewardWeightUpdate(turnDelta, speech || snap.action_note || "turn");
+      const turnFactor = Number(snap.score_factor ?? 1.0);
+      if (turnDelta !== 0 || Math.abs(turnFactor - 1.0) > 1e-4) {
+        void applyGameRewardWeightUpdate(turnDelta, speech || snap.action_note || "turn", 3.5e-4, snap.target_text || "", turnFactor);
       }
 
       if (snap.verdict_speech) {
@@ -587,61 +741,115 @@ class ArenaGameController {
   }
 
   /**
-   * ⚡ Fast Headless Zip for Training (`0` UI/TTS delay):
-   * Zips through `episodes` complete games in milliseconds, records win rate & signed points,
-   * saves winning native-BPE dialogues to `rollouts_bpe.jsonl`, and updates the dashboard!
+   * ⚡ Streaming Live-Countdown Neural Zip (`0` TTS delay):
+   * Steps 1 neural game at a time on `:8421` and streams `zipRemaining` (`N -> N-1 -> ... -> 0`)
+   * over SSE after every completed game so the dashboard countdown and scoreboard update live!
    */
   async turboZip(episodes = 25, gameKey?: ArenaGameKey, voiceSummary = true): Promise<ArenaGameState> {
+    if (this.zipping) {
+      this.zipCancelRequested = true;
+      return this.state;
+    }
+    const total = Math.max(1, Math.min(10000, Math.round(Number(episodes) || 25)));
+    const targetKey = gameKey || this.state.gameKey;
     const wasAutoPlaying = this.state.autoPlaying;
     this.setAutoPlay(false);
-    // Abort any slow in-flight LLM generation and wait cleanly for any in-flight daemon line to drain (zero FIFO race!)
     if (this.stepAbort) {
       try { this.stepAbort.abort(); } catch { /* ignore */ }
     }
-    const waitStart = Date.now();
-    while ((this.stepping || this.zipping) && Date.now() - waitStart < 4500) {
-      await new Promise((r) => setTimeout(r, 40));
-    }
+    this.zipCancelRequested = false;
     this.zipping = true;
-    try {
-      await this.ensureDaemon();
-      const targetKey = gameKey || this.state.gameKey;
-      const snap = await this.sendReq(
-        {
-          op: "turbo_zip",
-          episodes,
-          game: targetKey,
-        },
-        30000,
-      );
-      const stats = snap.stats || this.state.stats;
-      const winPct = stats.episodes_zipped > 0
-        ? ((100 * stats.wins) / stats.episodes_zipped).toFixed(1)
-        : "0.0";
-      const summary = `⚡ Zipped ${snap.turbo_batch_episodes ?? episodes} games in ${snap.elapsed_ms ?? 0} ms (${snap.games_per_sec ?? 0} games/sec) · Win rate ${winPct}% · Net ${stats.net_points >= 0 ? "+" + stats.net_points : stats.net_points} pts · ${stats.saved_bpe_trajectories} BPE training rollouts saved!`;
-      this.applyDaemonSnapshot(snap, targetKey, summary);
-      this.emitState();
+    this.state = {
+      ...this.state,
+      gameKey: targetKey,
+      zipping: true,
+      zipTotal: total,
+      zipRemaining: total,
+      lastTurboSummary: `⚡ Zipping ${total} neural games (${total} remaining)…`,
+    };
+    this.emitState();
 
-      const lastLilyMove = [...(snap.transcript || [])].reverse().find((t) => t.speaker === "lily")?.text || "move";
-      const batchSignal = Math.max(-5, Math.min(12, (Number(snap.saved_new_trajectories ?? 1) > 0 ? 8 : -3)));
-      void applyGameRewardWeightUpdate(batchSignal, lastLilyMove, 5.0e-4);
+    void (async () => {
+      const waitStart = Date.now();
+      while (this.stepping && Date.now() - waitStart < 4500) {
+        await new Promise((r) => setTimeout(r, 35));
+      }
+      const t0 = Date.now();
+      let completed = 0;
+      let lastLilyMove = "move";
+      // Split into up to 8 zero-delay chunks so countdown ticks visibly to 0 while 1,000 games finish in <0.5s (~2,500+ games/sec)!
+      const numChunks = Math.min(total, 8);
+      const chunk = Math.max(1, Math.ceil(total / numChunks));
+      let daemonElapsedMsSum = 0;
+      const startPts = this.state.gameKey === targetKey ? Number(this.state.stats.score_points ?? this.state.stats.net_points ?? 100) : 100;
+      let lastTargetText = "";
+      try {
+        await this.ensureDaemon();
+        while (completed < total && !this.zipCancelRequested) {
+          const stepEps = Math.min(chunk, total - completed);
+          const snap = await this.sendReq(
+            {
+              op: "turbo_zip",
+              episodes: stepEps,
+              game: targetKey,
+            },
+            30000,
+          );
+          const didEps = Number(snap.turbo_batch_episodes ?? stepEps);
+          completed += didEps;
+          daemonElapsedMsSum += Math.max(0.2, Number(snap.elapsed_ms ?? 1));
+          const remaining = Math.max(0, total - completed);
+          const gps = Math.round((completed * 1000) / Math.max(1, daemonElapsedMsSum));
+          const stats = snap.stats || this.state.stats;
+          const winPct = stats.episodes_zipped > 0
+            ? ((100 * stats.wins) / stats.episodes_zipped).toFixed(1)
+            : "0.0";
+          const curPts = Number(stats.score_points ?? stats.net_points ?? 100).toFixed(1);
+          const multF = Number(stats.mult_factor ?? (Number(curPts) / 100)).toFixed(2);
+          const summary = remaining > 0 && !this.zipCancelRequested
+            ? `⚡ Zipping ${completed}/${total} (${remaining} remaining · ${gps} games/sec) · Win rate ${winPct}% · Score ${curPts} pts (×${multF})`
+            : `⚡ Zipped ${completed} neural games in ${Math.round(daemonElapsedMsSum)} ms (${gps} games/sec) · Win rate ${winPct}% · Score ${curPts} pts (×${multF}) · ${stats.saved_bpe_trajectories} winning BPE rollouts saved!`;
+          this.applyDaemonSnapshot(snap, targetKey, summary);
+          this.state.zipping = remaining > 0 && !this.zipCancelRequested;
+          this.state.zipTotal = total;
+          this.state.zipRemaining = this.state.zipping ? remaining : 0;
+          this.emitState();
 
-      if (voiceSummary && process.env.KINDERA_MUTE !== "1") {
-        publishAvatarMood({ excitement: 0.88, joy: 0.82 }, "excitement", "you", "lifted", 11);
-        bodyStream.publishSpeech(
-          `Zipped ${snap.turbo_batch_episodes ?? episodes} training games at ${Math.round(Number(snap.games_per_sec ?? 1000))} games per second!`,
-          "narrator",
-        );
+          lastLilyMove = [...(snap.transcript || [])].reverse().find((t) => t.speaker === "lily")?.text || lastLilyMove;
+          if (snap.target_text) lastTargetText = snap.target_text;
+        }
+
+        const endPts = Number(this.state.stats.score_points ?? this.state.stats.net_points ?? 100);
+        const batchRatio = Math.max(0.80, Math.min(1.25, endPts / Math.max(10, startPts)));
+        if (Math.abs(batchRatio - 1.0) > 1e-4) {
+          void applyGameRewardWeightUpdate(0, lastLilyMove, 3.8e-4, lastTargetText, batchRatio);
+        }
+
+        if (completed > 0 && !this.zipCancelRequested && voiceSummary && process.env.KINDERA_MUTE !== "1") {
+          const gpsRound = Math.max(1, Math.round((completed * 1000) / Math.max(1, daemonElapsedMsSum)));
+          publishAvatarMood({ excitement: 0.88, joy: 0.82 }, "excitement", "you", "lifted", 11);
+          bodyStream.publishSpeech(
+            `Zipped ${completed} training games at ${gpsRound} games per second!`,
+            "narrator",
+          );
+        }
+      } catch (err: unknown) {
+        this.state.error = err instanceof Error ? err.message : String(err);
+      } finally {
+        const wasCanceled = this.zipCancelRequested;
+        this.zipping = false;
+        this.zipCancelRequested = false;
+        this.state.zipping = false;
+        this.state.zipRemaining = 0;
+        this.lastStepFinishedAt = Date.now();
+        this.emitState();
+        if (wasAutoPlaying && !wasCanceled) {
+          this.setAutoPlay(true, 2600);
+        }
       }
-      return this.state;
-    } finally {
-      this.zipping = false;
-      this.lastStepFinishedAt = Date.now();
-      // Always bring Lily right back into live play if Auto-Play was running when Zip was clicked!
-      if (wasAutoPlaying) {
-        this.setAutoPlay(true, 2600);
-      }
-    }
+    })();
+
+    return this.state;
   }
 
   shutdown(): void {
