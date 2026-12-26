@@ -4061,8 +4061,8 @@ class CustomMenagerieEnv:
                 art = "an" if bad_pos[:1] in ("a", "e", "i", "o", "u") else "a"
                 return (
                     spoken_clean,
-                    -15,
-                    f"Harsh POS penalty (-15 pts / ×0.68 factor) — '{bad_w}' is {art} {bad_pos.upper()}, NOT a {pos_p[:-1]}! Expected ordered {pos_p}: [{exp_str}].",
+                    -22,
+                    f"Severe POS foul (-22 pts / ×0.42 factor) — '{bad_w}' is {art} {bad_pos.upper()}, NOT a {pos_p[:-1]}! Expected ordered {pos_p}: [{exp_str}].",
                 )
             # Symmetric +5 if partial strict subsequence with zero wrong-POS intrusions, vs -5 if right words in wrong order
             is_strict_subseq = False
@@ -4153,11 +4153,11 @@ class CustomMenagerieEnv:
             if wrong_pos:
                 bw, bp = wrong_pos[0]
                 art = "an" if bp[:1] in ("a", "e", "i", "o", "u") else "a"
-                d["last_action_note"] = f"Reverse Dictionary wrong-POS intrusion: '{bw}' is {bp}, expected {pos_lbl} '{hw}'."
+                d["last_action_note"] = f"Reverse Dictionary wrong-POS foul: '{bw}' is {bp}, expected {pos_lbl} '{hw}'."
                 return (
                     spoken_clean,
-                    -15,
-                    f"Harsh POS penalty (-15 pts / ×0.68 factor) — '{bw}' is {art} {bp.upper()}, NOT a {pos_lbl}! Expected '{hw}'{syn_preview}.",
+                    -22,
+                    f"Severe POS foul (-22 pts / ×0.42 factor) — '{bw}' is {art} {bp.upper()}, NOT a {pos_lbl}! Expected '{hw}'{syn_preview}.",
                 )
             trap_s = f" ('{hit_ants[0]}' is an antonym!)" if hit_ants else ""
             d["last_action_note"] = f"Reverse Dictionary miss{trap_s}: expected '{hw}'{syn_preview}."
@@ -4399,8 +4399,8 @@ class CustomMenagerieEnv:
                     bw, bp = wrong_sa_pos[0]
                     return (
                         spoken_clean,
-                        -15,
-                        f"Harsh POS penalty (-15 pts / ×0.68 factor) — '{bw}' is a {bp.upper()}, whereas '{hw}' requires {hw_pos} (expected {exp_s})!",
+                        -22,
+                        f"Severe POS foul (-22 pts / ×0.42 factor) — '{bw}' is a {bp.upper()}, whereas '{hw}' requires {hw_pos} (expected {exp_s})!",
                     )
             return (
                 spoken_clean,
@@ -4865,8 +4865,8 @@ def detect_wrong_game_contamination(active_game: str, utterance: str, allowed_te
             if allow_low and matched.lower() in allow_low:
                 continue
             return (
-                -15,
-                f"⚠️ Penalty: 15 points lost (point deduction / -ΔW) — Lily mentioned {other_title} ('{matched}') during {active_game}!",
+                -22,
+                f"⚠️ Severe cross-game foul (-22 pts / ×0.42 factor) — Lily mentioned {other_title} ('{matched}') during {active_game}!",
             )
     return 0, ""
 
@@ -4900,16 +4900,16 @@ def verify_speech_action_consistency(
 ) -> Tuple[int, str]:
     """Strictly verify that Lily's spoken text matches her committed move/facts (zero silent pass for bad text!)."""
     clean = (utterance or "").strip()
-    if len(clean) < 4 or not re.search(r"[A-Za-z]{2,}", clean):
+    if len(clean) < 2 or not re.search(r"[A-Za-z0-9]{1,}", clean) or (not re.search(r"[A-Za-z]{2,}", clean) and game_key not in ("math_puzzle", "word_count")):
         return (
-            -10,
-            "⚠️ Penalty: 10 points lost (point deduction / -ΔW) — Lily produced empty or non-verbal text for her turn!",
+            -25,
+            "⚠️ Silence foul (-25 pts / ×0.35 factor) — Lily stayed silent or produced no spoken words on her turn!",
         )
     m_story = _STORYBOOK_DRIFT_RE.search(clean)
     if m_story:
         return (
-            -10,
-            f"⚠️ Penalty: 10 points lost (point deduction / -ΔW) — Lily drifted into 3rd-person story text ('{m_story.group(0)}') instead of speaking in-game!",
+            -18,
+            f"⚠️ Narrative foul (-18 pts / ×0.52 factor) — Lily drifted into 3rd-person story text ('{m_story.group(0)}') instead of speaking in-game!",
         )
 
     low = clean.lower()
@@ -5315,12 +5315,12 @@ def detect_non_dictionary_tokens(
 
     if not bad_tokens:
         return (0, "", [])
-    pen = -15 if len(bad_tokens) >= 2 else -12
-    fac_lbl = "×0.68" if pen <= -15 else "×0.74"
+    pen = -22 if len(bad_tokens) >= 2 else -18
+    fac_lbl = "×0.42" if pen <= -20 else "×0.52"
     joined = ", ".join(f"'{bt}'" for bt in bad_tokens[:4])
     return (
         pen,
-        f"⚠️ Out-of-dictionary penalty ({pen} pts / {fac_lbl} factor): {joined} not in English dictionary!",
+        f"⚠️ Out-of-dictionary foul ({pen} pts / {fac_lbl} factor): {joined} not in English dictionary or Faker names!",
         bad_tokens,
     )
 
@@ -5369,13 +5369,13 @@ def detect_cross_turn_self_repetition(
                 matched_sample = prev_raw[:70]
     if repeat_hits >= 2:
         return (
-            -15,
-            f"⚠️ Multi-turn self-repetition penalty (-15 pts / ×0.68 factor): {speaker_label} repeated themselves across 3+ turns (\"{matched_sample}\")!",
+            -22,
+            f"⚠️ Severe repetition foul (-22 pts / ×0.42 factor): {speaker_label} repeated themselves across 3+ turns (\"{matched_sample}\")!",
         )
     if repeat_hits == 1:
         return (
-            -12,
-            f"⚠️ Cross-turn self-repetition penalty (-12 pts / ×0.74 factor): {speaker_label} repeated an earlier turn (\"{matched_sample}\")!",
+            -18,
+            f"⚠️ Self-repetition foul (-18 pts / ×0.52 factor): {speaker_label} repeated an earlier turn (\"{matched_sample}\")!",
         )
     return 0, ""
 
@@ -5392,13 +5392,13 @@ def verify_sam_partner_helpfulness(
     Returns `(penalty_delta, referee_warning, corrective_teacher_target)`.
     """
     clean = re.sub(r"\[[^\]]*\]", "", sam_utterance or "").strip()
-    if len(clean) < 4 or not re.search(r"[A-Za-z]{2,}", clean):
-        return (-12, "⚠️ Unhelpful Sam penalty (-12 pts / ×0.74 factor on shared brain) — Sam produced an empty/broken turn!", "")
+    if len(clean) < 2 or not re.search(r"[A-Za-z]{2,}", clean):
+        return (-25, "⚠️ Sam silence foul (-25 pts / ×0.35 factor on shared brain) — Sam stayed silent or produced an empty turn!", "")
     m_st = _STORYBOOK_DRIFT_RE.search(clean)
     if m_st:
         return (
-            -12,
-            f"⚠️ Unhelpful Sam penalty (-12 pts / ×0.74 factor on shared brain) — Sam drifted into 3rd-person storybook narration ('{m_st.group(0)}')!",
+            -18,
+            f"⚠️ Sam narrative foul (-18 pts / ×0.52 factor on shared brain) — Sam drifted into 3rd-person storybook narration ('{m_st.group(0)}')!",
             "",
         )
     low = clean.lower()
@@ -5514,7 +5514,7 @@ def score_sam_chess_mentions(game_key: str, sam_utterance: str) -> Tuple[int, st
 
 
 def _delta_to_mult_factor(delta: int) -> float:
-    """Multiplicative point factors: ×1.25 win * ×0.80 miss = 1.000; ×0.74 (-12 repeat/unhelpful Sam); ×0.68 (-15 harsh POS / 3+ repeat)."""
+    """Multiplicative point factors: ×1.25 win, ×0.80 normal miss, and harsher foul/silence damping (×0.52 foul, ×0.42 severe foul, ×0.35 silence)."""
     if delta >= 10:
         return 1.25
     if delta > 0:
@@ -5523,10 +5523,12 @@ def _delta_to_mult_factor(delta: int) -> float:
         return 1.00
     if delta > -10:
         return round(1.0 / 1.10, 4)  # 0.9091
-    if delta <= -14:
-        return 0.68
+    if delta <= -24:
+        return 0.35  # Silence / empty-turn foul (-65% cut!)
+    if delta <= -20:
+        return 0.42  # Severe foul: wrong-POS / 2+ OOV / 3+ repeat / cross-game bleed (-58% cut!)
     if delta <= -11:
-        return 0.74
+        return 0.52  # Standard foul: 1 OOV / repeat / contradiction / unhelpful Sam (-48% cut!)
     return 0.80
 
 
@@ -6104,7 +6106,7 @@ class LiveArenaSession:
                 "math_puzzle",
                 "word_count",
             )
-            if (self.game_key in direct_scored_games or self.game_key.startswith("preschool_")) and delta < 0 and not bleed_pen:
+            if (self.game_key in direct_scored_games or self.game_key.startswith("preschool_")) and delta < 0 and not bleed_pen and mismatch_pen > -18:
                 mismatch_pen, mismatch_note = 0, ""
 
             # Tokenize EVERYTHING Lily says and penalize any word not in the English dictionary!
@@ -6251,6 +6253,8 @@ class LiveArenaSession:
             snap_out["action_note"] = action_note
         if oov_bad_tokens:
             snap_out["oov_tokens"] = oov_bad_tokens
+        if spk_tag in ("lily", "sam", "twin") and (not action or not re.search(r"[A-Za-z0-9]", action)):
+            snap_out["silent_turn"] = True
         if self.custom_env and self.custom_env.data.pop("just_triggered_sleep_cycle", False):
             snap_out["sleep_cycle_consolidated"] = True
         if delta < 0:

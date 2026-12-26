@@ -309,21 +309,27 @@ class DirectChatController {
       }
       let repDelta: number | undefined;
       let oovNote = "";
-      const nonDictWords = findOutOfDictionaryTokens(reply, cleanUser);
-      if (nonDictWords.length > 0) {
-        const oovDelta = nonDictWords.length >= 2 ? -15 : -12;
-        const oovFactor = nonDictWords.length >= 2 ? 0.68 : 0.74;
+      const hasWords = /[A-Za-z]{2,}/.test(reply || "");
+      const nonDictWords = hasWords ? findOutOfDictionaryTokens(reply, cleanUser) : [];
+      if (!hasWords) {
+        repDelta = -25;
+        this.feedbackScore = Math.round((this.feedbackScore - 25) * 10) / 10;
+        oovNote = "⚠️ Silence foul (-25 pts / ×0.35 factor): empty or silent response penalized.";
+        void applyGameRewardWeightUpdate(-25, "__SILENCE__", 4.0e-4, "Hello! Let's talk and play together.", 0.35);
+      } else if (nonDictWords.length > 0) {
+        const oovDelta = nonDictWords.length >= 2 ? -22 : -18;
+        const oovFactor = nonDictWords.length >= 2 ? 0.42 : 0.52;
         repDelta = repDelta !== undefined ? Math.min(repDelta, oovDelta) : oovDelta;
         this.feedbackScore = Math.round((this.feedbackScore + oovDelta) * 10) / 10;
-        oovNote = `⚠️ Out-of-dictionary penalty (${oovDelta} pts / ×${oovFactor.toFixed(2)} factor): ${nonDictWords.map((w) => `'${w}'`).join(", ")} not in dictionary.`;
-        void applyGameRewardWeightUpdate(oovDelta, nonDictWords.join(" "), 3.5e-4, "", oovFactor);
+        oovNote = `⚠️ Out-of-dictionary foul (${oovDelta} pts / ×${oovFactor.toFixed(2)} factor): ${nonDictWords.map((w) => `'${w}'`).join(", ")} not in dictionary or Faker names.`;
+        void applyGameRewardWeightUpdate(oovDelta, nonDictWords.join(" "), 3.8e-4, "", oovFactor);
       }
-      if (repeatMatches > 0) {
-        const rPen = repeatMatches >= 2 ? -15 : -12;
-        const repFactor = repeatMatches >= 2 ? 0.68 : 0.74;
+      if (hasWords && repeatMatches > 0) {
+        const rPen = repeatMatches >= 2 ? -22 : -18;
+        const repFactor = repeatMatches >= 2 ? 0.42 : 0.52;
         repDelta = repDelta !== undefined ? Math.min(repDelta, rPen) : rPen;
         this.feedbackScore = Math.round((this.feedbackScore + rPen) * 10) / 10;
-        void applyGameRewardWeightUpdate(rPen, reply, 3.5e-4, "", repFactor);
+        void applyGameRewardWeightUpdate(rPen, reply, 3.8e-4, "", repFactor);
       }
 
       this.turns.push({ speaker: "lily", text: reply, ts: Date.now(), delta: repDelta });

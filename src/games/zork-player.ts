@@ -657,16 +657,21 @@ class ZorkGameController {
           }
         }
       }
-      const nonDictZork = lilySpeech ? findOutOfDictionaryTokens(lilySpeech, `${res.text} ${userHint || ""} ${command}`) : [];
-      if (nonDictZork.length > 0) {
-        const oovPen = nonDictZork.length >= 2 ? -15 : -12;
+      const isSilentZorkSpeech = !lilySpeech || !/[A-Za-z]{2,}/.test(lilySpeech);
+      const nonDictZork = (!isSilentZorkSpeech && lilySpeech) ? findOutOfDictionaryTokens(lilySpeech, `${res.text} ${userHint || ""} ${command}`) : [];
+      if (isSilentZorkSpeech && process.env.KINDERA_MUTE !== "1") {
+        penalty = Math.min(penalty, -25 - Math.max(0, res.score_delta));
+        penaltyReason = penaltyReason ? `${penaltyReason} + silent turn foul` : "silent turn foul";
+        void applyGameRewardWeightUpdate(-25, "__SILENCE__", 4.0e-4, `I will ${command} carefully!`, 0.35);
+      } else if (nonDictZork.length > 0) {
+        const oovPen = nonDictZork.length >= 2 ? -22 : -18;
         penalty = Math.min(penalty, oovPen - Math.max(0, res.score_delta));
-        const oovMsg = `out-of-dictionary word (${nonDictZork.map((w) => `'${w}'`).join(", ")})`;
+        const oovMsg = `out-of-dictionary foul (${nonDictZork.map((w) => `'${w}'`).join(", ")})`;
         penaltyReason = penaltyReason ? `${penaltyReason} + ${oovMsg}` : oovMsg;
-        void applyGameRewardWeightUpdate(oovPen, nonDictZork.join(" "), 3.5e-4, "", nonDictZork.length >= 2 ? 0.68 : 0.74);
+        void applyGameRewardWeightUpdate(oovPen, nonDictZork.join(" "), 3.8e-4, "", nonDictZork.length >= 2 ? 0.42 : 0.52);
       } else if (speechMismatchReason) {
-        // Symmetric -10 major penalty matching +10 Zork treasure/milestone benefit (no double stacking beyond -10)
-        penalty = -10 - Math.max(0, res.score_delta);
+        // Harsher -18 speech-action contradiction foul (×0.52 factor)
+        penalty = -18 - Math.max(0, res.score_delta);
         penaltyReason = penaltyReason ? `${penaltyReason} + ${speechMismatchReason}` : speechMismatchReason;
       }
 

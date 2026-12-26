@@ -1011,10 +1011,13 @@ class ArenaGameController {
       const turnDelta = Number(snap.score_delta ?? 0);
       const turnFactor = Number(snap.score_factor ?? 1.0);
       if (turnDelta !== 0 || Math.abs(turnFactor - 1.0) > 1e-4) {
-        const dampAction = (Array.isArray(snap.oov_tokens) && snap.oov_tokens.length > 0)
-          ? snap.oov_tokens.join(" ")
-          : (speech || snap.action_note || "turn");
-        void applyGameRewardWeightUpdate(turnDelta, dampAction, 3.5e-4, snap.target_text || "", turnFactor);
+        const isSilentFoul = Boolean((snap as unknown as Record<string, unknown>).silent_turn) || !speech.trim();
+        const dampAction = isSilentFoul
+          ? "__SILENCE__"
+          : (Array.isArray(snap.oov_tokens) && snap.oov_tokens.length > 0)
+            ? snap.oov_tokens.join(" ")
+            : speech;
+        void applyGameRewardWeightUpdate(turnDelta, dampAction, 3.8e-4, snap.target_text || "", turnFactor);
       }
 
       if (snap.verdict_speech) {
