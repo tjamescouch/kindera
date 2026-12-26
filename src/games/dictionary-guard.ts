@@ -8,8 +8,16 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 let cachedDict: Set<string> | null = null;
+let cachedFakerNames: Set<string> | null = null;
+
+const FAKER_CITY_SUFFIXES = [
+  "borough", "chester", "burgh", "ville", "shire", "mouth", "haven",
+  "town", "land", "berg", "bury", "view", "port", "stad", "furt", "fort", "side", "ton",
+] as const;
 
 const KNOWN_PROPER_AND_CONTRACTIONS = new Set([
   "lily", "sam", "clara", "arthur", "nana", "rose", "evelyn", "marcus", "maya", "leo",
@@ -22,9 +30,37 @@ const KNOWN_PROPER_AND_CONTRACTIONS = new Set([
   "hasnt", "havent", "hadnt",
 ]);
 
+export function getFakerNamesSet(): Set<string> {
+  if (cachedFakerNames) return cachedFakerNames;
+  const names = new Set<string>();
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidatePaths = [
+    resolve(here, "faker-names.txt"),
+    resolve(here, "../../src/games/faker-names.txt"),
+  ];
+  for (const p of candidatePaths) {
+    if (existsSync(p)) {
+      try {
+        for (const line of readFileSync(p, "utf-8").split(/\r?\n/)) {
+          const w = line.trim().toLowerCase();
+          if (w) names.add(w);
+        }
+        if (names.size > 0) break;
+      } catch {
+        // ignore
+      }
+    }
+  }
+  cachedFakerNames = names;
+  return names;
+}
+
 export function getSystemDictionarySet(): Set<string> {
   if (cachedDict) return cachedDict;
   const words = new Set<string>(KNOWN_PROPER_AND_CONTRACTIONS);
+  for (const nm of getFakerNamesSet()) {
+    words.add(nm);
+  }
   for (const p of ["/usr/share/dict/words", "/usr/share/dict/web2", "/usr/share/dict/connectives"]) {
     if (existsSync(p)) {
       try {
@@ -85,6 +121,14 @@ export function isDictionaryValidToken(
   if (clean.endsWith("er") && clean.length > 3 && (dict.has(clean.slice(0, -2)) || dict.has(clean.slice(0, -1)))) return true;
   if (clean.endsWith("est") && clean.length > 4 && (dict.has(clean.slice(0, -3)) || dict.has(clean.slice(0, -2)))) return true;
   if (clean.endsWith("ly") && clean.length > 3 && dict.has(clean.slice(0, -2))) return true;
+  // Faker synthetic city compounds (<faker_name> + <city_suffix>, e.g. `mateoport`, `siennaville`)
+  const fakerSet = getFakerNamesSet();
+  for (const csuf of FAKER_CITY_SUFFIXES) {
+    if (clean.endsWith(csuf) && clean.length > csuf.length + 2) {
+      const stem = clean.slice(0, -csuf.length);
+      if (fakerSet.has(stem) || dict.has(stem)) return true;
+    }
+  }
   return false;
 }
 
