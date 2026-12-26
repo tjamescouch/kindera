@@ -1527,7 +1527,11 @@ export class KinderaBrowserEngine {
       const role = String(m.role || "");
       const content = sanitizeText(m.content || "").trim();
       if (!content) continue;
-      if (role === "system") continue;
+      if (role === "system") {
+        const cleanSys = content.replace(/"/g, "'").slice(0, 480);
+        turns.push(`"${cleanSys}" said Sam.\n"Okay, I understand." said Lily.`);
+        continue;
+      }
       if (role === "user") {
         const clean = content.replace(/"/g, "'");
         const verb = clean.endsWith("?") ? "asked" : "said";

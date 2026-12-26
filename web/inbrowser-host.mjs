@@ -249,6 +249,12 @@ export async function bootKinderaInBrowser() {
       broadcastSseNamed("mech", engine.getMechInterp());
     },
   });
+  try {
+    const savedSys = window.localStorage?.getItem("kindera_browser_system_prompt");
+    if (savedSys !== null && savedSys !== undefined) {
+      coordinator.systemPrompt = savedSys;
+    }
+  } catch {}
 
   async function loadNpzBlobIntoRuntime(fileOrBlob, filename = "lily_checkpoint.npz", persistIdb = true) {
     const memCheck = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
@@ -565,7 +571,11 @@ export async function bootKinderaInBrowser() {
         const body = await parseBodyJson(init);
         coordinator.systemPrompt = body.reset
           ? "You are Lily, you like to play."
-          : (String(body.systemPrompt || "").trim() || "You are Lily, you like to play.");
+          : String(body.systemPrompt ?? "").replace(/\s+/g, " ").trim().slice(0, 600);
+        try {
+          window.localStorage?.setItem("kindera_browser_system_prompt", coordinator.systemPrompt);
+        } catch {}
+        broadcastSseNamed("game", coordinator.getState());
       }
       return jsonResponse({ ok: true, systemPrompt: coordinator.systemPrompt, defaultSystemPrompt: "You are Lily, you like to play." });
     }

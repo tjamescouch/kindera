@@ -436,8 +436,9 @@ export class BrowserGameCoordinator {
     this.onGameEvent?.(this.getChatState(true));
     await new Promise((r) => setTimeout(r, 0));
 
+    const sysTrim = String(this.systemPrompt || "").trim();
     const msgs = [
-      { role: "system", content: `${this.systemPrompt} Current body posture: ${this.bodyPostureDesc}.` },
+      ...(sysTrim ? [{ role: "system", content: sysTrim }] : []),
       ...this.chatMessages.slice(-14),
     ];
     const { thought, reply } = typeof this.engine.generateThoughtAndReply === "function"
