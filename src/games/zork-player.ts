@@ -515,7 +515,8 @@ class ZorkGameController {
         body: JSON.stringify({
           model: "bigger-lily-202m",
           stream: false,
-          temperature: 0.42,
+          temperature: 0.72,
+          top_p: 0.92,
           max_tokens: 44,
           messages: [
             { role: "user", content: "Let's play an exciting treasure adventure game together and talk through each room!" },
@@ -540,8 +541,8 @@ class ZorkGameController {
       for (let i = 0; i < effectiveCandidates.length; i++) {
         const cand = effectiveCandidates[i];
         const words = cand.split(/\s+/).filter((w) => w !== "go" && w.length >= 2);
-        // Priority bonus for earlier scene-grounded object actions + lexical match from Lily/hint
-        let sc = (effectiveCandidates.length - i) * 0.35;
+        // Priority bonus + exploratory temperature jitter so Lily explores varied Zork actions instead of locking onto one loop
+        let sc = (effectiveCandidates.length - i) * 0.28 + (Math.random() * 0.85);
         for (const w of words) {
           if (trimmedHint.toLowerCase().includes(w)) sc += 6.0;
           if (combinedSignal.includes(w)) sc += 2.4;

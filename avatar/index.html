@@ -469,6 +469,7 @@
     <select id="game-mode-select" aria-label="Select game, preschool set, or timed training corpus">
       <optgroup label="Direct Conversation">
         <option value="chat" selected>💬 Direct Chat (Face-to-Face)</option>
+        <option value="sam_and_lily">🗣️ Sam &amp; Lily (Free Conversation Together)</option>
       </optgroup>
       <optgroup label="🧸 Preschool Sets (Foundational)">
         <option value="preschool_animals">🐾 Animals Set (Name Animals)</option>
@@ -481,17 +482,20 @@
         <option value="telephone">📞 Telephone (Repeat &amp; Twin Relay)</option>
         <option value="word_bag">🎒 Word Bag (Ordered Nouns/Verbs/Adj/Adv)</option>
         <option value="synonyms_antonyms">🔄 Synonyms &amp; Antonyms (WordNet &amp; Thesaurus)</option>
+        <option value="vocab_puzzle">📖 Vocabulary Puzzle (Reverse Dictionary + Thesaurus)</option>
+        <option value="define_and_recall">🧠 Define &amp; Recall (Memory Across Sleep Cycle)</option>
         <option value="math_puzzle">🧮 Math Puzzle (Equations &amp; Symbolic Solver)</option>
       </optgroup>
       <optgroup label="📚 Training Corpora (Timed by Duration)">
-        <option value="corpus_blended">🌈 All Corpora (Timed Balanced Blend)</option>
+        <option value="corpus_blended">🌈 All Corpora (Timed Balanced Blend · No Code Default)</option>
         <option value="corpus_tinystories">📖 Storybooks Corpus (Timed · TinyStories)</option>
         <option value="corpus_plays">🎭 Modern Plays Corpus (Timed · CC0 Drama)</option>
         <option value="corpus_preschool">🧩 Preschool Corpus (Timed · bAbI + ARC)</option>
-        <option value="corpus_schoolhouse">🏫 Schoolhouse Corpus (Timed · 12+ Subjects)</option>
+        <option value="corpus_schoolhouse">🏫 Schoolhouse Corpus (Timed · 11 Subjects · Code Optional)</option>
         <option value="corpus_lexicon">📕 Dictionary &amp; Thesaurus Corpus (Timed · WordNet)</option>
         <option value="corpus_instruct">💬 Open Dialogue Corpus (Timed · Dolly-15k)</option>
         <option value="corpus_simplewiki">🌐 Simple Wikipedia Corpus (Timed · Articles)</option>
+        <option value="corpus_sel_code">💻 SEL &amp; Code Corpus (Optional · Selection Calculus)</option>
       </optgroup>
       <optgroup label="Menagerie Worlds">
         <option value="whisper_chess">♟️ Whisper Chess (Hand &amp; Brain)</option>
@@ -616,6 +620,11 @@
     </div>
     <button class="z-btn" id="z-dm-voice" title="Toggle all non-Lily voices">🔊 Voices: ON</button>
     <button class="z-btn" id="z-ref-voice" title="Silence or enable Referee voice (skips Referee monologue delays while keeping Sam &amp; Lily voiced)">⚖️ Silence Referee</button>
+    <label class="z-btn" title="Live sampling temperature for Biggest-Lily &amp; Sam (higher = more varied decisions; default 0.72)" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;padding:4px 8px">
+      <span>🌡 T:</span>
+      <input id="z-temp-input" type="number" min="0.10" max="1.40" step="0.05" value="0.72" aria-label="Sampling temperature" style="width:48px;background:rgba(8,18,28,.85);border:1px solid rgba(111,220,203,.35);border-radius:4px;color:#7fffe8;font-size:11.5px;padding:1px 4px;text-align:center" />
+    </label>
+    <button class="z-btn" id="z-code-toggle" title="Include or exclude SEL &amp; code corpora during training (Excluded by default)">🚫 Code: OFF</button>
     <button class="z-btn" id="z-reset">↻ Reset</button>
     <input id="zork-hint" type="text" placeholder="Whisper a hint or command to Lily (e.g. open window)…" />
     <button class="z-btn" id="z-send">Send</button>
@@ -1901,9 +1910,9 @@ if (forceSleepBtn) {
       const exp = data?.consolidation?.exported_diloco;
       const msg = data.sleeping
         ? (exp
-            ? `🌙 Lily is sleeping — paused loops & consolidated ${exp.update_count || 0} online updates (||Δ||=${exp.delta_l2_norm || 0}) into DiLoCo inbox.`
-            : "🌙 Lily is sleeping — active game/speech loops paused & synaptic state resting.")
-        : "☀️ Lily is awake and ready!";
+            ? `🌙 Lily is sleeping — flushed active KV context & consolidated ${exp.update_count || 0} online updates (||Δ||=${exp.delta_l2_norm || 0}) to weights & disk.`
+            : "🌙 Lily is sleeping — flushed active KV context, paused loops, & saved weights to disk.")
+        : "☀️ Lily is awake with a fresh post-sleep context window!";
       applySleepUI(!!data.sleeping, msg);
     } catch {
       applySleepUI(targetSleep);
@@ -2148,7 +2157,7 @@ function setActiveTabUI(mode, forceExitCt = false) {
       zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
     }
   }
-  if (mode !== "whisper_chess" && mode !== "charades_nav" && mode !== "telephone" && mode !== "word_bag" && mode !== "synonyms_antonyms" && mode !== "math_puzzle" && mode !== "word_count" && !String(mode || "").startsWith("preschool_")) {
+  if (mode !== "whisper_chess" && mode !== "charades_nav" && mode !== "telephone" && mode !== "word_bag" && mode !== "synonyms_antonyms" && mode !== "vocab_puzzle" && mode !== "define_and_recall" && mode !== "math_puzzle" && mode !== "word_count" && !String(mode || "").startsWith("preschool_")) {
     setTwinOnStage(false);
   }
   const chessWrapEl = document.getElementById("chess-board-wrap");
@@ -2157,7 +2166,9 @@ function setActiveTabUI(mode, forceExitCt = false) {
   }
   zHint.placeholder = isChat
     ? "Message Lily directly (ask about her family, friends, or anything!)…"
-    : isCorpus
+    : mode === "sam_and_lily"
+      ? "Optional: suggest a topic for Sam & Lily to talk about together…"
+      : isCorpus
       ? "Enter a duration like 45s or 2m and click Train, or click a time preset chip…"
       : String(mode || "").startsWith("preschool_")
       ? "Type any word or custom category challenge to test Lily on this preschool set…"
@@ -2169,6 +2180,10 @@ function setActiveTabUI(mode, forceExitCt = false) {
       ? "Type 'nouns: <sentence>' (or verbs/adjectives/adverbs) to test Lily…"
       : mode === "synonyms_antonyms"
       ? "Type 'synonym: brave', 'antonym: ancient', or 'both: gentle' to test Lily…"
+      : mode === "vocab_puzzle"
+      ? "Type 'word: lantern' or 'define: a portable lamp with a handle' to test Lily…"
+      : mode === "define_and_recall"
+      ? "Teach Lily any fact/definition before sleep (e.g. 'A glintbell is a silver harbor bell')…"
       : mode === "math_puzzle"
       ? "Type any equation or puzzle (e.g. 3x + 7 = 22 or 14 * 6 - 5) to solve & test Lily…"
       : mode === "whisper_chess"
@@ -2190,6 +2205,7 @@ function setActiveTabUI(mode, forceExitCt = false) {
 
 const ALL_GAME_MODES = [
   "chat",
+  "sam_and_lily",
   "preschool_animals",
   "preschool_colors",
   "preschool_foods",
@@ -2198,6 +2214,8 @@ const ALL_GAME_MODES = [
   "telephone",
   "word_bag",
   "synonyms_antonyms",
+  "vocab_puzzle",
+  "define_and_recall",
   "math_puzzle",
   "corpus_blended",
   "corpus_tinystories",
@@ -2207,6 +2225,7 @@ const ALL_GAME_MODES = [
   "corpus_lexicon",
   "corpus_instruct",
   "corpus_simplewiki",
+  "corpus_sel_code",
   "whisper_chess",
   "family_social",
   "charades_nav",
@@ -2418,13 +2437,13 @@ function setGamePaneOpen(open) {
   applySplitRatio(splitRatio);
 }
 
-async function sendGameAction(action, hint, modeOverride, episodes, reward, durationSec) {
+async function sendGameAction(action, hint, modeOverride, episodes, reward, durationSec, extraBody) {
   unlockVoice();
   try {
     const r = await fetch("/game/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, hint, mode: modeOverride || currentMode, episodes, durationSec, reward }),
+      body: JSON.stringify({ action, hint, mode: modeOverride || currentMode, episodes, durationSec, reward, ...(extraBody || {}) }),
     });
     if (r.ok) renderGameState(await r.json());
   } catch (e) { console.error("game:", e); }
@@ -2490,11 +2509,16 @@ function renderCorpusState(st) {
     { label: "▶ Train 5m", sec: 300 },
     { label: "▶ Train 10m", sec: 600 },
   ];
+  const incCode = !!st.includeCode;
+  syncGlobalCodeToggleUI(incCode);
+  const codeBtnHtml =
+    `<button class="z-btn" data-toggle-corpus-code="1" title="Include or exclude SEL &amp; programming code passages across Blended, Schoolhouse, Instruct, &amp; Wiki corpora (Excluded by default)" style="padding:4px 10px;font-size:11.5px;border-color:${incCode ? "#38bdf8" : "rgba(148,163,184,.35)"};color:${incCode ? "#bae6fd" : "#94a3b8"};background:${incCode ? "rgba(14,116,144,.38)" : "rgba(15,23,42,.55)"}">` +
+    `${incCode ? "💻 Code / SEL: INCLUDED" : "🚫 Code / SEL: EXCLUDED (Default)"}</button>`;
   const controlCardHtml =
     `<div class="z-entry" style="background:rgba(13,34,48,.78);border:1px solid rgba(45,212,191,.35);border-radius:8px;padding:10px 12px;margin-bottom:10px">` +
       `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">` +
         `<b style="color:#7fffe8;font-size:12.5px">${icon} Timed Corpus Study · ${escapeHtml(st.badge || ck)}</b>` +
-        `<span style="font-size:11.5px;color:${st.training ? "#fde047" : "#94a3b8"};font-weight:600">${st.training ? `⏳ ${Number(st.remainingSec || 0).toFixed(1)}s left of ${st.targetDurationSec}s` : `Selected duration: ${savedCorpusSeconds}s`}</span>` +
+        `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${codeBtnHtml}<span style="font-size:11.5px;color:${st.training ? "#fde047" : "#94a3b8"};font-weight:600">${st.training ? `⏳ ${Number(st.remainingSec || 0).toFixed(1)}s left of ${st.targetDurationSec}s` : `Selected duration: ${savedCorpusSeconds}s`}</span></div>` +
       `</div>` +
       (st.training
         ? `<div style="height:7px;background:rgba(15,23,42,.95);border-radius:999px;overflow:hidden;margin:4px 0 8px"><div style="height:100%;width:${pctDone}%;background:linear-gradient(90deg,#14b8a6,#fde047);transition:width .2s linear"></div></div>`
@@ -2556,6 +2580,14 @@ function renderCorpusState(st) {
   }
   for (const btn of zLog.querySelectorAll("[data-hero-corpus-one]")) {
     btn.addEventListener("click", () => void sendGameAction("step", undefined, ck));
+  }
+  for (const btn of zLog.querySelectorAll("[data-toggle-corpus-code]")) {
+    btn.addEventListener("click", () => {
+      const nextVal = !st.includeCode;
+      syncGlobalCodeToggleUI(nextVal);
+      try { localStorage.setItem("kindera_include_code_corpora", nextVal ? "1" : "0"); } catch {}
+      void sendGameAction("toggle_code", undefined, ck, undefined, undefined, undefined, { includeCode: nextVal });
+    });
   }
 
   const presets = [
@@ -2723,8 +2755,8 @@ function renderArenaState(st) {
   const gk = st.gameKey || "charades_nav";
   if (currentMode === "chat") return; // keep Chat on screen when Arena warms in background!
   setActiveTabUI(gk);
-  const icon = gk === "preschool_animals" ? "🐾" : gk === "preschool_colors" ? "🎨" : gk === "preschool_foods" ? "🍎" : gk === "preschool_things" ? "🌳" : gk === "word_count" ? "🔢" : gk === "telephone" ? "📞" : gk === "word_bag" ? "🎒" : gk === "synonyms_antonyms" ? "🔄" : gk === "math_puzzle" ? "🧮" : gk === "whisper_chess" ? "♟️" : gk === "family_social" ? "🏡" : gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
-  const tag = (gk.startsWith("preschool_") || gk === "word_count" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "math_puzzle" || gk === "whisper_chess" || gk === "family_social" || gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
+  const icon = gk === "sam_and_lily" ? "🗣️" : gk === "preschool_animals" ? "🐾" : gk === "preschool_colors" ? "🎨" : gk === "preschool_foods" ? "🍎" : gk === "preschool_things" ? "🌳" : gk === "word_count" ? "🔢" : gk === "telephone" ? "📞" : gk === "word_bag" ? "🎒" : gk === "synonyms_antonyms" ? "🔄" : gk === "vocab_puzzle" ? "📖" : gk === "define_and_recall" ? "🧠" : gk === "math_puzzle" ? "🧮" : gk === "whisper_chess" ? "♟️" : gk === "family_social" ? "🏡" : gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
+  const tag = (gk === "sam_and_lily" || gk.startsWith("preschool_") || gk === "word_count" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "vocab_puzzle" || gk === "define_and_recall" || gk === "math_puzzle" || gk === "whisper_chess" || gk === "family_social" || gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
   zTitle.innerHTML = `${icon} ${escapeHtml(st.title)} <span style="opacity:.6;font-weight:400">${tag}</span>`;
   zRoom.textContent = `${icon} ` + (st.room || "Arena");
   const stats = st.stats || {};
@@ -2740,7 +2772,7 @@ function renderArenaState(st) {
   }
 
   const b = st.board || {};
-  const showTwinNow = (gk === "whisper_chess" || gk === "charades_nav" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "math_puzzle") && (
+  const showTwinNow = (gk === "whisper_chess" || gk === "charades_nav" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "vocab_puzzle" || gk === "math_puzzle") && (
     Number(b.hint_rung ?? 0) >= 2 ||
     String(b.brain_source || "").includes("Twin") ||
     (st.transcript || []).some((t) => t.speaker === "twin")
@@ -2772,11 +2804,11 @@ function renderArenaState(st) {
       return `<div class="z-entry"><div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
     }
     if (t.speaker === "twin") {
-      return `<div class="z-entry"><div class="z-sam" style="margin:0;border-left-color:#c084fc;color:#e9d5ff">👯‍♀️🔊 <b>${escapeHtml(t.name || "Lily's Twin (943M)")}:</b> "${escapeHtml(t.text)}"</div></div>`;
+      return `<div class="z-entry"><div class="z-sam" style="margin:0;border-left-color:#c084fc;color:#e9d5ff">👯‍♀️🔊 <b>${escapeHtml(t.name || "Lily's Twin (943M)")}:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
     }
     if (t.speaker === "sam") {
       const spkIcon = String(t.name || "").includes("Twin") ? "👯‍♀️🔊" : "🕵️🔊";
-      return `<div class="z-entry"><div class="z-sam" style="margin:0">${spkIcon} <b>${escapeHtml(t.name || "Sam")}:</b> "${escapeHtml(t.text)}"</div></div>`;
+      return `<div class="z-entry"><div class="z-sam" style="margin:0">${spkIcon} <b>${escapeHtml(t.name || "Sam")}:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;
     }
     return `<div class="z-entry"><div class="z-ref">⚖️ <b>Referee:</b> ${escapeHtml(t.text)}${badge}</div></div>`;
   }).join("");
@@ -3010,6 +3042,62 @@ function toggleRefereeVoice() {
   syncRefereeMuteUI(true);
 }
 if (zRefVoice) zRefVoice.addEventListener("click", toggleRefereeVoice);
+const zTempInput = document.getElementById("z-temp-input");
+if (zTempInput) {
+  const savedT = parseFloat(localStorage.getItem("kindera_sampling_temp") || "0.72");
+  if (Number.isFinite(savedT) && savedT >= 0.05 && savedT <= 1.50) {
+    zTempInput.value = savedT.toFixed(2);
+    fetch("/temperature", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ temperature: savedT }),
+    }).catch(() => {});
+  }
+  zTempInput.addEventListener("change", () => {
+    const tv = Math.max(0.05, Math.min(1.50, parseFloat(zTempInput.value) || 0.72));
+    zTempInput.value = tv.toFixed(2);
+    try { localStorage.setItem("kindera_sampling_temp", tv.toFixed(2)); } catch {}
+    fetch("/temperature", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ temperature: tv }),
+    }).catch(() => {});
+  });
+  zTempInput.addEventListener("keydown", (e) => e.stopPropagation());
+}
+const zCodeToggle = document.getElementById("z-code-toggle");
+let includeCodeCorpora = false;
+try { includeCodeCorpora = localStorage.getItem("kindera_include_code_corpora") === "1"; } catch {}
+function syncGlobalCodeToggleUI(onVal) {
+  includeCodeCorpora = !!onVal;
+  if (zCodeToggle) {
+    zCodeToggle.textContent = includeCodeCorpora ? "💻 Code: ON" : "🚫 Code: OFF";
+    zCodeToggle.style.borderColor = includeCodeCorpora ? "rgba(56,189,248,.65)" : "";
+    zCodeToggle.style.background = includeCodeCorpora ? "rgba(14,116,144,.38)" : "";
+    zCodeToggle.style.color = includeCodeCorpora ? "#bae6fd" : "";
+  }
+}
+syncGlobalCodeToggleUI(includeCodeCorpora);
+fetch("/temperature", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ include_code: includeCodeCorpora }),
+}).catch(() => {});
+if (zCodeToggle) {
+  zCodeToggle.addEventListener("click", () => {
+    const nextVal = !includeCodeCorpora;
+    syncGlobalCodeToggleUI(nextVal);
+    try { localStorage.setItem("kindera_include_code_corpora", nextVal ? "1" : "0"); } catch {}
+    fetch("/temperature", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ include_code: nextVal }),
+    }).catch(() => {});
+    if (String(currentMode || "").startsWith("corpus_")) {
+      void sendGameAction("toggle_code", undefined, currentMode, undefined, undefined, undefined, { includeCode: nextVal });
+    }
+  });
+}
 zReset.addEventListener("click", () => sendGameAction("reset"));
 zSend.addEventListener("click", () => {
   const h = zHint.value.trim();

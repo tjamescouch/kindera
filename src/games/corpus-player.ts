@@ -19,7 +19,8 @@ export type CorpusModeKey =
   | "corpus_schoolhouse"
   | "corpus_lexicon"
   | "corpus_instruct"
-  | "corpus_simplewiki";
+  | "corpus_simplewiki"
+  | "corpus_sel_code";
 
 export const VALID_CORPUS_MODES = new Set<CorpusModeKey>([
   "corpus_blended",
@@ -30,6 +31,7 @@ export const VALID_CORPUS_MODES = new Set<CorpusModeKey>([
   "corpus_lexicon",
   "corpus_instruct",
   "corpus_simplewiki",
+  "corpus_sel_code",
 ]);
 
 export const CORPUS_META: Record<
@@ -41,7 +43,7 @@ export const CORPUS_META: Record<
     icon: "🌈",
     badge: "7-Corpus Anti-Forgetting Blend",
     provenance:
-      "Interleaves TinyStories + Modern Plays + Preschool + Schoolhouse + WordNet/Dictionary + Dialogue + SimpleWiki",
+      "Interleaves TinyStories + Modern Plays + Preschool + Schoolhouse + WordNet/Dictionary + Dialogue + SimpleWiki (SEL/Code excluded by default)",
   },
   corpus_tinystories: {
     title: "STORYBOOKS & NURSERY TALES CORPUS",
@@ -86,6 +88,13 @@ export const CORPUS_META: Record<
     icon: "🌐",
     badge: "Encyclopedic Articles (362 MB)",
     provenance: "~/.cache/sel/simplewiki-latest-pages-articles.xml.bz2 · Clear factual Simple English knowledge",
+  },
+  corpus_sel_code: {
+    title: "SEL & CODE COMPILER CORPUS (OPTIONAL)",
+    icon: "💻",
+    badge: "Selection Calculus AST & Widths",
+    provenance:
+      "bigbabytalk.procedural_subjects (sel_code) · Optional Selection Calculus & code compilation diagnostics (excluded from default blends unless Code is enabled)",
   },
 };
 
@@ -144,6 +153,7 @@ export interface CorpusTrainerState {
   perplexity: number | null;
   updateCount: number;
   deltaWFrobenius: number;
+  includeCode: boolean;
   lastSummary?: string;
   traceSummary?: CorpusTraceSummary;
   entries: CorpusLogEntry[];
@@ -152,6 +162,7 @@ export interface CorpusTrainerState {
 class TimedCorpusController {
   private training = false;
   private stopRequested = false;
+  private includeCode = false; // SEL / code corpora excluded by default!
   private state: CorpusTrainerState = this.buildInitialState("corpus_blended");
 
   private buildInitialState(key: CorpusModeKey): CorpusTrainerState {
@@ -178,8 +189,30 @@ class TimedCorpusController {
       perplexity: null,
       updateCount: 0,
       deltaWFrobenius: 0,
+      includeCode: this.includeCode ?? false,
       entries: [],
     };
+  }
+
+  async setIncludeCode(enabled: boolean): Promise<CorpusTrainerState> {
+    this.includeCode = !!enabled;
+    this.state.includeCode = this.includeCode;
+    const baseUrl = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+    try {
+      await fetch(`${baseUrl}/corpora/settings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ include_code: this.includeCode }),
+        signal: AbortSignal.timeout(1800),
+      });
+    } catch {
+      // ignore if backend warming
+    }
+    this.state.lastSummary = this.includeCode
+      ? "💻 Code & SEL corpora INCLUDED in training blends."
+      : "🚫 Code & SEL corpora EXCLUDED (natural language & reasoning only).";
+    this.emitState();
+    return this.state;
   }
 
   getState(): CorpusTrainerState {
@@ -351,6 +384,7 @@ class TimedCorpusController {
           corpus_lexicon: "What is a synonym and an antonym for 'brave'?",
           corpus_instruct: "Explain in one clear sentence why lanterns are useful at night.",
           corpus_simplewiki: "Share one clear fact about rivers or oceans.",
+          corpus_sel_code: "Does `net = embed(V, 64) >> ffn(64, 128) >> out(64, V)` compile?",
         };
         const probeQ = probePrompts[this.state.corpusKey] || probePrompts.corpus_blended;
         let probeReply = "";
@@ -481,6 +515,7 @@ class TimedCorpusController {
           max_passages: 1,
           lr: 1.6e-4,
           finalize,
+          include_code: this.includeCode,
         }),
         signal: AbortSignal.timeout(15000),
       });

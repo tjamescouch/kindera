@@ -39,6 +39,7 @@ import { Logger } from "./logger.js";
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const SERVER_BOOT_ID = String(Date.now());
 const VALID_ARENA_MODES = new Set<ArenaGameKey>([
+  "sam_and_lily",
   "preschool_animals",
   "preschool_colors",
   "preschool_foods",
@@ -47,6 +48,8 @@ const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   "telephone",
   "word_bag",
   "synonyms_antonyms",
+  "vocab_puzzle",
+  "define_and_recall",
   "math_puzzle",
   "whisper_chess",
   "family_social",
@@ -450,7 +453,7 @@ export function startBodyServer(port: number): void {
       req.on("data", (c: Buffer) => { body += c; if (body.length > 8192) req.destroy(); });
       req.on("end", async () => {
         try {
-          const { action, hint, mode, episodes, durationSec, reward } = JSON.parse(body || "{}");
+          const { action, hint, mode, episodes, durationSec, reward, includeCode } = JSON.parse(body || "{}");
           if (
             mode === "chat" ||
             mode === "zork" ||
@@ -524,6 +527,9 @@ export function startBodyServer(port: number): void {
               st = await corpusPlayer.trainForDuration(reqDur, cKey);
             } else if (action === "pause" || action === "stop") {
               st = corpusPlayer.stop();
+            } else if (action === "toggle_code") {
+              const nextInc = typeof includeCode === "boolean" ? includeCode : !corpusPlayer.getState().includeCode;
+              st = await corpusPlayer.setIncludeCode(nextInc);
             } else if (action === "reset") {
               corpusPlayer.stop();
               st = await corpusPlayer.selectCorpus(cKey);
@@ -566,6 +572,11 @@ export function startBodyServer(port: number): void {
       return;
     }
 
+    if (url === "/temperature" && req.method === "POST") {
+      proxyBigBabyTalkPost("/corpora/settings", req, res);
+      return;
+    }
+
     if (url === "/sleep" && (req.method === "GET" || req.method === "POST")) {
       if (req.method === "GET") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -583,10 +594,15 @@ export function startBodyServer(port: number): void {
             clearTimeout(forcedSleepWakeTimer);
             forcedSleepWakeTimer = null;
           }
+          let flushedEvictedText = "";
           if (wantSleep) {
             zorkPlayer.setAutoPlay(false);
             arenaPlayer.setAutoPlay(false);
             heartbeat.configure(false);
+            // Consolidate & FLUSH active short-term context across Chat and Arena before sleeping so post-sleep prompts start clean!
+            const chatEv = chatPlayer.flushContextForSleep();
+            const arenaEv = await arenaPlayer.flushContextForSleep();
+            flushedEvictedText = [chatEv, arenaEv].filter(Boolean).join("\n").trim();
             bodyStream.publish({
               t: Date.now(),
               idle: true,
@@ -639,13 +655,17 @@ export function startBodyServer(port: number): void {
             const upstream = await fetch(`${bbtBase}/sleep`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ sleep: wantSleep }),
+              body: JSON.stringify({
+                sleep: wantSleep,
+                evicted_text: wantSleep ? flushedEvictedText : "",
+                reason: "manual_force_sleep",
+              }),
               signal: AbortSignal.timeout(4000),
             });
             consolidation = await upstream.json();
           } catch { /* backend optional */ }
           res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-          res.end(JSON.stringify({ ok: true, sleeping: forcedSleepActive, consolidation }));
+          res.end(JSON.stringify({ ok: true, sleeping: forcedSleepActive, contextFlushed: wantSleep, consolidation }));
         } catch (err: unknown) {
           res.writeHead(400, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
