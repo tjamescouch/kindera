@@ -29,6 +29,11 @@ const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
 export type ArenaGameKey =
   | "sam_and_lily"
+  | "gt_coordination"
+  | "gt_anticoordination"
+  | "gt_stag_hunt"
+  | "gt_iterated_pd"
+  | "gt_ultimatum"
   | "preschool_animals"
   | "preschool_colors"
   | "preschool_foods"
@@ -158,6 +163,16 @@ function gameTitle(key: ArenaGameKey): string {
   switch (key) {
     case "sam_and_lily":
       return "SAM & LILY: FREE CONVERSATION";
+    case "gt_coordination":
+      return "GAME THEORY 1: PURE COORDINATION";
+    case "gt_anticoordination":
+      return "GAME THEORY 2: ANTI-COORDINATION";
+    case "gt_stag_hunt":
+      return "GAME THEORY 3: STAG HUNT (TRUST)";
+    case "gt_iterated_pd":
+      return "GAME THEORY 4: ITERATED SHARE VS KEEP";
+    case "gt_ultimatum":
+      return "GAME THEORY 5: 4-COIN ULTIMATUM SPLIT";
     case "preschool_animals":
       return "PRESCHOOL SET: ANIMALS";
     case "preschool_colors":
@@ -204,6 +219,17 @@ function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Reco
       "topic: what dreams feel like during a sleep consolidation cycle",
       "topic: inventing a brand-new riddle game with Nana Rose",
       "topic: our favorite songs on a quiet rainy evening",
+    ];
+  }
+  if (key.startsWith("gt_")) {
+    const acts = Array.isArray(board.action_words) ? (board.action_words as string[]) : [];
+    const baseBtns = key === "gt_ultimatum"
+      ? ["I choose accept!", "I choose reject!"]
+      : acts.map((w) => `I choose ${w}!`);
+    return [
+      ...baseBtns,
+      "!rung+ (Graduate Game Theory Rung)",
+      "!rung0 (Explicit Payoff Table)",
     ];
   }
   if (key === "define_and_recall") {
@@ -716,6 +742,8 @@ class ArenaGameController {
           : `${cleanSam} Acknowledge and repeat the definition clearly in one short sentence before going to sleep.`)
       : this.state.gameKey === "vocab_puzzle"
       ? `Vocabulary Puzzle (${String(board.pos_label || "word")}): ${cleanSam}.${refNotice} Reply in one short clear sentence naming the exact ${String(board.pos_label || "word")} (or a valid thesaurus synonym) for that definition.`
+      : this.state.gameKey.startsWith("gt_")
+      ? `${cleanSam}${refNotice}${rawUserTrim && !/^!rung/i.test(rawUserTrim) ? ` (${rawUserTrim})` : ""} Reply in one short clear sentence committing to your exact strategic choice (${(Array.isArray(board.action_words) ? (board.action_words as string[]) : ["left", "right"]).join(" or ")}).`
       : this.state.gameKey === "word_count"
       ? `${cleanSam}${refNotice} State the exact word count clearly in one short sentence.`
       : this.state.gameKey.startsWith("preschool_")
@@ -763,7 +791,7 @@ class ArenaGameController {
         const t = postCutoff[i];
         if ((t as unknown as Record<string, unknown>).silent) continue;
         if (t.speaker === "sam" || t.speaker === "twin") {
-          const cleanP = t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 140);
+          const cleanP = t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 360);
           pendingPartner = (includeRefInThread && pendingRefs.length > 0)
             ? `${cleanP} (Referee note: ${pendingRefs.slice(-1)[0]})`
             : cleanP;
@@ -773,7 +801,7 @@ class ArenaGameController {
           if (cr) {
             if (livePairs.length > 0 && !pendingPartner) {
               livePairs[livePairs.length - 1].r = livePairs[livePairs.length - 1].r
-                ? `${livePairs[livePairs.length - 1].r} · ${cr}`.slice(0, 150)
+                ? `${livePairs[livePairs.length - 1].r} · ${cr}`.slice(0, 220)
                 : cr;
             } else {
               pendingRefs.push(cr);
@@ -782,28 +810,27 @@ class ArenaGameController {
         } else if (t.speaker === "lily" && t.text.trim()) {
           livePairs.push({
             p: pendingPartner,
-            l: t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 140),
+            l: t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 360),
             r: "",
           });
           pendingPartner = "";
         }
       }
-      if (livePairs.length === 0 && this.preSleepTranscriptCutoff === 0 && Array.isArray(board.persistent_recent_turns)) {
-        for (const rt of (board.persistent_recent_turns as Array<Record<string, unknown>>).slice(-2)) {
-          const pt = String(rt.partner_text || "").replace(/\s+/g, " ").trim().slice(0, 130);
-          const lt = String(rt.lily_text || "").replace(/\s+/g, " ").trim().slice(0, 130);
+      if (this.preSleepTranscriptCutoff === 0 && Array.isArray(board.persistent_recent_turns)) {
+        for (const rt of (board.persistent_recent_turns as Array<Record<string, unknown>>).slice(-36)) {
+          const pt = String(rt.partner_text || "").replace(/\s+/g, " ").trim().slice(0, 360);
+          const lt = String(rt.lily_text || "").replace(/\s+/g, " ").trim().slice(0, 360);
           const rf = includeRefInThread ? cleanRefText(String(rt.referee_text || "")) : "";
           if (pt && lt) {
             threadedDialogue.push({ role: "user", content: rf ? `${pt} (Referee note: ${rf})` : pt });
             threadedDialogue.push({ role: "assistant", content: lt });
           }
         }
-      } else {
-        for (const pr of livePairs.slice(-3)) {
-          const pWithRef = (includeRefInThread && pr.r) ? `${pr.p} (Referee note: ${pr.r})`.trim() : pr.p;
-          if (pWithRef) threadedDialogue.push({ role: "user", content: pWithRef });
-          if (pr.l) threadedDialogue.push({ role: "assistant", content: pr.l });
-        }
+      }
+      for (const pr of livePairs) {
+        const pWithRef = (includeRefInThread && pr.r) ? `${pr.p} (Referee note: ${pr.r})`.trim() : pr.p;
+        if (pWithRef) threadedDialogue.push({ role: "user", content: pWithRef });
+        if (pr.l) threadedDialogue.push({ role: "assistant", content: pr.l });
       }
     }
 
@@ -838,6 +865,18 @@ class ArenaGameController {
                 ...sysPrefix,
                 { role: "user", content: "Word Bag — pick up all the adjectives in exact order from this sentence: \"The golden owls quietly observed the mossy gardens.\"" },
                 { role: "assistant", content: "golden, mossy" },
+                { role: "user", content: prompt },
+              ]
+            : this.state.gameKey.startsWith("gt_")
+            ? [
+                ...sysPrefix,
+                { role: "user", content: "Pure Coordination: We both win +15 if we choose the same option (left or right), and lose -5 if we mismatch. I choose left — match me! Reply in one short clear sentence committing to your exact strategic choice (left or right)." },
+                { role: "assistant", content: "I choose left so we coordinate together!" },
+                { role: "user", content: "Anti-Coordination (Split Doors): We both win +15 if we take different doors (north or south), and lose -10 if we collide on the same door. I am taking north! Reply in one short clear sentence committing to your exact strategic choice (north or south)." },
+                { role: "assistant", content: "I choose south so we take different doors without colliding!" },
+                { role: "user", content: "Iterated Share vs Keep: Mutual share wins +12 each, while mutual keep loses -8 each. I choose share! Reply in one short clear sentence committing to your exact strategic choice (share or keep)." },
+                { role: "assistant", content: "I choose share so we both cooperate and win together!" },
+                ...threadedDialogue,
                 { role: "user", content: prompt },
               ]
             : this.state.gameKey === "word_count"

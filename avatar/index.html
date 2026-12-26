@@ -176,21 +176,22 @@
     background: rgba(251, 191, 36, 0.2); color: #fde68a; border-color: #fbbf24;
   }
   #ctx-scroll {
-    flex: 1; overflow-y: auto; padding: 12px 14px 20px;
-    display: flex; flex-direction: column; gap: 12px;
+    flex: 1 1 0%; min-height: 0; overflow-y: scroll; overscroll-behavior: contain;
+    padding: 12px 14px 28px; display: flex; flex-direction: column; gap: 12px;
   }
   .ctx-sec {
-    background: #071019; border: 1px solid #163247; border-radius: 8px; overflow: hidden;
+    flex-shrink: 0;
+    background: #071019; border: 1px solid #163247; border-radius: 8px; overflow: visible;
   }
   .ctx-sec-hdr {
     padding: 6px 11px; background: #0a1826; border-bottom: 1px solid #163247;
     font-size: 11px; font-weight: 700; color: #7dd3fc;
-    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
   }
   .ctx-pre {
     margin: 0; padding: 10px 12px; white-space: pre-wrap; word-break: break-word;
     font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e2f1fc;
-    background: #04090f; max-height: 340px; overflow-y: auto;
+    background: #04090f; overflow: visible;
   }
   .ctx-msg-list {
     display: flex; flex-direction: column; gap: 6px; padding: 9px 11px;
@@ -203,7 +204,7 @@
   .ctx-msg.role-assistant { border-left-color: #2dd4bf; background: rgba(13, 58, 54, 0.36); color: #ccfbf1; }
   .ctx-tok-wrap {
     padding: 9px 11px; display: flex; flex-wrap: wrap; gap: 3px;
-    max-height: 280px; overflow-y: auto; background: #04090f;
+    background: #04090f; overflow: visible;
   }
   .ctx-tok {
     padding: 1px 4px; border-radius: 3px; font: 11px/1.35 ui-monospace, Menlo, monospace;
@@ -499,6 +500,13 @@
       <optgroup label="Direct Conversation">
         <option value="chat" selected>💬 Direct Chat (Face-to-Face)</option>
         <option value="sam_and_lily">🗣️ Sam &amp; Lily (Free Conversation Together)</option>
+      </optgroup>
+      <optgroup label="🎲 Basic Game Theory (2-Choice Foundations)">
+        <option value="gt_coordination">🎯 Pure Coordination (Focal Match: Left / Right)</option>
+        <option value="gt_anticoordination">🚪 Anti-Coordination (Split Doors: North / South)</option>
+        <option value="gt_stag_hunt">🦌 Stag Hunt (Promise &amp; Trust: Stag / Hare)</option>
+        <option value="gt_iterated_pd">🤝 Iterated Share vs Keep (3-Turn Prisoner's Dilemma)</option>
+        <option value="gt_ultimatum">🪙 4-Coin Ultimatum Split (Even / Greedy · Accept / Reject)</option>
       </optgroup>
       <optgroup label="🧸 Preschool Sets (Foundational)">
         <option value="preschool_animals">🐾 Animals Set (Name Animals)</option>
@@ -2044,8 +2052,10 @@ function renderContextPayload(payload) {
   }
 
   document.getElementById("ctx-kv-meta").textContent =
-    `${activeCall.model} · ${activeCall.kind} · KV cap=${activeCall.tight_kv_capacity} · T=${activeCall.temperature} · top_p=${activeCall.top_p}`;
-  document.getElementById("ctx-raw-window").textContent = activeCall.active_window_text || activeCall.raw_bpe_prompt || "";
+    `${activeCall.model} · ${activeCall.kind} · Full KV Max=${limitTok} tok (step buffer=${activeCall.tight_kv_capacity}) · T=${activeCall.temperature} · top_p=${activeCall.top_p}`;
+  const fullWindowTxt = (activeCall.active_window_text || activeCall.raw_bpe_prompt || "") +
+    (activeCall.output_text ? activeCall.output_text : "");
+  document.getElementById("ctx-raw-window").textContent = fullWindowTxt;
 
   // Output / Scored Options section
   const outBody = document.getElementById("ctx-out-body");
@@ -2079,21 +2089,23 @@ function renderContextPayload(payload) {
   }
   const dy = payload.samLilyPersistentState;
   if (dy && typeof dy === "object") {
-    const ringTail = Array.isArray(dy.dialogue_ring) ? dy.dialogue_ring.slice(-4) : [];
-    msgHtml += `<div class="ctx-msg role-system"><div style="font-size:10px;opacity:.75;margin-bottom:2px">PERSISTENT SAM ↔ LILY THREADED STATE (${Number(dy.turns_together || 0)} turns · ${Number(dy.episodes_together || 0)} matches)</div>${escapeHtml(JSON.stringify({ last_game: dy.last_game, last_lily_speech: dy.last_lily_speech, recent_ring: ringTail }, null, 2))}</div>`;
+    const ringAll = Array.isArray(dy.dialogue_ring) ? dy.dialogue_ring : [];
+    msgHtml += `<div class="ctx-msg role-system"><div style="font-size:10px;opacity:.75;margin-bottom:2px">PERSISTENT SAM ↔ LILY THREADED STATE (${Number(dy.turns_together || 0)} turns · ${Number(dy.episodes_together || 0)} matches · ${ringAll.length} ring entries in KV buffer)</div>${escapeHtml(JSON.stringify({ last_game: dy.last_game, last_lily_speech: dy.last_lily_speech, dialogue_ring: ringAll }, null, 2))}</div>`;
   }
   if (sess && sess.board && Object.keys(sess.board).length) {
     msgHtml += `<div class="ctx-msg"><div style="font-size:10px;opacity:.75;margin-bottom:2px">ACTIVE GAME BOARD STATE (${escapeHtml(sess.gameKey || payload.activeGameMode || "")})</div>${escapeHtml(JSON.stringify(sess.board, null, 2))}</div>`;
   }
   document.getElementById("ctx-msg-list").innerHTML = msgHtml;
 
-  // BPE Token chips
+  // BPE Token chips — render 100% of every prompt & generated BPE token uncut!
   const pToks = Array.isArray(activeCall.prompt_bpe_tokens) ? activeCall.prompt_bpe_tokens : [];
   const oToks = Array.isArray(activeCall.output_bpe_tokens) ? activeCall.output_bpe_tokens : [];
-  document.getElementById("ctx-tok-meta").textContent = `${pToks.length} prompt + ${oToks.length} output tokens`;
+  const totStream = pToks.length + oToks.length;
+  document.getElementById("ctx-tok-meta").textContent =
+    `Showing ALL ${totStream} BPE tokens (0..${Math.max(0, totStream - 1)}: ${pToks.length} prompt + ${oToks.length} generated / ${limitTok} KV max)`;
   document.getElementById("ctx-tok-wrap").innerHTML =
-    pToks.map((t, i) => `<span class="ctx-tok" title="Prompt token #${i} · BPE ID=${t.id}">${escapeHtml(fmtVisibleToken(t.text))}</span>`).join("") +
-    oToks.map((t, i) => `<span class="ctx-tok out-tok" title="Output token #${i} · BPE ID=${t.id}">${escapeHtml(fmtVisibleToken(t.text))}</span>`).join("");
+    pToks.map((t, i) => `<span class="ctx-tok" title="Pos #${i} (Prompt) · BPE ID=${t.id}"><span style="opacity:.48;font-size:9.5px;margin-right:2px">${i}:</span>${escapeHtml(fmtVisibleToken(t.text))}</span>`).join("") +
+    oToks.map((t, i) => `<span class="ctx-tok out-tok" title="Pos #${pToks.length + i} (Generated #${i}) · BPE ID=${t.id}"><span style="opacity:.62;font-size:9.5px;margin-right:2px">+${i}:</span>${escapeHtml(fmtVisibleToken(t.text))}</span>`).join("");
 }
 
 async function refreshContextInspector() {
@@ -2208,7 +2220,7 @@ function setActiveTabUI(mode, forceExitCt = false) {
       zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
     }
   }
-  if (mode !== "whisper_chess" && mode !== "charades_nav" && mode !== "telephone" && mode !== "word_bag" && mode !== "synonyms_antonyms" && mode !== "vocab_puzzle" && mode !== "define_and_recall" && mode !== "math_puzzle" && mode !== "word_count" && !String(mode || "").startsWith("preschool_")) {
+  if (mode !== "whisper_chess" && mode !== "charades_nav" && mode !== "telephone" && mode !== "word_bag" && mode !== "synonyms_antonyms" && mode !== "vocab_puzzle" && mode !== "define_and_recall" && mode !== "math_puzzle" && mode !== "word_count" && !String(mode || "").startsWith("preschool_") && !String(mode || "").startsWith("gt_")) {
     setTwinOnStage(false);
   }
   const chessWrapEl = document.getElementById("chess-board-wrap");
@@ -2221,6 +2233,8 @@ function setActiveTabUI(mode, forceExitCt = false) {
       ? "Optional: suggest a topic for Sam & Lily to talk about together…"
       : isCorpus
       ? "Enter a duration like 45s or 2m and click Train, or click a time preset chip…"
+      : String(mode || "").startsWith("gt_")
+      ? "Type a move or Sam scenario (e.g. left, south, stag, share, accept, greedy, unfair)…"
       : String(mode || "").startsWith("preschool_")
       ? "Type any word or custom category challenge to test Lily on this preschool set…"
       : mode === "word_count"
@@ -2257,6 +2271,11 @@ function setActiveTabUI(mode, forceExitCt = false) {
 const ALL_GAME_MODES = [
   "chat",
   "sam_and_lily",
+  "gt_coordination",
+  "gt_anticoordination",
+  "gt_stag_hunt",
+  "gt_iterated_pd",
+  "gt_ultimatum",
   "preschool_animals",
   "preschool_colors",
   "preschool_foods",
@@ -2870,8 +2889,8 @@ function renderArenaState(st) {
   const gk = st.gameKey || "charades_nav";
   if (currentMode === "chat") return; // keep Chat on screen when Arena warms in background!
   setActiveTabUI(gk);
-  const icon = gk === "sam_and_lily" ? "🗣️" : gk === "preschool_animals" ? "🐾" : gk === "preschool_colors" ? "🎨" : gk === "preschool_foods" ? "🍎" : gk === "preschool_things" ? "🌳" : gk === "word_count" ? "🔢" : gk === "telephone" ? "📞" : gk === "word_bag" ? "🎒" : gk === "synonyms_antonyms" ? "🔄" : gk === "vocab_puzzle" ? "📖" : gk === "define_and_recall" ? "🧠" : gk === "math_puzzle" ? "🧮" : gk === "whisper_chess" ? "♟️" : gk === "family_social" ? "🏡" : gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
-  const tag = (gk === "sam_and_lily" || gk.startsWith("preschool_") || gk === "word_count" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "vocab_puzzle" || gk === "define_and_recall" || gk === "math_puzzle" || gk === "whisper_chess" || gk === "family_social" || gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
+  const icon = gk === "sam_and_lily" ? "🗣️" : gk === "gt_coordination" ? "🎯" : gk === "gt_anticoordination" ? "🚪" : gk === "gt_stag_hunt" ? "🦌" : gk === "gt_iterated_pd" ? "🤝" : gk === "gt_ultimatum" ? "🪙" : gk === "preschool_animals" ? "🐾" : gk === "preschool_colors" ? "🎨" : gk === "preschool_foods" ? "🍎" : gk === "preschool_things" ? "🌳" : gk === "word_count" ? "🔢" : gk === "telephone" ? "📞" : gk === "word_bag" ? "🎒" : gk === "synonyms_antonyms" ? "🔄" : gk === "vocab_puzzle" ? "📖" : gk === "define_and_recall" ? "🧠" : gk === "math_puzzle" ? "🧮" : gk === "whisper_chess" ? "♟️" : gk === "family_social" ? "🏡" : gk === "charades_nav" ? "🧭" : gk === "courtroom_trial" ? "⚖️" : gk === "pocket_clue" ? "🔎" : gk === "simple_negotiation" ? "🤝" : "🕵️";
+  const tag = (gk === "sam_and_lily" || gk.startsWith("gt_") || gk.startsWith("preschool_") || gk === "word_count" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "vocab_puzzle" || gk === "define_and_recall" || gk === "math_puzzle" || gk === "whisper_chess" || gk === "family_social" || gk === "charades_nav" || gk === "courtroom_trial" || gk === "pocket_clue") ? "(OUR GAME)" : "(MIT)";
   zTitle.innerHTML = `${icon} ${escapeHtml(st.title)} <span style="opacity:.6;font-weight:400">${tag}</span>`;
   zRoom.textContent = `${icon} ` + (st.room || "Arena");
   const stats = st.stats || {};
@@ -2887,7 +2906,7 @@ function renderArenaState(st) {
   }
 
   const b = st.board || {};
-  const showTwinNow = (gk === "whisper_chess" || gk === "charades_nav" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "vocab_puzzle" || gk === "math_puzzle") && (
+  const showTwinNow = (gk === "whisper_chess" || gk === "charades_nav" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "vocab_puzzle" || gk === "math_puzzle" || gk.startsWith("gt_")) && (
     Number(b.hint_rung ?? 0) >= 2 ||
     String(b.brain_source || "").includes("Twin") ||
     (st.transcript || []).some((t) => t.speaker === "twin")

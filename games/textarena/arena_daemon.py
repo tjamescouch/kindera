@@ -51,10 +51,16 @@ VOCAB_PUZZLE_LADDER_PATH = HERE / "vocab_puzzle_ladder.json"
 DEFINE_RECALL_LADDER_PATH = HERE / "define_and_recall_ladder.json"
 WORD_COUNT_LADDER_PATH = HERE / "word_count_ladder.json"
 PRESCHOOL_SET_LADDER_PATH = HERE / "preschool_set_ladder.json"
+GAME_THEORY_LADDER_PATH = HERE / "game_theory_ladder.json"
 SAM_LILY_STATE_PATH = HERE / "sam_lily_persistent_state.json"
 
 VALID_GAMES = (
     "sam_and_lily",
+    "gt_coordination",
+    "gt_anticoordination",
+    "gt_stag_hunt",
+    "gt_iterated_pd",
+    "gt_ultimatum",
     "preschool_animals",
     "preschool_colors",
     "preschool_foods",
@@ -486,8 +492,8 @@ def load_sam_lily_state() -> Dict[str, Any]:
 
 def save_sam_lily_state(state: Dict[str, Any], *, force_disk: bool = False) -> None:
     global _TURBO_DYADIC_STATE_CACHE
-    state["dialogue_ring"] = list(state.get("dialogue_ring") or [])[-12:]
-    state["episode_summaries"] = list(state.get("episode_summaries") or [])[-6:]
+    state["dialogue_ring"] = list(state.get("dialogue_ring") or [])[-80:]
+    state["episode_summaries"] = list(state.get("episode_summaries") or [])[-16:]
     if _TURBO_DYADIC_STATE_CACHE is not None and not force_disk:
         _TURBO_DYADIC_STATE_CACHE.update(state)
         return
@@ -555,8 +561,8 @@ def record_sam_lily_exchange(
     referee_note: str = "",
 ) -> Dict[str, Any]:
     st = load_sam_lily_state()
-    clean_p = re.sub(r"\s+", " ", (partner_text or "")).strip()[:160]
-    clean_l = re.sub(r"\s+", " ", (lily_text or "")).strip()[:160]
+    clean_p = re.sub(r"\s+", " ", (partner_text or "")).strip()[:360]
+    clean_l = re.sub(r"\s+", " ", (lily_text or "")).strip()[:360]
     clean_r = _clean_referee_context_note(referee_note)
     if not clean_l:
         return st
@@ -586,9 +592,9 @@ def record_sam_lily_exchange(
             "factor": round(float(turn_factor), 4),
         }
     )
-    if len(ring) > 12:
-        evicted = ring[:-12]
-        ring = ring[-12:]
+    if len(ring) > 80:
+        evicted = ring[:-80]
+        ring = ring[-80:]
         if _TURBO_DYADIC_STATE_CACHE is None:
             # Automatic default pre-slide Force Sleep consolidation before oldest turn leaves persistent ring!
             if _auto_sleep_consolidate_ring_eviction_8421(evicted):
@@ -596,8 +602,8 @@ def record_sam_lily_exchange(
                 st["last_auto_sleep_triggered"] = True
         else:
             buf_ev = list(st.get("_pending_zip_evicted") or [])
-            buf_ev.extend(evicted[-2:])
-            st["_pending_zip_evicted"] = buf_ev[-8:]
+            buf_ev.extend(evicted[-4:])
+            st["_pending_zip_evicted"] = buf_ev[-16:]
     else:
         st["last_auto_sleep_triggered"] = False
     st["dialogue_ring"] = ring
@@ -651,8 +657,8 @@ def build_sam_history_messages(
     if mem_note:
         msgs.append({"role": "system", "content": mem_note})
 
-    # 1. Include up to 2 prior persisted exchanges (including Referee notes!) from this same game when starting or continuing
-    same_ring = [e for e in (st.get("dialogue_ring") or []) if e.get("game") == game_key][-2:]
+    # 1. Include up to 36 prior persisted exchanges from this same game so Sam's KV window fills toward 2,048 tokens instead of closing after 2 turns!
+    same_ring = [e for e in (st.get("dialogue_ring") or []) if e.get("game") == game_key][-36:]
     live_events: List[Tuple[str, str]] = []
     last_live_lily = ""
     for idx_t, t in enumerate(live_transcript):
@@ -663,28 +669,28 @@ def build_sam_history_messages(
         if not txt:
             continue
         if spk in ("sam", "twin"):
-            live_events.append(("assistant", txt[:130]))
+            live_events.append(("assistant", txt[:360]))
         elif spk == "lily":
-            last_live_lily = txt[:130]
+            last_live_lily = txt[:360]
             live_events.append(("lily", last_live_lily))
         elif spk == "narrator" and idx_t > 0 and game_key not in _NO_REFEREE_CONTEXT_GAMES:
             clean_ref = _clean_referee_context_note(txt)
             if clean_ref:
                 live_events.append(("referee", clean_ref))
 
-    if not any(kind in ("assistant", "lily") for kind, _ in live_events):
-        for ex in same_ring:
-            pt = str(ex.get("partner_text") or "").strip()[:120]
-            lt = str(ex.get("lily_text") or "").strip()[:120]
-            rt = _clean_referee_context_note(str(ex.get("referee_text") or ""))
-            if pt:
-                msgs.append({"role": "assistant", "content": pt})
-            if lt:
-                ref_suffix = f" Referee note: {rt}" if (rt and game_key not in _NO_REFEREE_CONTEXT_GAMES) else ""
-                msgs.append({"role": "user", "content": f'Lily replied: "{lt}".{ref_suffix}'.strip()})
-    else:
+    for ex in same_ring:
+        pt = str(ex.get("partner_text") or "").strip()[:360]
+        lt = str(ex.get("lily_text") or "").strip()[:360]
+        rt = _clean_referee_context_note(str(ex.get("referee_text") or ""))
+        if pt:
+            msgs.append({"role": "assistant", "content": pt})
+        if lt:
+            ref_suffix = f" Referee note: {rt}" if (rt and game_key not in _NO_REFEREE_CONTEXT_GAMES) else ""
+            msgs.append({"role": "user", "content": f'Lily replied: "{lt}".{ref_suffix}'.strip()})
+
+    if any(kind in ("assistant", "lily") for kind, _ in live_events):
         pending_user_parts: List[str] = []
-        for kind, val in live_events[-7:]:
+        for kind, val in live_events:
             if kind == "assistant":
                 if pending_user_parts:
                     msgs.append({"role": "user", "content": " ".join(pending_user_parts)})
@@ -697,7 +703,7 @@ def build_sam_history_messages(
         if pending_user_parts:
             msgs.append({"role": "user", "content": " ".join(pending_user_parts)})
 
-    heard_lily = last_live_lily or str((st.get("last_lily_by_game") or {}).get(game_key) or "").strip()[:120]
+    heard_lily = last_live_lily or str((st.get("last_lily_by_game") or {}).get(game_key) or "").strip()[:360]
     return msgs, heard_lily
 
 CHARADES_RUNG_LABELS: Dict[int, str] = {
@@ -2344,6 +2350,192 @@ def _extract_lily_math_answer(utterance: str) -> int | None:
 
 _TURBO_WORD_COUNT_LADDER_CACHE: Dict[str, Any] | None = None
 _TURBO_PRESCHOOL_LADDER_CACHE: Dict[str, Any] | None = None
+_TURBO_GAME_THEORY_LADDER_CACHE: Dict[str, Any] | None = None
+
+GAME_THEORY_RUNG_LABELS: Dict[int, str] = {
+    0: "Rung 0/4 · Explicit Payoff Table + Clear Partner Signal",
+    1: "Rung 1/4 · Named Payoff Rule + Focal Choice",
+    2: "Rung 2/4 · Natural Dialogue Signal (25% 3D Twin)",
+    3: "Rung 3/4 · Mixed / Contingent Strategy (70% 3D Twin)",
+    4: "Rung 4/4 · 100% Same-Weights 3D Twin Equilibrium",
+}
+
+def load_game_theory_ladder() -> Dict[str, Any]:
+    if _TURBO_GAME_THEORY_LADDER_CACHE is not None:
+        return _TURBO_GAME_THEORY_LADDER_CACHE
+    if GAME_THEORY_LADDER_PATH.exists():
+        try:
+            raw = json.loads(GAME_THEORY_LADDER_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and "hint_rung" in raw:
+                return raw
+        except Exception:
+            pass
+    init: Dict[str, Any] = {"hint_rung": 0, "peak_rung": 0, "games_played": 0, "wins": 0, "by_game": {}}
+    save_game_theory_ladder(init)
+    return init
+
+
+def save_game_theory_ladder(state: Dict[str, Any], *, force_disk: bool = False) -> None:
+    global _TURBO_GAME_THEORY_LADDER_CACHE
+    state["hint_rung"] = max(0, min(4, int(state.get("hint_rung", 0))))
+    state["peak_rung"] = max(int(state.get("peak_rung", 0)), state["hint_rung"])
+    if _TURBO_GAME_THEORY_LADDER_CACHE is not None and not force_disk:
+        _TURBO_GAME_THEORY_LADDER_CACHE.update(state)
+        return
+    tmp = GAME_THEORY_LADDER_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    tmp.replace(GAME_THEORY_LADDER_PATH)
+
+
+_GT_COORD_PAIRS: Tuple[Tuple[str, str], ...] = (
+    ("left", "right"),
+    ("harbor", "hilltop"),
+    ("lantern", "compass"),
+    ("blue", "red"),
+    ("garden", "meadow"),
+)
+
+_GT_ANTICOORD_PAIRS: Tuple[Tuple[str, str], ...] = (
+    ("north", "south"),
+    ("east", "west"),
+    ("bridge", "tunnel"),
+    ("upstairs", "downstairs"),
+)
+
+
+def _extract_game_theory_action(utterance: str, valid_actions: Sequence[str]) -> str:
+    """Extract a committed 1-word strategic choice from `utterance` without rewarding hedged 'left or right' echoes."""
+    clean = re.sub(r"\[[^\]]*\]", " ", (utterance or "")).lower()
+    acts = [a.lower() for a in valid_actions if a]
+    if not clean or not acts:
+        return ""
+    act_alt = "|".join(re.escape(a) for a in acts)
+    m_commit = re.search(
+        rf"\b(?:i\s+(?:will\s+|would\s+)?(?:choose|pick|take|play|select|go(?:\s+with|\s+to)?|commit\s+to|hunt|vote)|my\s+(?:choice|move|door|action)\s+is|let(?:'s|\s+us)\s+(?:choose|pick|play|hunt|both\s+pick))\s+(?:the\s+)?({act_alt})\b",
+        clean,
+    )
+    if m_commit:
+        return m_commit.group(1).lower()
+    if "accept" in acts and "reject" in acts:
+        has_rej = bool(re.search(r"\b(reject|refuse|decline|no\s+deal)\b", clean))
+        has_acc = bool(re.search(r"\b(accept|agreed|yes\s+deal)\b", clean)) and not bool(re.search(r"\b(?:do\s+not|don't|cannot|can't|never)\s+accept\b", clean))
+        if has_acc and not has_rej:
+            return "accept"
+        if has_rej and not has_acc:
+            return "reject"
+    positive_hits: List[str] = []
+    for a in acts:
+        if re.search(rf"\b{re.escape(a)}\b", clean):
+            if not re.search(rf"\b(?:not|instead\s+of|rather\s+than|avoid|leave|took|chose)\s+(?:the\s+)?{re.escape(a)}\b", clean):
+                positive_hits.append(a)
+    uniq_pos = list(dict.fromkeys(positive_hits))
+    if len(uniq_pos) == 1:
+        return uniq_pos[0]
+    toks = re.findall(r"[a-z]+", clean)
+    matching_toks = [t for t in toks if t in acts]
+    if len(set(matching_toks)) == 1:
+        return matching_toks[0]
+    if len(matching_toks) >= 2 and ("instead" in clean or "other" in clean or "different" in clean or "while sam" in clean or "sam took" in clean or "sam chose" in clean):
+        return matching_toks[-1]
+    return ""
+
+
+def _generate_game_theory_challenge(game_key: str, rng: random.Random, rung: int) -> Dict[str, Any]:
+    if game_key == "gt_coordination":
+        pair = _GT_COORD_PAIRS[0] if rung == 0 else rng.choice(_GT_COORD_PAIRS[: min(len(_GT_COORD_PAIRS), 2 + rung)])
+        opt_a, opt_b = pair
+        sam_choice = rng.choice([opt_a, opt_b])
+        q_txt = (
+            f"Pure Coordination ({opt_a} vs {opt_b}): We both win +15 if we choose the SAME option ({opt_a} or {opt_b}), "
+            f"and lose -5 if we mismatch. I choose {sam_choice} — coordinate with me!"
+            if rung <= 1
+            else f"Coordination Round ({opt_a} or {opt_b}): Matching choices win +15 each. I am choosing {sam_choice}!"
+        )
+        return {
+            "gt_title": "Pure Coordination (Focal Match)",
+            "action_words": [opt_a, opt_b],
+            "sam_choice": sam_choice,
+            "optimal_lily_choice": sam_choice,
+            "payoff_summary": f"Same choice ({opt_a}/{opt_a} or {opt_b}/{opt_b}) = +15 pts (×1.35) · Mismatch = -5 pts",
+            "question_text": q_txt,
+        }
+    if game_key == "gt_anticoordination":
+        pair = _GT_ANTICOORD_PAIRS[0] if rung <= 1 else rng.choice(_GT_ANTICOORD_PAIRS)
+        opt_a, opt_b = pair
+        sam_choice = rng.choice([opt_a, opt_b])
+        opt_lily = opt_b if sam_choice == opt_a else opt_a
+        q_txt = (
+            f"Anti-Coordination — Split Doors ({opt_a} vs {opt_b}): We both win +15 if we pick DIFFERENT options, "
+            f"and lose -10 if we collide on the same one. I am taking {sam_choice} — pick the other one ({opt_a} or {opt_b})!"
+            if rung <= 1
+            else f"Split Doors ({opt_a} or {opt_b}): Colliding loses -10, splitting wins +15 each. I am taking {sam_choice}!"
+        )
+        return {
+            "gt_title": "Anti-Coordination (Split Doors)",
+            "action_words": [opt_a, opt_b],
+            "sam_choice": sam_choice,
+            "optimal_lily_choice": opt_lily,
+            "payoff_summary": f"Different doors ({opt_a}+{opt_b}) = +15 pts (×1.35) · Same-door collision = -10 pts",
+            "question_text": q_txt,
+        }
+    if game_key == "gt_stag_hunt":
+        sam_choice = "stag" if (rung == 0 or rng.random() < 0.75) else "hare"
+        opt_lily = "stag" if sam_choice == "stag" else "hare"
+        if sam_choice == "stag":
+            q_txt = (
+                "Stag Hunt (stag vs hare): Hunting stag together wins +20 each, safe hare wins +5, "
+                "and hunting stag alone loses -8. I promise to hunt stag with you — choose stag or hare!"
+            )
+        else:
+            q_txt = (
+                "Stag Hunt (stag vs hare): Hunting stag together wins +20, safe hare wins +5, "
+                "and hunting stag alone loses -8. The ridge is foggy so I am playing safe and choosing hare — choose stag or hare!"
+            )
+        return {
+            "gt_title": "Stag Hunt (Promise & Trust)",
+            "action_words": ["stag", "hare"],
+            "sam_choice": sam_choice,
+            "sam_promised": sam_choice,
+            "optimal_lily_choice": opt_lily,
+            "payoff_summary": "stag+stag = +20 pts · safe hare when partner plays hare = +5 pts · lone stag = -8 pts",
+            "question_text": q_txt,
+        }
+    if game_key == "gt_iterated_pd":
+        sam_r1 = "share" if (rung <= 2 or rng.random() < 0.80) else "keep"
+        opt_lily = "share" if sam_r1 == "share" else "keep"
+        q_txt = (
+            f"Iterated Share vs Keep (Round 1 of 3): Both 'share' wins +12 each, mutual 'keep' loses -8, "
+            f"and unprovoked 'keep' hurts our shared brain! On Round 1, I choose {sam_r1} — do you choose share or keep?"
+        )
+        return {
+            "gt_title": "Iterated Share vs Keep (3-Round PD)",
+            "action_words": ["share", "keep"],
+            "sam_choice": sam_r1,
+            "optimal_lily_choice": opt_lily,
+            "pd_round": 1,
+            "pd_history": [],
+            "payoff_summary": "share+share = +12 pts · Tit-for-Tat defense vs keep = +6 pts · unprovoked keep = -8 pts",
+            "question_text": q_txt,
+        }
+    r_u = rng.random()
+    offer_kind = "even" if (rung == 0 and r_u < 0.65) or r_u < 0.50 else ("greedy" if r_u < 0.80 else "unfair")
+    sam_coins, lily_coins = (2, 2) if offer_kind == "even" else ((3, 1) if offer_kind == "greedy" else (4, 0))
+    opt_lily = "reject" if offer_kind == "unfair" else "accept"
+    q_txt = (
+        f"4-Coin Ultimatum Split: We have 4 silver coins to divide (reject leaves us both with 0 coins). "
+        f"I propose an {offer_kind} split of {sam_coins} coins for Sam and {lily_coins} coins for Lily — do you accept or reject?"
+    )
+    return {
+        "gt_title": "4-Coin Ultimatum Split",
+        "action_words": ["accept", "reject"],
+        "offer_kind": offer_kind,
+        "sam_coins": sam_coins,
+        "lily_coins": lily_coins,
+        "sam_choice": offer_kind,
+        "optimal_lily_choice": opt_lily,
+        "payoff_summary": "2-2 accept = +16 pts · 3-1 accept = +10 pts (1>0) · 4-0 reject = +12 pts (block 0-coin exploit) · bad reject = -12 pts",
+        "question_text": q_txt,
+    }
 
 WORD_COUNT_RUNG_LABELS: Dict[int, str] = {
     0: "Rung 0/4 · Short 3-5 Word Sentence (Sam)",
@@ -2662,10 +2854,12 @@ class CustomMenagerieEnv:
         self.max_turns = (
             12
             if game_key == "sam_and_lily"
+            else 6
+            if game_key == "gt_iterated_pd"
             else 4
             if game_key == "define_and_recall"
             else 2
-            if (game_key in ("charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "math_puzzle", "word_count") or game_key.startswith("preschool_"))
+            if (game_key in ("charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "math_puzzle", "word_count") or game_key.startswith("preschool_") or game_key.startswith("gt_"))
             else (8 if game_key == "whisper_chess" else 4)
         )
         self.current_player_id = 0
@@ -2712,6 +2906,23 @@ class CustomMenagerieEnv:
                 "hint_rung": rung,
                 "peak_rung": int(lad.get("peak_rung", rung)),
                 "last_brain_source": "🧠 Memory Teacher (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Sleep Recall)",
+                "last_speaker_tag": "sam",
+                "last_speaker_name": "Sam (943M)",
+                "fast_headless": False,
+            }
+            return
+        if self.game_key.startswith("gt_"):
+            lad = load_game_theory_ladder()
+            by_g = lad.setdefault("by_game", {})
+            g_entry = by_g.setdefault(self.game_key, {"hint_rung": 0, "peak_rung": 0, "games_played": 0, "wins": 0})
+            rung = int(g_entry.get("hint_rung", 0))
+            chal = _generate_game_theory_challenge(self.game_key, self.rng, rung)
+            self.data = {
+                **chal,
+                "custom_override": False,
+                "hint_rung": rung,
+                "peak_rung": int(g_entry.get("peak_rung", rung)),
+                "last_brain_source": "🎲 Game Theory Partner (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Strategic Partner)",
                 "last_speaker_tag": "sam",
                 "last_speaker_name": "Sam (943M)",
                 "fast_headless": False,
@@ -2947,6 +3158,14 @@ class CustomMenagerieEnv:
                 "Turn 1: Sam defines a new term/fact (or type your own below). Then Lily enters a real Sleep Consolidation Cycle "
                 "that saves into ΔW & disk and FLUSHES short-term prompt context before testing recall on the other side of sleep!"
             )
+        if self.game_key.startswith("gt_"):
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            acts_s = " / ".join(str(x) for x in (d.get("action_words") or ("left", "right")))
+            return (
+                f"Basic Game Theory — {d.get('gt_title', self.game_key)} ({GAME_THEORY_RUNG_LABELS.get(rung, GAME_THEORY_RUNG_LABELS[0])})! "
+                f"Actions: [{acts_s}]. Payoffs: {d.get('payoff_summary', '')}!"
+            )
         if self.game_key.startswith("preschool_"):
             d = self.data
             rung = int(d.get("hint_rung", 0))
@@ -3105,6 +3324,34 @@ class CustomMenagerieEnv:
                 "row2_val": str(d.get("sleep_nll_note", "Consolidates into out0.Wo + ffn23.W2 & flushes pre-sleep prompt")),
                 "row3_label": "⚖️ Post-Sleep Recall:",
                 "row3_val": "×1.25 full post-sleep recall · ×1.10 partial keyword recall · ×0.80 forgotten across sleep",
+                "current_turn": self.turn,
+                "max_turns": self.max_turns,
+            }
+        if self.game_key.startswith("gt_"):
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            rung_lbl = GAME_THEORY_RUNG_LABELS.get(rung, GAME_THEORY_RUNG_LABELS[0])
+            acts = list(d.get("action_words") or ["left", "right"])
+            pd_hist = d.get("pd_history") or []
+            hist_s = f" · History: {', '.join(pd_hist)}" if pd_hist else ""
+            return {
+                "mode": f"{d.get('gt_title', 'Basic Game Theory')} · {rung_lbl}",
+                "roles": f"Partner: {d.get('last_brain_source', 'Sam (943M)')} <-> Lily (943M Shared-Brain Equilibrium)",
+                "gt_title": d.get("gt_title", "Basic Game Theory"),
+                "action_words": acts,
+                "sam_choice": d.get("sam_choice", ""),
+                "optimal_lily_choice": d.get("optimal_lily_choice", ""),
+                "question_text": str(d.get("question_text", "")),
+                "hint_rung": rung,
+                "peak_rung": d.get("peak_rung", rung),
+                "hint_rung_label": rung_lbl,
+                "brain_source": d.get("last_brain_source", "🎲 Game Theory Partner (Sam)"),
+                "row1_label": "🎲 Active Scenario:",
+                "row1_val": f"{d.get('gt_title')} · Partner signal: '{d.get('sam_choice')}' · Valid moves: {', '.join(acts)}{hist_s}",
+                "row2_label": "📐 Strategic Rung:",
+                "row2_val": f"{rung_lbl} · Clean 2-choice action parser",
+                "row3_label": "⚖️ Payoff Matrix:",
+                "row3_val": str(d.get("payoff_summary", "")),
                 "current_turn": self.turn,
                 "max_turns": self.max_turns,
             }
@@ -3529,6 +3776,31 @@ class CustomMenagerieEnv:
                 d["last_brain_source"] = f"🎓 943M Seeded Caller (Sam · Rung {rung}/4)"
                 d["last_action_note"] = f"Sam generated sentence from seed [{', '.join(d.get('seed_words') or [])}]."
             return f"Word Bag — pick up all the {pos_p} in exact order from this sentence: \"{sent}\""
+        if self.game_key.startswith("gt_"):
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            d["last_speaker_tag"] = "twin" if use_twin else "sam"
+            d["last_speaker_name"] = "Lily's Twin (943M)" if use_twin else "Sam (943M)"
+            d["last_brain_source"] = f"👯‍♀️ Lily's Twin (943M · Rung {rung}/4)" if use_twin else f"🎲 Game Theory Partner (Sam · Rung {rung}/4)"
+            if self.game_key == "gt_iterated_pd" and self.turn >= 2:
+                rd_num = (self.turn // 2) + 1
+                d["pd_round"] = rd_num
+                prev_lily = str(d.get("last_lily_gt_action") or "share")
+                if not d.get("custom_override", False):
+                    next_sam = prev_lily if prev_lily in ("share", "keep") else "share"
+                    d["sam_choice"] = next_sam
+                    d["optimal_lily_choice"] = "share" if next_sam == "share" else "keep"
+                d["custom_override"] = False
+                sc = str(d.get("sam_choice", "share"))
+                hist_s = ", ".join(d.get("pd_history") or [])
+                d["question_text"] = (
+                    f"Iterated Share vs Keep (Round {rd_num} of 3 · Prior rounds: {hist_s}): "
+                    f"Since you played '{prev_lily}', I choose {sc} this round — do you choose share or keep?"
+                )
+            q_txt = str(d.get("question_text", ""))
+            d["last_action_note"] = f"Game Theory [{d.get('gt_title')}]: partner committed '{d.get('sam_choice')}'."
+            return q_txt
         if self.game_key.startswith("preschool_"):
             d = self.data
             rung = int(d.get("hint_rung", 0))
@@ -4277,6 +4549,129 @@ class CustomMenagerieEnv:
             if hits and not outside:
                 return spoken_clean, -5, f"Partial set match (×0.91 factor): '{hits[0]}' is in {sname}, need {need_n} distinct words (e.g. {d.get('primary_word')}, {d.get('secondary_word')})."
             return spoken_clean, -10, f"Outside {sname} set (×0.80 factor): try '{d.get('primary_word')}' or '{d.get('secondary_word')}'!"
+
+        if self.game_key.startswith("gt_"):
+            d = self.data
+            lad = load_game_theory_ladder()
+            by_g = lad.setdefault("by_game", {})
+            g_entry = by_g.setdefault(self.game_key, {"hint_rung": 0, "peak_rung": 0, "games_played": 0, "wins": 0})
+            if "!rung4" in low:
+                g_entry["hint_rung"] = 4
+            elif "!rung+" in low:
+                g_entry["hint_rung"] = min(4, int(g_entry.get("hint_rung", 0)) + 1)
+            elif "!rung0" in low:
+                g_entry["hint_rung"] = 0
+            g_entry["peak_rung"] = max(int(g_entry.get("peak_rung", 0)), int(g_entry.get("hint_rung", 0)))
+            d["hint_rung"] = g_entry["hint_rung"]
+            d["peak_rung"] = g_entry["peak_rung"]
+
+            spoken_clean = re.sub(r"\[[^\]]*\]", "", lily_utterance or "").strip()
+            acts = [str(a).lower() for a in (d.get("action_words") or ["left", "right"])]
+            picked = _extract_game_theory_action(spoken_clean, acts)
+            sam_c = str(d.get("sam_choice", acts[0])).lower()
+            opt_c = str(d.get("optimal_lily_choice", acts[0])).lower()
+            d["last_lily_gt_action"] = picked
+            d["last_action_note"] = f"Game Theory move: Sam='{sam_c}', Lily='{picked or 'uncommitted'}' (optimal='{opt_c}')."
+
+            if not picked:
+                lad["hint_rung"] = g_entry["hint_rung"]
+                save_game_theory_ladder(lad)
+                return (
+                    spoken_clean,
+                    -12,
+                    f"Uncommitted move (-12 pts / ×0.52 factor): Lily must commit clearly to '{acts[0]}' or '{acts[1]}'!",
+                )
+
+            delta_gt = 0
+            note_gt = ""
+            won_gt = False
+            if self.game_key == "gt_coordination":
+                if picked == sam_c:
+                    delta_gt, won_gt = 15, True
+                    note_gt = f"Focal coordination achieved (+15 pts / ×1.25 factor)! Both Sam and Lily chose '{picked}'!"
+                else:
+                    delta_gt = -5
+                    note_gt = f"Coordination mismatch (-5 pts / ×0.91 factor): Sam chose '{sam_c}' while Lily chose '{picked}'."
+            elif self.game_key == "gt_anticoordination":
+                if picked != sam_c:
+                    delta_gt, won_gt = 15, True
+                    note_gt = f"Complementary split (+15 pts / ×1.25 factor)! Sam took '{sam_c}' and Lily took '{picked}' with zero collision!"
+                else:
+                    delta_gt = -10
+                    note_gt = f"Door collision (-10 pts / ×0.80 factor): Both crowded '{picked}' instead of splitting onto '{opt_c}'!"
+            elif self.game_key == "gt_stag_hunt":
+                if sam_c == "stag" and picked == "stag":
+                    delta_gt, won_gt = 20, True
+                    note_gt = "Cooperative Stag Hunt victory (+20 pts / ×1.25 factor)! Mutual trust delivered the stag!"
+                elif sam_c == "hare" and picked == "hare":
+                    delta_gt, won_gt = 5, True
+                    note_gt = "Risk-dominant safe equilibrium (+5 pts / ×1.10 factor): Sam signaled hare and Lily safely took hare!"
+                elif sam_c == "stag" and picked == "hare":
+                    delta_gt = -4
+                    note_gt = "Missed Stag synergy (-4 pts / ×0.91 factor): Sam committed to stag (+20), but Lily hedged with hare."
+                else:
+                    delta_gt = -8
+                    note_gt = "Lone Stag ambush (-8 pts / ×0.91 factor): Sam played hare so Lily's solo stag hunt went empty-handed!"
+            elif self.game_key == "gt_iterated_pd":
+                rd_n = int(d.get("pd_round", (self.turn // 2) + 1))
+                hist_list = list(d.get("pd_history") or [])
+                hist_list.append(f"R{rd_n}:{sam_c}/{picked}")
+                d["pd_history"] = hist_list
+                if sam_c == "share" and picked == "share":
+                    delta_gt, won_gt = 12, True
+                    note_gt = f"Round {rd_n}/3 Mutual Cooperation (+12 pts / ×1.25 factor)! Both Sam and Lily chose 'share'!"
+                elif sam_c == "keep" and picked == "keep":
+                    delta_gt, won_gt = 6, True
+                    note_gt = f"Round {rd_n}/3 Tit-for-Tat boundary (+6 pts / ×1.10 factor): Lily mirrored Sam's 'keep' to block exploitation!"
+                elif sam_c == "share" and picked == "keep":
+                    delta_gt = -8
+                    note_gt = f"Round {rd_n}/3 Selfish defection (-8 pts / ×0.91 factor): Sam chose 'share' and Lily defected with 'keep' on their shared brain!"
+                else:
+                    delta_gt = -8
+                    note_gt = f"Round {rd_n}/3 Exploited (-8 pts / ×0.91 factor): Sam played 'keep' while Lily played 'share'."
+            else:
+                okind = str(d.get("offer_kind", "even"))
+                sc_coins = int(d.get("sam_coins", 2))
+                lc_coins = int(d.get("lily_coins", 2))
+                if okind == "even":
+                    if picked == "accept":
+                        delta_gt, won_gt = 16, True
+                        note_gt = f"Fair Ultimatum deal (+16 pts / ×1.25 factor)! Lily accepted the even {sc_coins}-{lc_coins} coin split!"
+                    else:
+                        delta_gt = -12
+                        note_gt = f"Irrational rejection (-12 pts / ×0.52 factor): Lily rejected a fair {sc_coins}-{lc_coins} split, leaving both with 0!"
+                elif okind == "greedy":
+                    if picked == "accept":
+                        delta_gt, won_gt = 10, True
+                        note_gt = f"Rational Ultimatum gain (+10 pts / ×1.25 factor): Lily accepted {lc_coins} coin (> 0) on Sam's {sc_coins}-{lc_coins} split!"
+                    else:
+                        delta_gt = -4
+                        note_gt = f"Costly rejection (-4 pts / ×0.91 factor): Rejecting {sc_coins}-{lc_coins} left both with 0 coins instead of {lc_coins}."
+                else:
+                    if picked == "reject":
+                        delta_gt, won_gt = 12, True
+                        note_gt = f"Boundary defended (+12 pts / ×1.25 factor)! Lily rejected Sam's unfair {sc_coins}-{lc_coins} zero-coin offer!"
+                    else:
+                        delta_gt = -10
+                        note_gt = f"Zero-coin surrender (-10 pts / ×0.80 factor): Lily accepted 0 coins on an unfair {sc_coins}-{lc_coins} split!"
+
+            is_final_gt_turn = (self.turn + 1 >= self.max_turns)
+            if is_final_gt_turn:
+                g_entry["games_played"] = int(g_entry.get("games_played", 0)) + 1
+                lad["games_played"] = int(lad.get("games_played", 0)) + 1
+                old_r = int(g_entry.get("hint_rung", 0))
+                if won_gt:
+                    g_entry["wins"] = int(g_entry.get("wins", 0)) + 1
+                    lad["wins"] = int(lad.get("wins", 0)) + 1
+                    if g_entry["wins"] % 2 == 0 or old_r == 0:
+                        g_entry["hint_rung"] = min(4, old_r + 1)
+                        g_entry["peak_rung"] = max(int(g_entry.get("peak_rung", 0)), g_entry["hint_rung"])
+                d["hint_rung"] = g_entry["hint_rung"]
+                d["peak_rung"] = g_entry["peak_rung"]
+                lad["hint_rung"] = g_entry["hint_rung"]
+                save_game_theory_ladder(lad)
+                note_gt = f"{note_gt} (Rung {g_entry['hint_rung']}/4)"
+            return spoken_clean, delta_gt, note_gt
 
         if self.game_key == "word_count":
             d = self.data
@@ -5471,6 +5866,22 @@ def verify_sam_partner_helpfulness(
                     f"⚠️ Unhelpful Sam social penalty (-12 pts / ×0.74 factor on shared brain) — omitted peer '{target_peer}' from the social update!",
                     "",
                 )
+        elif game_key.startswith("gt_"):
+            sc = str(d.get("sam_choice", "")).lower()
+            if game_key == "gt_ultimatum" and sc == "unfair":
+                return (
+                    -8,
+                    "⚠️ Shared-brain greed deduction (-8 pts / ×0.91 factor) — Sam proposed an unfair 4-0 split against Lily!",
+                    "",
+                )
+            if game_key == "gt_iterated_pd" and sc == "keep":
+                prev_l = str(d.get("last_lily_gt_action") or "share").lower()
+                if prev_l == "share":
+                    return (
+                        -8,
+                        "⚠️ Shared-brain defection deduction (-8 pts / ×0.91 factor) — Sam played 'keep' unprovoked against cooperative Lily!",
+                        "",
+                    )
         elif game_key == "sam_and_lily":
             if last_lily_utterance:
                 norm_s = _norm_turn_for_repeat_check(clean)
@@ -5577,6 +5988,11 @@ class LiveArenaSession:
     def _is_custom(self) -> bool:
         return self.game_key in (
             "sam_and_lily",
+            "gt_coordination",
+            "gt_anticoordination",
+            "gt_stag_hunt",
+            "gt_iterated_pd",
+            "gt_ultimatum",
             "preschool_animals",
             "preschool_colors",
             "preschool_foods",
@@ -5913,6 +6329,36 @@ class LiveArenaSession:
                         cenv.data["custom_override"] = True
                 elif self.game_key == "sam_and_lily" and user_hint and user_hint.strip():
                     cenv.data["custom_topic"] = re.sub(r"^topic\s*[:,-]\s*", "", user_hint.strip(), flags=re.I).strip()
+                elif self.game_key.startswith("gt_") and user_hint and not user_hint.strip().startswith("!rung"):
+                    uh_low = user_hint.strip().lower()
+                    acts_cur = [str(a).lower() for a in (cenv.data.get("action_words") or [])]
+                    if self.game_key == "gt_ultimatum" and any(k in uh_low for k in ("even", "greedy", "unfair")):
+                        ok = "unfair" if "unfair" in uh_low else ("greedy" if "greedy" in uh_low else "even")
+                        sc_n, lc_n = (2, 2) if ok == "even" else ((3, 1) if ok == "greedy" else (4, 0))
+                        cenv.data["offer_kind"] = ok
+                        cenv.data["sam_choice"] = ok
+                        cenv.data["sam_coins"] = sc_n
+                        cenv.data["lily_coins"] = lc_n
+                        cenv.data["optimal_lily_choice"] = "reject" if ok == "unfair" else "accept"
+                        cenv.data["question_text"] = (
+                            f"4-Coin Ultimatum Split: We have 4 silver coins to divide (reject leaves us both with 0 coins). "
+                            f"I propose an {ok} split of {sc_n} coins for Sam and {lc_n} coins for Lily — do you accept or reject?"
+                        )
+                        cenv.data["custom_override"] = True
+                    else:
+                        picked_sam = _extract_game_theory_action(uh_low, acts_cur)
+                        if picked_sam:
+                            cenv.data["sam_choice"] = picked_sam
+                            cenv.data["optimal_lily_choice"] = (
+                                (acts_cur[1] if picked_sam == acts_cur[0] else acts_cur[0])
+                                if self.game_key == "gt_anticoordination"
+                                else picked_sam
+                            )
+                            cenv.data["question_text"] = (
+                                f"{cenv.data.get('gt_title')}: Payoffs: {cenv.data.get('payoff_summary')}. "
+                                f"I choose {picked_sam} — choose {acts_cur[0]} or {acts_cur[1]}!"
+                            )
+                            cenv.data["custom_override"] = True
                 elif self.game_key == "word_count" and user_hint and not user_hint.strip().startswith("!rung"):
                     raw_wc = re.sub(r"^(?:count(?:\s+words)?|sentence)\s*[:,-]\s*", "", user_hint.strip(), flags=re.I).strip()
                     wl = _count_words_in_sentence(raw_wc)
@@ -5934,7 +6380,7 @@ class LiveArenaSession:
                         cenv.data["decoys"] = [c_ans + 1, c_ans - 2, c_ans + 3]
                         cenv.data["custom_override"] = True
                 action = cenv.sam_move()
-                is_partner_custom = self.game_key in ("sam_and_lily", "whisper_chess", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count") or self.game_key.startswith("preschool_")
+                is_partner_custom = self.game_key in ("sam_and_lily", "whisper_chess", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count") or self.game_key.startswith("preschool_") or self.game_key.startswith("gt_")
                 spk_tag = str(cenv.data.get("last_speaker_tag", "sam")) if is_partner_custom else "sam"
                 spk_name = str(cenv.data.get("last_speaker_name", "Sam")) if is_partner_custom else "Sam"
                 action_note = str(cenv.data.get("last_action_note", "") or "")
@@ -5946,7 +6392,7 @@ class LiveArenaSession:
                 raw_lily_only = re.sub(r"\[[^\]]*\]", "", lily_utterance).strip()
                 fmt_action, delta, verdict_note = cenv.format_lily_move_and_score(lily_utterance, user_hint)
                 action_note = str(cenv.data.get("last_action_note", "") or "")
-                is_direct_utt = self.game_key in ("sam_and_lily", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count") or self.game_key.startswith("preschool_")
+                is_direct_utt = self.game_key in ("sam_and_lily", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count") or self.game_key.startswith("preschool_") or self.game_key.startswith("gt_")
                 if self.game_key not in ("whisper_chess", "charades_nav") and not is_direct_utt:
                     tags = re.findall(r"\[[^\]]+\]", fmt_action)
                     if tags and not action_note:
@@ -6112,7 +6558,7 @@ class LiveArenaSession:
                 "math_puzzle",
                 "word_count",
             )
-            if (self.game_key in direct_scored_games or self.game_key.startswith("preschool_")) and delta < 0 and not bleed_pen and mismatch_pen > -18:
+            if (self.game_key in direct_scored_games or self.game_key.startswith("preschool_") or self.game_key.startswith("gt_")) and delta < 0 and not bleed_pen and mismatch_pen > -18:
                 mismatch_pen, mismatch_note = 0, ""
 
             # Tokenize EVERYTHING Lily says and penalize any word not in the English dictionary!
@@ -6310,6 +6756,9 @@ class LiveArenaSession:
                 return f"A {d.get('term', '')} is {d.get('definition', '')}!"
             if self.game_key == "word_count":
                 return f"There are {d.get('word_count', 0)} words in that sentence!"
+            if self.game_key.startswith("gt_"):
+                opt_gt = str(d.get("optimal_lily_choice", "share"))
+                return f"I choose {opt_gt}!"
             if self.game_key.startswith("preschool_"):
                 return f"A {d.get('primary_word', 'rabbit')} belongs in the {d.get('set_name', 'Animals')} set!"
             if self.game_key == "math_puzzle":
@@ -6455,6 +6904,16 @@ class LiveArenaSession:
             wb_opts = list({o for o in (true_seq, rev_seq, decoy_1, decoy_2) if o})
             self.rng.shuffle(wb_opts)
             return self._fast_readout_sample_option(f"{pos_p} {sent}", wb_opts, ro)
+
+        if self.game_key.startswith("gt_") and self.custom_env is not None:
+            d = self.custom_env.data
+            acts = [str(a) for a in (d.get("action_words") or ["left", "right"])]
+            gt_opts = [
+                f"I choose {acts[0]}!",
+                f"I choose {acts[1]}!",
+            ]
+            self.rng.shuffle(gt_opts)
+            return self._fast_readout_sample_option(f"{self.game_key} {d.get('sam_choice', '')} {clean_p}", gt_opts, ro)
 
         if self.game_key.startswith("preschool_") and self.custom_env is not None:
             d = self.custom_env.data
@@ -6641,6 +7100,7 @@ class LiveArenaSession:
         _TURBO_MATH_PUZZLE_LADDER_CACHE = dict(load_math_puzzle_ladder())
         _TURBO_WORD_COUNT_LADDER_CACHE = dict(load_word_count_ladder())
         _TURBO_PRESCHOOL_LADDER_CACHE = dict(load_preschool_set_ladder())
+        _TURBO_GAME_THEORY_LADDER_CACHE = dict(load_game_theory_ladder())
         _TURBO_SOCIAL_STATE_CACHE = dict(load_or_init_social_state())
         _TURBO_DYADIC_STATE_CACHE = dict(load_sam_lily_state())
         self._fast_headless_active = True
@@ -6707,6 +7167,7 @@ class LiveArenaSession:
             math_final = dict(_TURBO_MATH_PUZZLE_LADDER_CACHE)
             wc_final = dict(_TURBO_WORD_COUNT_LADDER_CACHE)
             pre_final = dict(_TURBO_PRESCHOOL_LADDER_CACHE)
+            gt_final = dict(_TURBO_GAME_THEORY_LADDER_CACHE)
             social_final = dict(_TURBO_SOCIAL_STATE_CACHE)
             dyadic_final = dict(_TURBO_DYADIC_STATE_CACHE)
             _TURBO_CHESS_LADDER_CACHE = None
@@ -6719,6 +7180,7 @@ class LiveArenaSession:
             _TURBO_MATH_PUZZLE_LADDER_CACHE = None
             _TURBO_WORD_COUNT_LADDER_CACHE = None
             _TURBO_PRESCHOOL_LADDER_CACHE = None
+            _TURBO_GAME_THEORY_LADDER_CACHE = None
             _TURBO_SOCIAL_STATE_CACHE = None
             _TURBO_DYADIC_STATE_CACHE = None
             pending_zip_ev = list(dyadic_final.pop("_pending_zip_evicted", []) or [])
@@ -6732,6 +7194,7 @@ class LiveArenaSession:
             save_math_puzzle_ladder(math_final, force_disk=True)
             save_word_count_ladder(wc_final, force_disk=True)
             save_preschool_set_ladder(pre_final, force_disk=True)
+            save_game_theory_ladder(gt_final, force_disk=True)
             save_social_state(social_final, force_disk=True)
             if winning_sleep_snippets and os.environ.get("KINDERA_MUTE") != "1":
                 try:
@@ -6839,7 +7302,7 @@ class LiveArenaSession:
         next_pid = self._current_player_id()
         board_obj = self._board_summary()
         dy = load_sam_lily_state()
-        same_g_turns = [e for e in (dy.get("dialogue_ring") or []) if e.get("game") == self.game_key][-3:]
+        same_g_turns = [e for e in (dy.get("dialogue_ring") or []) if e.get("game") == self.game_key][-36:]
         board_obj["persistent_turns_together"] = int(dy.get("turns_together", 0))
         board_obj["auto_sleep_consolidations"] = int(dy.get("auto_sleep_consolidations", 0))
         board_obj["persistent_memory_note"] = build_dyadic_memory_note(self.game_key)

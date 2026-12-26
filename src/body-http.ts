@@ -40,6 +40,11 @@ const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const SERVER_BOOT_ID = String(Date.now());
 const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   "sam_and_lily",
+  "gt_coordination",
+  "gt_anticoordination",
+  "gt_stag_hunt",
+  "gt_iterated_pd",
+  "gt_ultimatum",
   "preschool_animals",
   "preschool_colors",
   "preschool_foods",

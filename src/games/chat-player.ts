@@ -17,7 +17,7 @@ import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const SYSTEM_PROMPT_31 = "You are Lily, you like to play.";
-const MAX_CHAT_WINDOW_CHARS = 6000;
+const MAX_CHAT_WINDOW_CHARS = 10000;
 
 interface SocialCircleSnapshot {
   friends: string[];
