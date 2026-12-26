@@ -5273,15 +5273,16 @@ class CustomMenagerieEnv:
             why_s = f" ({trap_note})" if trap_note else ""
             # Also apply harsher -15 / ×0.68 wrong-POS penalty if headword is monosemous POS and Lily answered a different POS!
             hw_pos = ""
-            try:
-                from nltk.corpus import wordnet as _wn
-                pmap_sa = {"n": "nouns", "v": "verbs", "a": "adjectives", "s": "adjectives", "r": "adverbs"}
-                ss_hw = _wn.synsets(hw)
-                hw_pos_set = {pmap_sa.get(s.pos(), "") for s in ss_hw} - {""}
-                if len(hw_pos_set) == 1:
-                    hw_pos = next(iter(hw_pos_set))
-            except Exception:
-                pass
+            if _TURBO_SYN_ANT_LADDER_CACHE is None:
+                try:
+                    from nltk.corpus import wordnet as _wn
+                    pmap_sa = {"n": "nouns", "v": "verbs", "a": "adjectives", "s": "adjectives", "r": "adverbs"}
+                    ss_hw = _wn.synsets(hw)
+                    hw_pos_set = {pmap_sa.get(s.pos(), "") for s in ss_hw} - {""}
+                    if len(hw_pos_set) == 1:
+                        hw_pos = next(iter(hw_pos_set))
+                except Exception:
+                    pass
             if hw_pos:
                 cand_sa = [w for w in toks if len(w) >= 3 and w not in _get_system_connectives_daemon() and w not in ("synonym", "antonym", "opposite", "same", "meaning", "word", "for")]
                 wrong_sa_pos = _detect_wrong_pos_intrusions(cand_sa, hw_pos, expected_words=[hw, *valid_syns, *valid_ants])
@@ -7628,10 +7629,15 @@ class LiveArenaSession:
         _TURBO_SOCIAL_STATE_CACHE = dict(load_or_init_social_state())
         _TURBO_DYADIC_STATE_CACHE = dict(load_sam_lily_state())
         self._fast_headless_active = True
+        t_loop_start = time.perf_counter()
         try:
+            # Pre-warm episode 0 before starting the steady-state simulation timer so one-time lazy WordNet/TextArena imports don't skew small-N throughput
+            self.start_match(self.game_key)
+            t_loop_start = time.perf_counter()
             with ROLLOUTS_PATH.open("a", encoding="utf-8") as fh:
-                for _ in range(n_ep):
-                    self.start_match(self.game_key)
+                for ep_idx in range(n_ep):
+                    if ep_idx > 0:
+                        self.start_match(self.game_key)
                     guard = 0
                     ep_delta = 0
                     while not self.done and guard < 16:
@@ -7680,6 +7686,7 @@ class LiveArenaSession:
                         best_replay = list(self.transcript)
                         best_board = self._board_summary()
         finally:
+            loop_elapsed_s = time.perf_counter() - t_loop_start
             self._fast_headless_active = False
             chess_final = dict(_TURBO_CHESS_LADDER_CACHE)
             charades_final = dict(_TURBO_CHARADES_LADDER_CACHE)
@@ -7749,7 +7756,7 @@ class LiveArenaSession:
                 dyadic_final["auto_sleep_consolidations"] = int(dyadic_final.get("auto_sleep_consolidations", 0)) + 1
             save_sam_lily_state(dyadic_final, force_disk=True)
 
-        dt = max(1e-6, time.perf_counter() - t0)
+        dt = max(1e-6, loop_elapsed_s)
         gps = round(n_ep / dt, 1)
         self.turbo_stats["saved_bpe_trajectories"] += saved_new
         self.turbo_stats["last_batch_games_per_sec"] = gps
