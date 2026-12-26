@@ -2112,7 +2112,7 @@ function renderContextPayload(payload) {
   const dy = payload.samLilyPersistentState;
   if (dy && typeof dy === "object") {
     const ringAll = Array.isArray(dy.dialogue_ring) ? dy.dialogue_ring : [];
-    msgHtml += `<div class="ctx-msg role-system"><div style="font-size:10px;opacity:.75;margin-bottom:2px">PERSISTENT SAM ↔ LILY THREADED STATE (${Number(dy.turns_together || 0)} turns · ${Number(dy.episodes_together || 0)} matches · ${ringAll.length} ring entries in KV buffer)</div>${escapeHtml(JSON.stringify({ last_game: dy.last_game, last_lily_speech: dy.last_lily_speech, dialogue_ring: ringAll }, null, 2))}</div>`;
+    msgHtml += `<div class="ctx-msg role-system"><div style="font-size:10px;opacity:.75;margin-bottom:2px">PERSISTENT SAM ↔ LILY THREADED STATE (${Number(dy.turns_together || 0)} turns · ${Number(dy.episodes_together || 0)} matches · ${ringAll.length} ring turns queued; strictly capped at ${limitTok} BPE tokens ≈ ${(limitTok * 4).toLocaleString()} chars in KV cache)</div>${escapeHtml(JSON.stringify({ last_game: dy.last_game, last_lily_speech: dy.last_lily_speech, latest_3_of_ring: ringAll.slice(-3) }, null, 2))}</div>`;
   }
   if (sess && sess.board && Object.keys(sess.board).length) {
     msgHtml += `<div class="ctx-msg"><div style="font-size:10px;opacity:.75;margin-bottom:2px">ACTIVE GAME BOARD STATE (${escapeHtml(sess.gameKey || payload.activeGameMode || "")})</div>${escapeHtml(JSON.stringify(sess.board, null, 2))}</div>`;
