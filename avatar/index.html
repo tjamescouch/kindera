@@ -3999,7 +3999,7 @@ function renderMechInterp(m) {
   if (!m || !m.ok) return;
   const nParamsNum = Number(m.parameters) || 201940480;
   const nParamsM = (nParamsNum / 1e6).toFixed(2);
-  const personaName = nParamsNum >= 500000000 ? "Biggest-Lily" : (nParamsNum < 98000000 ? "A2-80M-Lily" : (nParamsNum < 130000000 ? "Big-Lily" : "Bigger-Lily"));
+  const personaName = nParamsNum >= 500000000 ? "Biggest-Lily" : (nParamsNum >= 300000000 ? "Hyper-Lily" : (nParamsNum < 98000000 ? "A2-80M-Lily" : (nParamsNum < 130000000 ? "Big-Lily" : "Bigger-Lily")));
   document.getElementById("m-title").textContent = `${personaName} ${nParamsM}M`;
   document.getElementById("m-arch").textContent = `${m.layers}L × ${m.d_model}d × ${m.n_heads}H`;
   document.getElementById("m-act-hdr").textContent = `Activations [${m.layers}×32]`;

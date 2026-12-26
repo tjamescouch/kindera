@@ -1274,9 +1274,9 @@ class ArenaGameController {
       const t0 = Date.now();
       let completed = 0;
       let lastLilyMove = "move";
-      // Split into zero-delay chunks (capped at 2,500 episodes/chunk for large runs) so live progress & RL Eval trajectory stream smoothly up to 1,000,000 games!
+      // Split larger runs into up to 8 chunks (min 16 eps/chunk so small batches like 10 games execute in 1 zero-overhead IPC call; capped at 2,500 eps/chunk up to 1,000,000 games)
       const chunk = total <= 20000
-        ? Math.max(1, Math.ceil(total / Math.min(total, 8)))
+        ? Math.max(Math.min(total, 16), Math.ceil(total / Math.min(total, 8)))
         : 2500;
       let daemonElapsedMsSum = 0;
       const startPts = this.state.gameKey === targetKey ? Number(this.state.stats.score_points ?? this.state.stats.net_points ?? 100) : 100;
