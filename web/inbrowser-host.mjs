@@ -721,6 +721,7 @@ export async function bootKinderaInBrowser() {
     bar.innerHTML = `
       ${lowMemPill}
       <span id="kw-ckpt-label" title="Pure-Browser Selection Calculus WebGPU Runtime (${memStatus.summary})">⏳ Initializing…</span>
+      <button id="kw-load-hf-84m" type="button" style="cursor:pointer;padding:2px 9px;border-radius:999px;background:rgba(245,158,11,0.24);border:1px solid rgba(251,191,36,0.72);color:#fef3c7;font:600 11px ui-monospace,Menlo,monospace" title="Stream Golden Lily 84.29M (337 MB float32 .npz) directly from Hugging Face (tjamescouch/kindera-lily-84m) into WebGPU &amp; cache in IndexedDB">🤗 Load 84M</button>
       <label style="cursor:pointer;padding:2px 8px;border-radius:999px;background:rgba(20,184,166,0.25);border:1px solid #2dd4bf;color:#f0fdfa" title="Load or drag-and-drop any trained Lily .npz checkpoint (23M, 84M, 202M, 382M) into WebGPU + IndexedDB (8 GB+ RAM recommended)">
         📂 Load .npz
         <input id="kw-ckpt-input" type="file" accept=".npz" style="display:none" />
@@ -747,6 +748,63 @@ export async function bootKinderaInBrowser() {
       );
       if (targetUrl && targetUrl.trim()) {
         swarmClient.connect(targetUrl.trim());
+      }
+    });
+
+    const HF_GOLDEN_84M_URL = "https://huggingface.co/tjamescouch/kindera-lily-84m/resolve/main/golden_lily_84m_v1.npz";
+    let hfDownloading = false;
+    const hfBtn = document.getElementById("kw-load-hf-84m");
+    hfBtn?.addEventListener("click", async () => {
+      if (hfDownloading) return;
+      hfDownloading = true;
+      const origTxt = hfBtn.textContent;
+      hfBtn.disabled = true;
+      hfBtn.style.opacity = "0.75";
+      try {
+        updateHudPill("⏳ Connecting to Hugging Face (84.29M)…");
+        const resp = await nativeFetch(HF_GOLDEN_84M_URL, { mode: "cors", credentials: "omit" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching Hugging Face checkpoint`);
+        const totalBytes = Number(resp.headers.get("content-length") || 337178138);
+        let blob;
+        if (resp.body && typeof resp.body.getReader === "function") {
+          const reader = resp.body.getReader();
+          const chunks = [];
+          let received = 0;
+          let lastUiMs = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            received += value.byteLength;
+            const now = performance.now();
+            if (now - lastUiMs > 90) {
+              lastUiMs = now;
+              const pct = totalBytes > 0 ? Math.min(100, Math.round((received / totalBytes) * 100)) : 0;
+              const mb = (received / (1024 * 1024)).toFixed(0);
+              const totMb = (totalBytes / (1024 * 1024)).toFixed(0);
+              updateHudPill(`⏳ Streaming 84M (HF): ${pct}% (${mb}/${totMb} MB)…`);
+              hfBtn.textContent = `⏳ ${pct}%`;
+            }
+          }
+          blob = new Blob(chunks, { type: "application/octet-stream" });
+        } else {
+          blob = await resp.blob();
+        }
+        hfBtn.textContent = "⏳ Unpacking…";
+        const loaded = await loadNpzBlobIntoRuntime(blob, "golden_lily_84m_v1.npz", true);
+        if (loaded) {
+          hfBtn.textContent = "✓ 84M Active";
+        } else {
+          hfBtn.textContent = origTxt;
+        }
+      } catch (err) {
+        console.error("HF 84M download failed:", err);
+        updateHudPill(`⚠️ HF load failed: ${err?.message || err}`);
+        hfBtn.textContent = origTxt;
+      } finally {
+        hfDownloading = false;
+        hfBtn.disabled = false;
+        hfBtn.style.opacity = "1";
       }
     });
 
