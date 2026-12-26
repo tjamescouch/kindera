@@ -22,8 +22,22 @@ let last: unknown = null;
 let lastGame: unknown = null;
 let lastMech: unknown = null;
 let refereeMuted = false;
+let activeAllowedMode: string | null = null;
+
+function extractGamePacketMode(gameState: unknown): string | null {
+  if (!gameState || typeof gameState !== "object") return null;
+  const st = gameState as Record<string, unknown>;
+  if (st.gameKind === "chat") return "chat";
+  if (st.gameKind === "corpus") return String(st.corpusKey || "corpus_blended");
+  if (st.gameKind === "arena") return String(st.gameKey || "");
+  if ("entries" in st && "room" in st) return "zork";
+  return null;
+}
 
 export const bodyStream = {
+  setActiveModeFilter(mode: string | null): void {
+    activeAllowedMode = mode;
+  },
   isRefereeMuted(): boolean {
     return refereeMuted;
   },
@@ -74,6 +88,10 @@ export const bodyStream = {
 
   /** Publish live MIT game state (e.g. Zork I room, score, transcript, Lily's spoken move). */
   publishGame(gameState: unknown): void {
+    const pktMode = extractGamePacketMode(gameState);
+    if (activeAllowedMode && pktMode && pktMode !== activeAllowedMode) {
+      return; // drop stale SSE frames from any previously active game mode!
+    }
     lastGame = gameState;
     for (const l of gameListeners) {
       try { l(gameState); } catch { /* ignore */ }

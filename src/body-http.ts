@@ -66,6 +66,7 @@ const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   "simple_negotiation",
 ]);
 let activeGameMode: "chat" | "zork" | ArenaGameKey | CorpusModeKey = "chat";
+bodyStream.setActiveModeFilter(activeGameMode);
 let forcedSleepActive = false;
 let forcedSleepWakeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -467,11 +468,12 @@ export function startBodyServer(port: number): void {
             VALID_CORPUS_MODES.has(mode as CorpusModeKey)
           ) {
             if (mode !== activeGameMode) {
-              // Quietly stop background auto-timers WITHOUT emitting stale Zork or old-game SSE frames!
+              // Lock SSE stream to the newly selected mode immediately so zero stale old-game packets can ever leak!
+              activeGameMode = mode as "chat" | "zork" | ArenaGameKey | CorpusModeKey;
+              bodyStream.setActiveModeFilter(activeGameMode);
               zorkPlayer.setAutoPlay(false, false);
               arenaPlayer.setAutoPlay(false, 600, false);
               corpusPlayer.stop();
-              activeGameMode = mode as "chat" | "zork" | ArenaGameKey | CorpusModeKey;
             }
           }
 

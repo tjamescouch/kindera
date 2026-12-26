@@ -501,7 +501,7 @@ class ArenaGameController {
     });
   }
 
-  private sendReq(payload: Record<string, unknown>, timeoutMs = 8500): Promise<ArenaDaemonResponse> {
+  private sendReq(payload: Record<string, unknown>, timeoutMs = 45000): Promise<ArenaDaemonResponse> {
     return new Promise<ArenaDaemonResponse>((resolve, reject) => {
       if (!this.proc || this.proc.killed) {
         reject(new Error("TextArena daemon is not running"));
@@ -596,6 +596,18 @@ class ArenaGameController {
     if (this.stepAbort) {
       try { this.stepAbort.abort(); } catch { /* ignore */ }
       this.stepAbort = null;
+    }
+    // If switching to a DIFFERENT game while arena_daemon.py is blocked in an in-flight turn for the old game,
+    // immediately respawn a fresh daemon (<50ms) instead of queuing behind the old game's HTTP turn!
+    if (this.proc && !this.proc.killed && this.pendingResolvers.length > 0 && this.state.gameKey !== gameKey) {
+      const stale = this.pendingResolvers.splice(0, this.pendingResolvers.length);
+      try { this.proc.kill("SIGKILL"); } catch { /* ignore */ }
+      this.proc = null;
+      this.rl = null;
+      for (const s of stale) {
+        try { s.reject(new Error("Preempted by user game mode switch")); } catch { /* ignore */ }
+      }
+      this.stepping = false;
     }
     if (this.zipping) {
       this.zipCancelRequested = true;
