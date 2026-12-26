@@ -1441,7 +1441,7 @@ function subdivideMeshCurvedPN(mesh, levels = 1, curvature = 0.88, weldSeams = t
   mesh.userData.pnSubdivided = levels;
 }
 
-function upgradeVrmMaterials(v) {
+function upgradeVrmMaterials(v, isTwin = false) {
   const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy?.() || 8);
   const eyeCorneaClones = [];
 
@@ -1551,7 +1551,8 @@ function upgradeVrmMaterials(v) {
         return irisMat;
       }
 
-      // 3. Hair material: 4x curved PN-triangle crown smoothing + MSAA alpha-to-coverage bangs + natural jet-black strand finish
+      // 3. Hair material: 4x curved PN-triangle crown smoothing + MSAA alpha-to-coverage bangs
+      //    Lily (`!isTwin`) gets natural jet-black hair; Twin (`isTwin`) keeps her warm auburn hair!
       if (tag.includes("hair") || tag.includes("bob") || tag.includes("bangs")) {
         subdivideMeshCurvedPN(obj, 1, 0.72, false);
         const hairMat = new THREE.MeshPhysicalMaterial({
@@ -1560,38 +1561,40 @@ function upgradeVrmMaterials(v) {
           color: new THREE.Color(0xffffff),
           normalMap: m.normalMap || null,
           normalScale: new THREE.Vector2(0.75, 0.75),
-          roughness: 0.82,
+          roughness: isTwin ? 0.88 : 0.82,
           metalness: 0.0,
           clearcoat: 0.0,
-          specularIntensity: 0.16,
-          sheen: 0.18,
-          sheenRoughness: 0.76,
-          sheenColor: new THREE.Color(0x2a313d),
+          specularIntensity: isTwin ? 0.12 : 0.16,
+          sheen: isTwin ? 0.16 : 0.18,
+          sheenRoughness: isTwin ? 0.84 : 0.76,
+          sheenColor: new THREE.Color(isTwin ? 0xc97b52 : 0x2a313d),
           alphaTest: 0.33,
           alphaToCoverage: true,
           side: THREE.DoubleSide,
-          envMapIntensity: 0.34,
+          envMapIntensity: isTwin ? 0.28 : 0.34,
         });
-        hairMat.onBeforeCompile = (shader) => {
-          shader.fragmentShader = shader.fragmentShader.replace(
-            "#include <map_fragment>",
-            "#include <map_fragment>\n" +
-            "float hairLum = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );\n" +
-            "diffuseColor.rgb = vec3( 0.022 + hairLum * 0.085 ) * vec3( 0.94, 0.96, 1.05 );"
-          );
-        };
-        hairMat.customProgramCacheKey = () => "kindera-black-hair-v1";
+        if (!isTwin) {
+          hairMat.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader.replace(
+              "#include <map_fragment>",
+              "#include <map_fragment>\n" +
+              "float hairLum = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );\n" +
+              "diffuseColor.rgb = vec3( 0.022 + hairLum * 0.085 ) * vec3( 0.94, 0.96, 1.05 );"
+            );
+          };
+          hairMat.customProgramCacheKey = () => "kindera-black-hair-v1";
+        }
         obj.castShadow = true;
         obj.receiveShadow = true;
         return hairMat;
       }
 
-      // 4. Eyebrows & eyelashes: matched soft charcoal-black feathered alpha sorting
+      // 4. Eyebrows & eyelashes: matched soft charcoal-black on Lily, warm auburn on Twin
       if (tag.includes("eyebrow") || tag.includes("eyelash")) {
         const lashMat = new THREE.MeshStandardMaterial({
           name: m.name,
           map: m.map || null,
-          color: new THREE.Color(0x1f2229),
+          color: new THREE.Color(isTwin ? 0xffffff : 0x1f2229),
           normalMap: m.normalMap || null,
           transparent: true,
           depthWrite: false,
@@ -1600,20 +1603,23 @@ function upgradeVrmMaterials(v) {
           metalness: 0.0,
           envMapIntensity: 0.20,
         });
-        lashMat.onBeforeCompile = (shader) => {
-          shader.fragmentShader = shader.fragmentShader.replace(
-            "#include <map_fragment>",
-            "#include <map_fragment>\n" +
-            "float browLum = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );\n" +
-            "diffuseColor.rgb = vec3( 0.025 + browLum * 0.09 );"
-          );
-        };
-        lashMat.customProgramCacheKey = () => "kindera-black-brow-v1";
+        if (!isTwin) {
+          lashMat.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader.replace(
+              "#include <map_fragment>",
+              "#include <map_fragment>\n" +
+              "float browLum = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );\n" +
+              "diffuseColor.rgb = vec3( 0.025 + browLum * 0.09 );"
+            );
+          };
+          lashMat.customProgramCacheKey = () => "kindera-black-brow-v1";
+        }
         obj.renderOrder = 3;
         return lashMat;
       }
 
-      // 5. Tailored suit & body silhouette: 16x (2-level: 4,192 -> 67,072 tris!) curved PN-triangle smoothing + pure matte fabric
+      // 5. Tailored suit & body silhouette: 16x curved PN-triangle smoothing + pure matte fabric
+      //    Twin (`isTwin`) wears a distinct tailored deep emerald-teal blazer & warm cream blouse!
       if (tag.includes("suit") || tag.includes("cloth")) {
         subdivideMeshCurvedPN(obj, 2, 0.90, true);
         const suitMat = new THREE.MeshPhysicalMaterial({
@@ -1625,11 +1631,25 @@ function upgradeVrmMaterials(v) {
           metalness: 0.0,
           clearcoat: 0.0,
           specularIntensity: 0.06,
-          sheen: 0.12,
-          sheenRoughness: 0.92,
-          sheenColor: new THREE.Color(0xc8d8e6),
+          sheen: 0.14,
+          sheenRoughness: 0.90,
+          sheenColor: new THREE.Color(isTwin ? 0x5eead4 : 0xc8d8e6),
           envMapIntensity: 0.24,
         });
+        if (isTwin) {
+          suitMat.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader.replace(
+              "#include <map_fragment>",
+              "#include <map_fragment>\n" +
+              "float clothLum = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );\n" +
+              "float isCollar = smoothstep( 0.42, 0.62, clothLum );\n" +
+              "vec3 emeraldBlazer = vec3( 0.035, 0.165, 0.155 ) + clothLum * vec3( 0.16, 0.52, 0.46 );\n" +
+              "vec3 warmIvory = vec3( 0.97, 0.94, 0.88 ) * clothLum;\n" +
+              "diffuseColor.rgb = mix( emeraldBlazer, warmIvory, isCollar );"
+            );
+          };
+          suitMat.customProgramCacheKey = () => "kindera-twin-emerald-suit-v1";
+        }
         obj.castShadow = true;
         obj.receiveShadow = true;
         return suitMat;
@@ -1956,7 +1976,7 @@ function ensureTwinVrmLoaded() {
       VRMUtils.removeUnnecessaryVertices(gltf.scene);
       VRMUtils.combineSkeletons(gltf.scene);
       vt.scene.traverse((o) => { o.frustumCulled = false; });
-      upgradeVrmMaterials(vt);
+      upgradeVrmMaterials(vt, true);
       vt.scene.position.set(0.27, 0, -0.04);
       vt.scene.rotation.y = -0.20;
       vt.scene.visible = twinOnStage;
