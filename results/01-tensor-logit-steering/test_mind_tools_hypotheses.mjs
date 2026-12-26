@@ -7,12 +7,12 @@
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BPETokenizer } from "../web/bpe.mjs";
-import { loadNpzTensors } from "../web/npz.mjs";
-import { KinderaBrowserEngine } from "../web/webgpu-bpe-engine.mjs";
+import { BPETokenizer } from "../../web/bpe.mjs";
+import { loadNpzTensors } from "../../web/npz.mjs";
+import { KinderaBrowserEngine } from "../../web/webgpu-bpe-engine.mjs";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
-const rootDir = join(__dirname_resolved, "..");
+const rootDir = join(__dirname_resolved, "..", "..");
 const goldenPath = join(rootDir, "..", "hf_staging_kindera_lily_84m", "golden_lily_84m_v1.npz");
 
 const bpeSpec = JSON.parse(readFileSync(join(rootDir, "web", "default-bpe.json"), "utf-8"));

@@ -26,12 +26,13 @@ from typing import Any, Dict, List, Tuple
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parent.parent
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
 SCRATCH = ROOT.parent
 BPE_JSON = ROOT / "web" / "default-bpe.json"
 GOLDEN_84M = SCRATCH / "hf_staging_kindera_lily_84m" / "golden_lily_84m_v1.npz"
 HYPER_382M = SCRATCH / "hypercloned_lily_382m_L512" / "backups" / "hypercloned_lily_382m_round80_f32.npz"
-OUT_JSON = ROOT / "results" / "tensor_logit_manipulation_receipt.json"
+OUT_JSON = HERE / "tensor_logit_manipulation_receipt.json"
 
 
 class StandaloneBPE:
@@ -575,7 +576,7 @@ def main() -> None:
     bpe = StandaloneBPE(json.loads(BPE_JSON.read_text(encoding="utf-8")))
     results: Dict[str, Any] = {
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "script": "results/run_tensor_logit_manipulation_study.py",
+        "script": "results/01-tensor-logit-steering/run_tensor_logit_manipulation_study.py",
         "models": {},
     }
     if GOLDEN_84M.is_file():

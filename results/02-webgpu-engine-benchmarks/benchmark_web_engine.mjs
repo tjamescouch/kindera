@@ -3,10 +3,10 @@
  * Reproducible benchmark & verification script for Kindera's pure-browser engine (`web/`).
  *
  * Run from repository root:
- *   node results/benchmark_web_engine.mjs
+ *   node results/02-webgpu-engine-benchmarks/benchmark_web_engine.mjs
  *
  * Writes measured timings, parameter counts, and NLL before/after evicted-context
- * weight distillation to `results/web_engine_receipt.json`.
+ * weight distillation to `results/02-webgpu-engine-benchmarks/web_engine_receipt.json`.
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -15,13 +15,13 @@ import { performance } from "node:perf_hooks";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { BPETokenizer } from "../web/bpe.mjs";
-import { exportNpzBytes, loadNpzTensors } from "../web/npz.mjs";
-import { KinderaBrowserEngine } from "../web/webgpu-bpe-engine.mjs";
-import { SEL2METAL_BPE_WGSL } from "../web/shaders/sel2metal-bpe-wgsl.mjs";
+import { BPETokenizer } from "../../web/bpe.mjs";
+import { exportNpzBytes, loadNpzTensors } from "../../web/npz.mjs";
+import { KinderaBrowserEngine } from "../../web/webgpu-bpe-engine.mjs";
+import { SEL2METAL_BPE_WGSL } from "../../web/shaders/sel2metal-bpe-wgsl.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const rootDir = join(__dirname, "..");
+const rootDir = join(__dirname, "..", "..");
 
 async function main() {
   const bpeSpec = JSON.parse(readFileSync(join(rootDir, "web", "default-bpe.json"), "utf8"));
@@ -86,7 +86,7 @@ async function main() {
 
   const receipt = {
     schema: "kindera.web_engine_benchmark.v1",
-    reproduce_command: "node results/benchmark_web_engine.mjs",
+    reproduce_command: "node results/02-webgpu-engine-benchmarks/benchmark_web_engine.mjs",
     environment: {
       node: process.version,
       platform: `${platform()}-${arch()}`,

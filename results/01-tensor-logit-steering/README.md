@@ -1,4 +1,6 @@
-# Causal Logit Steering & Weight-Space Filtering in Selection Calculus Transformers (`RESULTS.md`)
+# Study 01 · Causal Logit Steering & Weight-Space Filtering (`84.29M` & `381.52M`)
+
+[← Back to `results/` Index](../README.md)
 
 This document reports controlled mechanistic interpretability experiments on trained **Kindera / BigBabyTalk** BPE transformers, measuring how direct manipulations of hidden feed-forward weight tensors (`ffn{b}.W2`) and readout projections (`out0.Wo`) alter downstream token logits, concept probabilities on unseen prompts, and held-out prose cross-entropy.
 
@@ -9,13 +11,13 @@ All experiments are evaluated across two checkpoints of the exact same Selection
 
 Every number in this report is reproducible from clean `numpy` forward passes with zero external dependencies:
 
-- **Controlled Study Script**: [`results/run_tensor_logit_manipulation_study.py`](results/run_tensor_logit_manipulation_study.py) → [`results/tensor_logit_manipulation_receipt.json`](results/tensor_logit_manipulation_receipt.json)
-- **Browser Engine Behavioral Receipt**: [`results/test_mind_tools_hypotheses.mjs`](results/test_mind_tools_hypotheses.mjs) → [`results/mind_tools_hypothesis_receipt.json`](results/mind_tools_hypothesis_receipt.json)
-- **943M Scaling Genealogy & Counterfactual Attention Audit**: [`results/README.md`](results/README.md) ([`results/audit_checkpoint.py`](results/audit_checkpoint.py))
+- **Controlled Study Script**: [`run_tensor_logit_manipulation_study.py`](run_tensor_logit_manipulation_study.py) → [`tensor_logit_manipulation_receipt.json`](tensor_logit_manipulation_receipt.json)
+- **Browser Engine Behavioral Receipt**: [`test_mind_tools_hypotheses.mjs`](test_mind_tools_hypotheses.mjs) → [`mind_tools_hypothesis_receipt.json`](mind_tools_hypothesis_receipt.json)
+- **943M Scaling Genealogy & Counterfactual Attention Audit**: [`../03-scaling-genealogy-943m/README.md`](../03-scaling-genealogy-943m/README.md) ([`../03-scaling-genealogy-943m/audit_checkpoint.py`](../03-scaling-genealogy-943m/audit_checkpoint.py))
 
 ```bash
-python3 results/run_tensor_logit_manipulation_study.py
-node results/test_mind_tools_hypotheses.mjs
+python3 results/01-tensor-logit-steering/run_tensor_logit_manipulation_study.py
+node results/01-tensor-logit-steering/test_mind_tools_hypotheses.mjs
 ```
 
 ---
@@ -99,14 +101,14 @@ A common pitfall in activation/weight steering is testing on the *same* prompt u
 
 ### Key Mechanistic Takeaways from Table 1
 
-- **Hidden FFN columns drive out-of-prompt generalization**: When evaluated on the *exact* probe prompt (`results/mind_tools_hypothesis_receipt.json`), joint steering produces massive `+1.66` logit boosts (`+6.70 → +8.36` on `castle` subwords) because $\hat{h}_T$ aligns directly with the probe residual vector $u$. On *novel unseen prompts* with a different continuation prefix (`"Once upon a time, the"`), the rank-1 `out0.Wo` update contributes zero shift on `84.29M` (`-0.0028` nats) and `26%` on `381.52M` (`+0.0303` nats), whereas **scaling just `0.52%–1.04%` of internal `ffn*.W2` columns carries the generalized semantic shift (`+0.0751` and `+0.0873` nats)** while leaving orthogonal deterministic math generation unchanged (`"What is two plus three?"` → `"That comes out to four!"` across baseline, boosted, and ablated runs).
+- **Hidden FFN columns drive out-of-prompt generalization**: When evaluated on the *exact* probe prompt (`mind_tools_hypothesis_receipt.json`), joint steering produces massive `+1.66` logit boosts (`+6.70 → +8.36` on `castle` subwords) because $\hat{h}_T$ aligns directly with the probe residual vector $u$. On *novel unseen prompts* with a different continuation prefix (`"Once upon a time, the"`), the rank-1 `out0.Wo` update contributes zero shift on `84.29M` (`-0.0028` nats) and `26%` on `381.52M` (`+0.0303` nats), whereas **scaling just `0.52%–1.04%` of internal `ffn*.W2` columns carries the generalized semantic shift (`+0.0751` and `+0.0873` nats)** while leaving orthogonal deterministic math generation unchanged (`"What is two plus three?"` → `"That comes out to four!"` across baseline, boosted, and ablated runs).
 - **Sharper circuit localization at `381.52M`**: On `HyperClone-Lily 381.52M`, random `0.521%` FFN perturbations have `1.7×` smaller variance ($\sigma_{\text{null}} = 0.0220$ vs. $0.0384$), pushing pure FFN concept amplification to **`+3.83σ`** and pure FFN zero-ablation to **`-2.61σ`** with negligible held-out prose degradation (`+0.00915` nats/tok).
 
 ---
 
 ## 4. Cross-Concept `3 × 3` Specificity & Superposition Analysis
 
-To test whether thresholded FFN circuits are **concept-specific** or **polysemantic across domains**, we probed three distinct domains at $\tau = 2.5\sigma$ (`castle_dragon`, `ocean_sailor`, `garden_apple`) and measured **Pure FFN-Only (`out0.Wo` untouched)** novel-prompt $\Delta\log p$ across all $3 \times 3$ pairs (`results/tensor_logit_manipulation_receipt.json`):
+To test whether thresholded FFN circuits are **concept-specific** or **polysemantic across domains**, we probed three distinct domains at $\tau = 2.5\sigma$ (`castle_dragon`, `ocean_sailor`, `garden_apple`) and measured **Pure FFN-Only (`out0.Wo` untouched)** novel-prompt $\Delta\log p$ across all $3 \times 3$ pairs (`tensor_logit_manipulation_receipt.json`):
 
 | Checkpoint & Pure `ffn*.W2` Intervention | Eval: `castle_dragon` (`dragon, castle, fire, king, knight`) | Eval: `ocean_sailor` (`ship, ocean, sea, water, boat`) | Eval: `garden_apple` (`apple, garden, tree, fruit, red`) | Interpretation |
 |---|---:|---:|---:|---|
@@ -146,7 +148,7 @@ In the Weight Scanner (`avatar/weights.html` → `POST /weights/filter`), 2D ima
 ### Mechanistic Interpretation of the Three Weight-Filtering Regimes
 
 1. **The `~72%` Heavy-Tail Denoising Optimum vs. the `88%` Percolation Cliff**:
-   Zeroing all `ffn*.W2` entries below `1.07σ` eliminates `~72%` of weights (`cos ≈ 0.875`), yet rescaling `‖W‖_F` onto the surviving `28%` outlier weights **lowers** held-out prose NLL by `0.0276` nats/tok on `84.29M` and `0.0519` nats/tok on `381.52M`. In free-form generation (`results/mind_tools_hypothesis_receipt.json`), `>56%` FFN pruning preserves grammatical storybook English (`"The red apple is very special. It was the brightest apple in the world..."`) while degrading exact arithmetic (`"four plus two equals 10."`), indicating that core syntactic transitions reside in large-magnitude heavy-tail synapses whereas arithmetic precision depends on mid-magnitude weights. Between `72%` and `88.2%` sparsity (`|W| < 1.56σ`), the network crosses a sharp percolation cliff where prose NLL jumps by `+0.32` to `+0.43` nats/tok and predictive entropy surges by `+1.17` to `+1.63` nats.
+   Zeroing all `ffn*.W2` entries below `1.07σ` eliminates `~72%` of weights (`cos ≈ 0.875`), yet rescaling `‖W‖_F` onto the surviving `28%` outlier weights **lowers** held-out prose NLL by `0.0276` nats/tok on `84.29M` and `0.0519` nats/tok on `381.52M`. In free-form generation (`mind_tools_hypothesis_receipt.json`), `>56%` FFN pruning preserves grammatical storybook English (`"The red apple is very special. It was the brightest apple in the world..."`) while degrading exact arithmetic (`"four plus two equals 10."`), indicating that core syntactic transitions reside in large-magnitude heavy-tail synapses whereas arithmetic precision depends on mid-magnitude weights. Between `72%` and `88.2%` sparsity (`|W| < 1.56σ`), the network crosses a sharp percolation cliff where prose NLL jumps by `+0.32` to `+0.43` nats/tok and predictive entropy surges by `+1.17` to `+1.63` nats.
 2. **Why Unsharp Masking Helps HyperCloned Models (`-0.0652` nats/tok) While Blurring Hurts (`+0.0466` nats/tok)**:
    Unlike natural images, transformer weight columns have no spatial smoothness prior—averaging neighboring matrix entries via Gaussian blur (`-0.25`, `-0.50`) blends unrelated neuron write vectors and degrades NLL at every tested strength. Conversely, subtracting a local 5-tap Gaussian mean (`Unsharp Mask +0.25 .. +0.85`) acts as a local contrast/decorrelation operator. Its `5×` larger NLL improvement on `HyperClone-Lily 381.52M` (`-0.0652` vs. `-0.0130` on `84.29M`) aligns with HyperClone's width-expansion geometry, where tiled twin channels retain residual low-frequency correlation that high-pass emphasis helps separate.
 3. **Coarse Weight Quantization (`Posterize`)**:
