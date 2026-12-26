@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { bodyStream, type VoiceSpeaker } from "./body-stream.js";
 import { zorkPlayer } from "./games/zork-player.js";
 import { arenaPlayer, type ArenaGameKey } from "./games/arena-player.js";
-import { chatPlayer } from "./games/chat-player.js";
+import { chatPlayer, isGlobalCotEnabled, setGlobalCotEnabled } from "./games/chat-player.js";
 import { corpusPlayer, VALID_CORPUS_MODES, type CorpusModeKey } from "./games/corpus-player.js";
 import { getAutoFlushKvOnSleep, setAutoFlushKvOnSleep } from "./games/sleep-settings.js";
 import { fetchAndBroadcastMechInterp, resetLiveWeightsToAnchor, setImpactTrackingEnabled } from "./games/mech-bridge.js";
@@ -485,6 +485,42 @@ export function startBodyServer(port: number): void {
       return;
     }
 
+    if (url === "/diagnostics/state" && req.method === "GET") {
+      const kinderaRoot = join(__dirname_resolved, "..");
+      const candidatePaths = [
+        process.env.KINDERA_DILOCO_PROGRESS_JSON || "",
+        join(kinderaRoot, "..", "hypercloned_lily_382m_L512", "diloco_dual_metal_cuda", "diloco_big_lily_progress.json"),
+        join(kinderaRoot, "diloco_big_lily_progress.json"),
+      ].filter(Boolean);
+      let dilocoData: Record<string, unknown> | null = null;
+      let dilocoPath: string | null = null;
+      for (const p of candidatePaths) {
+        try {
+          if (existsSync(p)) {
+            dilocoData = JSON.parse(readFileSync(p, "utf8")) as Record<string, unknown>;
+            dilocoPath = p;
+            break;
+          }
+        } catch {
+          // ignore mid-write race and try next or retry on next poll
+        }
+      }
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({
+        ok: true,
+        mode: "server",
+        timestamp: Date.now(),
+        cotEnabled: isGlobalCotEnabled(),
+        activeGameMode,
+        dilocoPath: dilocoPath ? dilocoPath.split("/").slice(-3).join("/") : null,
+        diloco: dilocoData,
+        publicSwarm: publicDiLoCoHub.getStatus(),
+        mech: bodyStream.latestMech(),
+        game: currentGameState(),
+      }));
+      return;
+    }
+
     if (url === "/config") {
       // Auto-load shipped VRM human face (`kaldera.vrm` / `kindera.vrm`) by default unless
       // KINDERA_AVATAR_MODEL / KALDERA_AVATAR_MODEL is set to "none" / "primitive".
@@ -501,6 +537,7 @@ export function startBodyServer(port: number): void {
         voiceName: detectMacVoice() || null,
         refereeMuted: bodyStream.isRefereeMuted(),
         autoFlushKvOnSleep: getAutoFlushKvOnSleep(),
+        cotEnabled: isGlobalCotEnabled(),
         activeGameMode,
         trainAll: {
           running: trainAllRunning,
@@ -828,7 +865,33 @@ export function startBodyServer(port: number): void {
     }
 
     if (url === "/temperature" && req.method === "POST") {
-      proxyBigBabyTalkPost("/corpora/settings", req, res);
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 4096) req.destroy(); });
+      req.on("end", async () => {
+        try {
+          const parsed = body.trim() ? JSON.parse(body) : {};
+          if ("cot_enabled" in parsed) {
+            setGlobalCotEnabled(Boolean(parsed.cot_enabled));
+          }
+          const base = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+          let upstream: Record<string, unknown> = { ok: true };
+          if ("temperature" in parsed || "include_code" in parsed) {
+            try {
+              const r = await fetch(`${base}/corpora/settings`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(parsed),
+              });
+              if (r.ok) upstream = (await r.json()) as Record<string, unknown>;
+            } catch { /* ignore if :8421 offline */ }
+          }
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ...upstream, ok: true, cot_enabled: isGlobalCotEnabled() }));
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false }));
+        }
+      });
       return;
     }
 

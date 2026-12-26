@@ -391,6 +391,7 @@ export class BrowserGameCoordinator {
       speaker: m.role === "user" ? "user" : "lily",
       name: m.role === "user" ? "You" : "Lily",
       text: m.content,
+      thought: m.thought || "",
       delta: m.delta || 0,
     }));
     const charCount = turns.reduce((acc, t) => acc + String(t.text || "").length, 0);
@@ -439,8 +440,10 @@ export class BrowserGameCoordinator {
       { role: "system", content: `${this.systemPrompt} Current body posture: ${this.bodyPostureDesc}.` },
       ...this.chatMessages.slice(-14),
     ];
-    const reply = await this.engine.generateReply(msgs, { maxNewTokens: 44, temperature: 0.42 });
-    this.chatMessages.push({ role: "assistant", content: reply, delta: 0 });
+    const { thought, reply } = typeof this.engine.generateThoughtAndReply === "function"
+      ? await this.engine.generateThoughtAndReply(msgs, { maxThoughtTokens: 22, maxNewTokens: 40, temperature: 0.42 })
+      : { thought: "", reply: await this.engine.generateReply(msgs, { maxNewTokens: 44, temperature: 0.42 }) };
+    this.chatMessages.push({ role: "assistant", content: reply, thought, delta: 0 });
 
     // Check if user, Lily's text, or direct `motor0.Wm` neuron readout triggered an embodied gesture!
     const lilyGest = inferBodyGestureFromUtterance(reply);
@@ -857,8 +860,9 @@ export class BrowserGameCoordinator {
       }
     }
 
-    // Step 2: Lily responds (using candidate readout in headless Zip or trained brain + readout in live mode)
+    // Step 2: Lily responds (using candidate readout in headless Zip or trained brain + visible Chain-of-Thought in live mode)
     let lilyText = String(userOverrideHint || "").trim();
+    let lilyThought = "";
     if (!lilyText) {
       if (headless) {
         const picked = this.engine.scoreCandidateOptions(sc.partnerPrompt, sc.candidates, 0.35);
@@ -866,13 +870,19 @@ export class BrowserGameCoordinator {
       } else if (this.engine.isBootstrap) {
         const picked = this.engine.scoreCandidateOptions(sc.partnerPrompt, sc.candidates, 0.25);
         lilyText = picked.bestOption;
+        if (this.engine.cotEnabled) {
+          const bBudget = CONCISE_WORD_BUDGETS[m.gameKey] ?? 10;
+          lilyThought = `Goal: answer concisely (≤${bBudget} words) -> "${lilyText}"`;
+        }
       } else {
-        // Real loaded `.npz` checkpoint (`!isBootstrap`): generate true free-form tokens from the loaded weights
-        // (matching `:8421` parity so loaded checkpoints genuinely speak in their own neural voice rather than canned strings!)
-        lilyText = await this.engine.generateReply(
+        // Real loaded `.npz` checkpoint (`!isBootstrap`): run two-stage visible Chain-of-Thought -> concise free-form answer!
+        const bBudget = m.gameKey === "sam_and_lily" ? 0 : (CONCISE_WORD_BUDGETS[m.gameKey] ?? 10);
+        const gen = await this.engine.generateThoughtAndReply(
           [{ role: "user", content: sc.partnerPrompt }],
-          { maxNewTokens: 32, temperature: 0.34 },
+          { conciseBudget: bBudget, maxThoughtTokens: 22, maxNewTokens: 28, temperature: 0.34 },
         );
+        lilyThought = gen.thought;
+        lilyText = gen.reply;
       }
     }
 
@@ -908,7 +918,7 @@ export class BrowserGameCoordinator {
       verdictNote = `🌱 ${skillEloLabel(eloBefore)} (${effDelta} of ${rawWithVerbosity} pts): ${rawVerdict}`;
     }
 
-    m.transcript.push({ speaker: "lily", name: "Lily", text: lilyText, delta: effDelta });
+    m.transcript.push({ speaker: "lily", name: "Lily", text: lilyText, thought: lilyThought || undefined, delta: effDelta });
     m.transcript.push({ speaker: "narrator", name: "Referee", text: verdictNote, delta: 0 });
     m.turn = 2;
     m.done = true;

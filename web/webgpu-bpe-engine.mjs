@@ -353,6 +353,7 @@ export class KinderaBrowserEngine {
     this.backendLabel = "cpu-f32";
     this.temperatureOverride = null;
     this.includeCode = false;
+    this.cotEnabled = true;
     this.impactTrackingEnabled = false;
     this.autoSleepEnabled = true;
     this.autoSleepCount = 0;
@@ -1681,6 +1682,56 @@ export class KinderaBrowserEngine {
       messages,
     });
     return reply;
+  }
+
+  /**
+   * Two-stage visible Chain-of-Thought reasoning (`thought`) -> concise spoken response (`reply`).
+   * Stage 1 thinks silently without burning Lily's spoken verbosity word budget; Stage 2 speaks concisely.
+   */
+  async generateThoughtAndReply(
+    messages,
+    { maxThoughtTokens = 22, maxNewTokens = 36, conciseBudget = 0, temperature = 0.42, topP = 0.92 } = {},
+  ) {
+    if (!this.cotEnabled) {
+      const reply = await this.generateReply(messages, { maxNewTokens, temperature, topP });
+      return { thought: "", reply };
+    }
+    const lastUser = String((messages || []).filter((m) => m.role === "user").pop()?.content || "").trim();
+    if (this.isBootstrap) {
+      const reply = await this.generateReply(messages, { maxNewTokens, temperature, topP });
+      const budgetNote = conciseBudget > 0 ? ` (≤${conciseBudget} words)` : "";
+      const thought = `Cue: "${lastUser.slice(0, 68)}${lastUser.length > 68 ? "…" : ""}" -> plan concise spoken reply${budgetNote}.`;
+      return { thought, reply };
+    }
+    const thoughtMsgs = [
+      ...messages,
+      {
+        role: "system",
+        content: "Think step-by-step in one brief inner reasoning note before speaking aloud.",
+      },
+    ];
+    let thought = (await this.generateReply(thoughtMsgs, {
+      maxNewTokens: maxThoughtTokens,
+      temperature: Math.max(0.15, temperature * 0.85),
+      topP,
+    })).trim();
+    if (!thought) {
+      thought = conciseBudget > 0
+        ? `Plan concise answer in ≤${conciseBudget} words.`
+        : "Formulate direct, natural response.";
+    }
+    const budgetCue = conciseBudget > 0
+      ? ` Now give ONLY your final spoken answer in at most ${conciseBudget} words.`
+      : " Now give ONLY your concise final spoken answer.";
+    const replyMsgs = [
+      ...messages,
+      {
+        role: "system",
+        content: `Inner Chain-of-Thought: ${thought}${budgetCue}`,
+      },
+    ];
+    const reply = await this.generateReply(replyMsgs, { maxNewTokens, temperature, topP });
+    return { thought, reply };
   }
 
   _bootstrapFriendlyReply(userText) {

@@ -6797,7 +6797,7 @@ class LiveArenaSession:
 
         return f"{clean_pref} {' '.join(tags)}".strip() if tags else clean_pref
 
-    def step_match(self, lily_utterance: str = "", user_hint: str = "") -> Dict[str, Any]:
+    def step_match(self, lily_utterance: str = "", user_hint: str = "", lily_thought: str = "") -> Dict[str, Any]:
         if user_hint and user_hint.strip().lower().startswith("!elo"):
             m_elo = re.match(r"^!elo\s*[:=]?\s*(\d+)", user_hint.strip(), flags=re.I)
             if m_elo:
@@ -7345,7 +7345,10 @@ class LiveArenaSession:
             record_sam_lily_episode(self.game_key, self.episode_factor if self.episode_factor != 1.0 else (1.15 if raw_ep_won else 0.95), action if spk_tag == "lily" else "")
 
         if action:
-            self.transcript.append({"speaker": spk_tag, "name": spk_name, "text": action, "delta": delta, "factor": turn_factor})
+            entry_obj: Dict[str, Any] = {"speaker": spk_tag, "name": spk_name, "text": action, "delta": delta, "factor": turn_factor}
+            if spk_tag == "lily" and lily_thought and lily_thought.strip():
+                entry_obj["thought"] = lily_thought.strip()
+            self.transcript.append(entry_obj)
         elif spk_tag in ("lily", "sam", "twin") and not is_headless:
             self.transcript.append(
                 {
@@ -8067,6 +8070,7 @@ def main() -> int:
                 out = sess.step_match(
                     str(req.get("lily_utterance", "")),
                     str(req.get("user_hint", "")),
+                    str(req.get("lily_thought", "")),
                 )
             sys.stdout.write(json.dumps(out) + "\n")
             sys.stdout.flush()

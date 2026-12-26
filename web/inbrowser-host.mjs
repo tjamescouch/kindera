@@ -419,6 +419,28 @@ export async function bootKinderaInBrowser() {
       return jsonResponse({ ok: true, ...swarmClient.getState() });
     }
 
+    if (route === "/diagnostics/state" && method === "GET") {
+      return jsonResponse({
+        ok: true,
+        mode: "inbrowser-webgpu",
+        timestamp: Date.now(),
+        cotEnabled: Boolean(engine.cotEnabled),
+        activeGameMode: coordinator.activeMode,
+        model: {
+          checkpointName: engine.checkpointName,
+          params: engine.paramCount,
+          spec: engine.spec,
+          backend: engine.backendLabel,
+          isBootstrap: engine.isBootstrap,
+          sleepCount: engine.autoSleepCount,
+        },
+        diloco: null,
+        publicSwarm: swarmClient.getState(),
+        mech: engine.getMechInterp(),
+        game: coordinator.getState(),
+      });
+    }
+
     if (route === "/game/state") return jsonResponse(coordinator.getState());
     if (route === "/game/action" && method === "POST") {
       const body = await parseBodyJson(init);
@@ -554,7 +576,8 @@ export async function bootKinderaInBrowser() {
         engine.temperatureOverride = body.temperature === null ? null : Math.max(0.0, Math.min(1.5, Number(body.temperature)));
       }
       if ("include_code" in body) engine.includeCode = Boolean(body.include_code);
-      return jsonResponse({ ok: true, temperature: engine.temperatureOverride ?? 0.42, include_code: engine.includeCode });
+      if ("cot_enabled" in body) engine.cotEnabled = Boolean(body.cot_enabled);
+      return jsonResponse({ ok: true, temperature: engine.temperatureOverride ?? 0.42, include_code: engine.includeCode, cot_enabled: engine.cotEnabled });
     }
 
     if (route === "/voice/claimed") return jsonResponse({ ok: true, claimed: true });

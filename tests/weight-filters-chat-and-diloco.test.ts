@@ -67,8 +67,16 @@ test("Pure-Browser Direct Chat, Loaded .npz Free-Form Arena, Weight Filter Lab (
   const coord2 = new arenaMod.BrowserGameCoordinator(engine, {});
   coord2.startArenaMatch("repeat_first_word", false);
   await coord2.stepArenaMatch("", false); // Sam speaks
-  await coord2.stepArenaMatch("", false); // Lily speaks via generateReply!
-  assert.equal(genCalled, 1);
+  const matchAfterLily = await coord2.stepArenaMatch("", false); // Lily runs Stage-1 CoT + Stage-2 spoken reply!
+  assert.equal(genCalled, 2);
+  const lilyTurn = [...matchAfterLily.transcript].reverse().find((t: any) => t.speaker === "lily");
+  assert.ok(lilyTurn && typeof lilyTurn.thought === "string" && lilyTurn.thought.length > 0);
+  // Toggling CoT off drops back to 1-pass direct generation
+  engine.cotEnabled = false;
+  await coord2.stepArenaMatch("", false); // Sam speaks
+  await coord2.stepArenaMatch("", false); // Lily speaks (no CoT)
+  assert.equal(genCalled, 3);
+  engine.cotEnabled = true;
 
   // 3. Weight Filter Lab sharpens & dulls across all 4 families, preserves ||W||_F, and reverts bit-exact to checkpoint anchor
   const origW2 = engine.anchorW2.slice();
