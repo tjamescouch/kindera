@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { bodyStream } from "../body-stream.js";
 import { estimateSpeechDurationMs } from "../local-voice.js";
 import { inferAffect } from "../tools/affect-infer.js";
+import { findOutOfDictionaryTokens } from "./dictionary-guard.js";
 import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech-bridge.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
@@ -656,7 +657,14 @@ class ZorkGameController {
           }
         }
       }
-      if (speechMismatchReason) {
+      const nonDictZork = lilySpeech ? findOutOfDictionaryTokens(lilySpeech, `${res.text} ${userHint || ""} ${command}`) : [];
+      if (nonDictZork.length > 0) {
+        const oovPen = nonDictZork.length >= 2 ? -15 : -12;
+        penalty = Math.min(penalty, oovPen - Math.max(0, res.score_delta));
+        const oovMsg = `out-of-dictionary word (${nonDictZork.map((w) => `'${w}'`).join(", ")})`;
+        penaltyReason = penaltyReason ? `${penaltyReason} + ${oovMsg}` : oovMsg;
+        void applyGameRewardWeightUpdate(oovPen, nonDictZork.join(" "), 3.5e-4, "", nonDictZork.length >= 2 ? 0.68 : 0.74);
+      } else if (speechMismatchReason) {
         // Symmetric -10 major penalty matching +10 Zork treasure/milestone benefit (no double stacking beyond -10)
         penalty = -10 - Math.max(0, res.score_delta);
         penaltyReason = penaltyReason ? `${penaltyReason} + ${speechMismatchReason}` : speechMismatchReason;

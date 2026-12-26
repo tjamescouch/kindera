@@ -1717,16 +1717,16 @@ _CORE_REVERSE_DICT: Tuple[Tuple[str, str, str, Tuple[str, ...], Tuple[str, ...],
 )
 
 _DEFINE_RECALL_FACTS: Tuple[Tuple[str, str, Tuple[str, ...], Tuple[str, ...], int], ...] = (
-    ("glintbell", "a silver harbor bell that chimes at low tide", ("silver", "harbor", "bell", "tide", "chimes"), ("iron anchor", "wool mitten", "wooden broom"), 0),
-    ("sunscroll", "a warm cedar map tube sealed with golden wax", ("cedar", "map", "tube", "golden", "wax"), ("glass bottle", "stone hammer", "tin whistle"), 0),
-    ("frostlantern", "a pale blue lantern carried by winter lighthouse keepers", ("blue", "lantern", "winter", "lighthouse", "keepers"), ("red wagon", "paper kite", "clay pot"), 0),
-    ("ferncompass", "a mossy pocket dial that points toward forest springs", ("mossy", "pocket", "dial", "forest", "springs"), ("brass horn", "silk ribbon", "chalk slate"), 0),
-    ("tidekey", "a carved coral key that unlocks the south boathouse", ("coral", "key", "south", "boathouse", "unlocks"), ("copper coin", "feather pen", "garden rake"), 1),
-    ("cloudkettle", "a copper teapot that whistles softly when mist rolls in", ("copper", "teapot", "whistles", "mist"), ("wooden chair", "velvet hat", "leather boot"), 1),
-    ("starloom", "a brass tabletop frame used to weave constellation threads", ("brass", "frame", "weave", "constellation", "threads"), ("iron anvil", "wicker basket", "snow sled"), 2),
-    ("emberflute", "a polished cherrywood flute played beside autumn campfires", ("cherrywood", "flute", "autumn", "campfires"), ("marble statue", "tin bucket", "linen apron"), 2),
-    ("mistchronicle", "a waterproof leather journal kept inside the cliff observatory", ("waterproof", "leather", "journal", "cliff", "observatory"), ("ceramic bowl", "straw broom", "silver spoon"), 3),
-    ("dewprism", "a three-sided crystal glass hung in the greenhouse to catch sunrise rainbows", ("crystal", "glass", "greenhouse", "sunrise", "rainbows"), ("heavy padlock", "iron shovel", "woolen scarf"), 3),
+    ("silver chime", "a polished harbor bell that rings softly at low tide", ("polished", "harbor", "bell", "tide", "rings"), ("iron anchor", "wool mitten", "wooden broom"), 0),
+    ("cedar scroll", "a warm wooden map tube sealed with golden wax", ("wooden", "map", "tube", "golden", "wax"), ("glass bottle", "stone hammer", "tin whistle"), 0),
+    ("frost lantern", "a pale blue lantern carried by winter lighthouse keepers", ("blue", "lantern", "winter", "lighthouse", "keepers"), ("red wagon", "paper kite", "clay pot"), 0),
+    ("fern compass", "a mossy pocket dial that points toward forest springs", ("mossy", "pocket", "dial", "forest", "springs"), ("brass horn", "silk ribbon", "chalk slate"), 0),
+    ("coral key", "a carved pink key that unlocks the south boathouse", ("carved", "pink", "key", "south", "boathouse"), ("copper coin", "feather pen", "garden rake"), 1),
+    ("cloud kettle", "a copper teapot that whistles softly when mist rolls in", ("copper", "teapot", "whistles", "mist"), ("wooden chair", "velvet hat", "leather boot"), 1),
+    ("star loom", "a brass tabletop frame used to weave constellation threads", ("brass", "frame", "weave", "constellation", "threads"), ("iron anvil", "wicker basket", "snow sled"), 2),
+    ("ember flute", "a polished cherry flute played beside autumn campfires", ("cherry", "flute", "autumn", "campfires"), ("marble statue", "tin bucket", "linen apron"), 2),
+    ("mist chronicle", "a waterproof leather journal kept inside the cliff observatory", ("waterproof", "leather", "journal", "cliff", "observatory"), ("ceramic bowl", "straw broom", "silver spoon"), 3),
+    ("dew prism", "a three-sided crystal glass hung in the greenhouse to catch sunrise rainbows", ("crystal", "glass", "greenhouse", "sunrise", "rainbows"), ("heavy padlock", "iron shovel", "woolen scarf"), 3),
 )
 
 _SAM_LILY_CHAT_TOPICS: Tuple[str, ...] = (
@@ -5086,6 +5086,125 @@ def verify_speech_action_consistency(
     return 0, ""
 
 
+_DAEMON_FULL_VALIDATION_DICT: set[str] | None = None
+_KNOWN_VALID_PROPER_AND_CONTRACTIONS = {
+    "lily", "sam", "clara", "arthur", "nana", "rose", "evelyn", "marcus", "maya", "leo",
+    "tobias", "iris", "noah", "hannah", "chloe", "devon", "james", "scarlet", "mustard",
+    "plum", "orion", "zork", "grue", "frobozz", "elvish", "ok", "okay", "yay", "hmm",
+    "elo", "cpl", "cp", "lifo", "pm", "am", "vs",
+    "im", "ive", "id", "ill", "youre", "youve", "youd", "youll", "hes", "shes", "its",
+    "were", "weve", "wed", "well", "theyre", "theyve", "theyd", "theyll", "thats",
+    "whats", "whos", "wheres", "heres", "theres", "lets", "dont", "doesnt", "didnt",
+    "cant", "couldnt", "wouldnt", "shouldnt", "wont", "isnt", "arent", "wasnt", "werent",
+    "hasnt", "havent", "hadnt",
+}
+
+
+def _get_full_validation_dict_daemon() -> set[str]:
+    """Load full case-folded macOS `/usr/share/dict/words` + `/usr/share/dict/connectives` (`234,456+` words of all lengths)."""
+    global _DAEMON_FULL_VALIDATION_DICT
+    if _DAEMON_FULL_VALIDATION_DICT is not None:
+        return _DAEMON_FULL_VALIDATION_DICT
+    words = set(_KNOWN_VALID_PROPER_AND_CONTRACTIONS)
+    for dp in (Path("/usr/share/dict/words"), Path("/usr/share/dict/web2"), Path("/usr/share/dict/connectives")):
+        if dp.is_file():
+            try:
+                with dp.open("r", encoding="utf-8", errors="ignore") as fh:
+                    for ln in fh:
+                        w = ln.strip().lower()
+                        if w:
+                            words.add(w)
+            except Exception:
+                pass
+    _DAEMON_FULL_VALIDATION_DICT = words
+    return _DAEMON_FULL_VALIDATION_DICT
+
+
+def detect_non_dictionary_tokens(
+    game_key: str,
+    utterance: str,
+    *,
+    allowed_text: str = "",
+) -> Tuple[int, str, List[str]]:
+    """Tokenize every word in `utterance` and penalize (`-12` / `-15`) if any token is not in the English dictionary!"""
+    full_d = _get_full_validation_dict_daemon()
+    if len(full_d) < 1000:
+        return (0, "", [])
+    allow_set = {
+        m.strip("'").lower()
+        for m in re.findall(r"[A-Za-z0-9']+", allowed_text or "")
+        if len(m.strip("'")) >= 2
+    }
+    wn = None
+    try:
+        from nltk.corpus import wordnet as _wn
+        _ = _wn.synsets("lantern")
+        wn = _wn
+    except Exception:
+        wn = None
+
+    clean_utt = re.sub(r"\[[^\]]*\]", " ", utterance or "")
+    raw_tokens = re.findall(r"[A-Za-z0-9']+", clean_utt)
+    bad_tokens: List[str] = []
+    for raw_t in raw_tokens:
+        w = raw_t.strip("'").lower()
+        if not w:
+            continue
+        if w.isdigit():
+            continue
+        if game_key == "math_puzzle" and re.match(r"^\d+x$", w):
+            continue
+        if game_key == "whisper_chess" and re.match(r"^[a-h][1-8](?:[a-h][1-8])?$", w):
+            continue
+        if w in full_d or w in allow_set:
+            continue
+        no_ap = w.replace("'", "")
+        if no_ap in full_d or no_ap in _KNOWN_VALID_PROPER_AND_CONTRACTIONS:
+            continue
+        # Contraction / possessive suffix check
+        contr_ok = False
+        for suf in ("'s", "'re", "'ve", "'ll", "'d", "'m"):
+            if w.endswith(suf) and (w[: -len(suf)] in full_d or w[: -len(suf)] in allow_set):
+                contr_ok = True
+                break
+        if contr_ok:
+            continue
+        if w.endswith("n't") and (w[:-3] in full_d or w[:-3] in ("ca", "wo", "sha")):
+            continue
+        if not w.isalpha():
+            if raw_t.strip("'") not in bad_tokens:
+                bad_tokens.append(raw_t.strip("'"))
+            continue
+        # WordNet morphological lemma lookup (`morphy`) + standard English suffix stripping
+        if wn is not None and (wn.morphy(w) or wn.synsets(w)):
+            continue
+        if (
+            (w.endswith("ies") and len(w) > 4 and (w[:-3] + "y") in full_d)
+            or (w.endswith("es") and len(w) > 3 and (w[:-2] in full_d or w[:-1] in full_d))
+            or (w.endswith("s") and len(w) > 2 and w[:-1] in full_d)
+            or (w.endswith("ied") and len(w) > 4 and (w[:-3] + "y") in full_d)
+            or (w.endswith("ed") and len(w) > 3 and (w[:-2] in full_d or w[:-1] in full_d or (len(w) >= 5 and w[-3] == w[-4] and w[:-3] in full_d)))
+            or (w.endswith("ing") and len(w) > 4 and (w[:-3] in full_d or (w[:-3] + "e") in full_d or (len(w) >= 6 and w[-4] == w[-5] and w[:-4] in full_d)))
+            or (w.endswith("er") and len(w) > 3 and (w[:-2] in full_d or w[:-1] in full_d))
+            or (w.endswith("est") and len(w) > 4 and (w[:-3] in full_d or w[:-2] in full_d))
+            or (w.endswith("ly") and len(w) > 3 and w[:-2] in full_d)
+        ):
+            continue
+        if raw_t.strip("'") not in bad_tokens:
+            bad_tokens.append(raw_t.strip("'"))
+
+    if not bad_tokens:
+        return (0, "", [])
+    pen = -15 if len(bad_tokens) >= 2 else -12
+    fac_lbl = "×0.68" if pen <= -15 else "×0.74"
+    joined = ", ".join(f"'{bt}'" for bt in bad_tokens[:4])
+    return (
+        pen,
+        f"⚠️ Out-of-dictionary penalty ({pen} pts / {fac_lbl} factor): {joined} not in English dictionary!",
+        bad_tokens,
+    )
+
+
 def _norm_turn_for_repeat_check(text: str) -> str:
     s = re.sub(r"\[[^\]]*\]", "", text or "")
     s = re.sub(r"[^a-z0-9\s]", " ", s.lower())
@@ -5757,6 +5876,7 @@ class LiveArenaSession:
         mismatch_pen = 0
         mismatch_note = ""
         sam_corr_target = ""
+        oov_bad_tokens: List[str] = []
 
         if spk_tag in ("sam", "twin") and not is_headless and action:
             last_l_for_sam = next((str(t.get("text", "")) for t in reversed(self.transcript) if t.get("speaker") == "lily"), "")
@@ -5766,6 +5886,11 @@ class LiveArenaSession:
                 custom_env=self.custom_env if self._is_custom() else None,
                 last_lily_utterance=last_l_for_sam,
             )
+            sam_allow = str(self.custom_env.data.get("term", "")) if (self.game_key == "define_and_recall" and self.custom_env) else ""
+            s_oov_pen, s_oov_note, s_oov_toks = detect_non_dictionary_tokens(self.game_key, action, allowed_text=sam_allow)
+            if s_oov_pen < sam_pen:
+                sam_pen, sam_warn = s_oov_pen, s_oov_note
+                oov_bad_tokens = s_oov_toks
             if self.game_key != "sam_and_lily":
                 s_bleed, s_bleed_note = detect_wrong_game_contamination(self.game_key, action)
                 if s_bleed < sam_pen:
@@ -5819,6 +5944,19 @@ class LiveArenaSession:
             )
             if (self.game_key in direct_scored_games or self.game_key.startswith("preschool_")) and delta < 0 and not bleed_pen:
                 mismatch_pen, mismatch_note = 0, ""
+
+            # Tokenize EVERYTHING Lily says and penalize any word not in the English dictionary!
+            if action:
+                l_oov_pen, l_oov_note, l_oov_toks = detect_non_dictionary_tokens(
+                    self.game_key,
+                    action,
+                    allowed_text=f"{allow_txt} {user_hint}",
+                )
+                if l_oov_pen < 0:
+                    oov_bad_tokens = l_oov_toks
+                    delta = min(delta, l_oov_pen)
+                    mismatch_pen = min(mismatch_pen, l_oov_pen)
+                    mismatch_note = l_oov_note
 
             # Cross-Turn Self-Repetition Penalty across turns AND across matches!
             if action:
@@ -5945,6 +6083,8 @@ class LiveArenaSession:
         )
         if action_note:
             snap_out["action_note"] = action_note
+        if oov_bad_tokens:
+            snap_out["oov_tokens"] = oov_bad_tokens
         if self.custom_env and self.custom_env.data.pop("just_triggered_sleep_cycle", False):
             snap_out["sleep_cycle_consolidated"] = True
         if delta < 0:

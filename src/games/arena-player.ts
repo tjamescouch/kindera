@@ -117,6 +117,7 @@ interface ArenaDaemonResponse {
   target_text?: string;
   auto_sleep_triggered?: boolean;
   sleep_cycle_consolidated?: boolean;
+  oov_tokens?: string[];
   flushed_turns?: number;
   evicted_text?: string;
   error?: string;
@@ -206,9 +207,9 @@ function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Reco
   }
   if (key === "define_and_recall") {
     return [
-      "A glintbell is a silver harbor bell that chimes at low tide",
-      "An amberprism is a honey-colored lens kept inside the clocktower",
-      "The emerald key unlocks the north boathouse",
+      "A silver chime is a polished harbor bell that rings at low tide",
+      "An amber prism is a honey-colored lens kept inside the clocktower",
+      "The coral key unlocks the south boathouse",
       "!rung+ (Graduate Recall Rung)",
       "!rung0 (Core Object Recall)",
     ];
@@ -945,7 +946,10 @@ class ArenaGameController {
       const turnDelta = Number(snap.score_delta ?? 0);
       const turnFactor = Number(snap.score_factor ?? 1.0);
       if (turnDelta !== 0 || Math.abs(turnFactor - 1.0) > 1e-4) {
-        void applyGameRewardWeightUpdate(turnDelta, speech || snap.action_note || "turn", 3.5e-4, snap.target_text || "", turnFactor);
+        const dampAction = (Array.isArray(snap.oov_tokens) && snap.oov_tokens.length > 0)
+          ? snap.oov_tokens.join(" ")
+          : (speech || snap.action_note || "turn");
+        void applyGameRewardWeightUpdate(turnDelta, dampAction, 3.5e-4, snap.target_text || "", turnFactor);
       }
 
       if (snap.verdict_speech) {

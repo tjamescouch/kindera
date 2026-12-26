@@ -624,7 +624,10 @@
       <span>🌡 T:</span>
       <input id="z-temp-input" type="number" min="0.10" max="1.40" step="0.05" value="0.72" aria-label="Sampling temperature" style="width:48px;background:rgba(8,18,28,.85);border:1px solid rgba(111,220,203,.35);border-radius:4px;color:#7fffe8;font-size:11.5px;padding:1px 4px;text-align:center" />
     </label>
-    <button class="z-btn" id="z-code-toggle" title="Include or exclude SEL &amp; code corpora during training (Excluded by default)">🚫 Code: OFF</button>
+    <label class="z-btn" title="Check this box to include SEL &amp; code corpora; leave unchecked (default) for natural language only" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;padding:4px 9px;user-select:none">
+      <input id="z-code-checkbox" type="checkbox" aria-label="Include Code" style="accent-color:#38bdf8;cursor:pointer;margin:0" />
+      <span>Include Code</span>
+    </label>
     <button class="z-btn" id="z-reset">↻ Reset</button>
     <input id="zork-hint" type="text" placeholder="Whisper a hint or command to Lily (e.g. open window)…" />
     <button class="z-btn" id="z-send">Send</button>
@@ -2512,8 +2515,9 @@ function renderCorpusState(st) {
   const incCode = !!st.includeCode;
   syncGlobalCodeToggleUI(incCode);
   const codeBtnHtml =
-    `<button class="z-btn" data-toggle-corpus-code="1" title="Include or exclude SEL &amp; programming code passages across Blended, Schoolhouse, Instruct, &amp; Wiki corpora (Excluded by default)" style="padding:4px 10px;font-size:11.5px;border-color:${incCode ? "#38bdf8" : "rgba(148,163,184,.35)"};color:${incCode ? "#bae6fd" : "#94a3b8"};background:${incCode ? "rgba(14,116,144,.38)" : "rgba(15,23,42,.55)"}">` +
-    `${incCode ? "💻 Code / SEL: INCLUDED" : "🚫 Code / SEL: EXCLUDED (Default)"}</button>`;
+    `<label class="z-btn" title="Check to include SEL &amp; programming code passages; leave unchecked (default) to exclude code" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding:4px 10px;font-size:11.5px;user-select:none;border-color:${incCode ? "#38bdf8" : "rgba(148,163,184,.35)"};color:${incCode ? "#bae6fd" : "#cbd5e1"};background:${incCode ? "rgba(14,116,144,.38)" : "rgba(15,23,42,.55)"}">` +
+    `<input type="checkbox" data-toggle-corpus-code="1" ${incCode ? "checked" : ""} style="accent-color:#38bdf8;cursor:pointer;margin:0" />` +
+    `<span>Include Code</span></label>`;
   const controlCardHtml =
     `<div class="z-entry" style="background:rgba(13,34,48,.78);border:1px solid rgba(45,212,191,.35);border-radius:8px;padding:10px 12px;margin-bottom:10px">` +
       `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">` +
@@ -2581,9 +2585,9 @@ function renderCorpusState(st) {
   for (const btn of zLog.querySelectorAll("[data-hero-corpus-one]")) {
     btn.addEventListener("click", () => void sendGameAction("step", undefined, ck));
   }
-  for (const btn of zLog.querySelectorAll("[data-toggle-corpus-code]")) {
-    btn.addEventListener("click", () => {
-      const nextVal = !st.includeCode;
+  for (const chk of zLog.querySelectorAll("[data-toggle-corpus-code]")) {
+    chk.addEventListener("change", (ev) => {
+      const nextVal = !!ev.target.checked;
       syncGlobalCodeToggleUI(nextVal);
       try { localStorage.setItem("kindera_include_code_corpora", nextVal ? "1" : "0"); } catch {}
       void sendGameAction("toggle_code", undefined, ck, undefined, undefined, undefined, { includeCode: nextVal });
@@ -3065,16 +3069,19 @@ if (zTempInput) {
   });
   zTempInput.addEventListener("keydown", (e) => e.stopPropagation());
 }
-const zCodeToggle = document.getElementById("z-code-toggle");
+const zCodeCheckbox = document.getElementById("z-code-checkbox");
 let includeCodeCorpora = false;
 try { includeCodeCorpora = localStorage.getItem("kindera_include_code_corpora") === "1"; } catch {}
 function syncGlobalCodeToggleUI(onVal) {
   includeCodeCorpora = !!onVal;
-  if (zCodeToggle) {
-    zCodeToggle.textContent = includeCodeCorpora ? "💻 Code: ON" : "🚫 Code: OFF";
-    zCodeToggle.style.borderColor = includeCodeCorpora ? "rgba(56,189,248,.65)" : "";
-    zCodeToggle.style.background = includeCodeCorpora ? "rgba(14,116,144,.38)" : "";
-    zCodeToggle.style.color = includeCodeCorpora ? "#bae6fd" : "";
+  if (zCodeCheckbox) {
+    zCodeCheckbox.checked = includeCodeCorpora;
+    const lbl = zCodeCheckbox.closest("label");
+    if (lbl) {
+      lbl.style.borderColor = includeCodeCorpora ? "rgba(56,189,248,.65)" : "";
+      lbl.style.background = includeCodeCorpora ? "rgba(14,116,144,.38)" : "";
+      lbl.style.color = includeCodeCorpora ? "#bae6fd" : "";
+    }
   }
 }
 syncGlobalCodeToggleUI(includeCodeCorpora);
@@ -3083,9 +3090,9 @@ fetch("/temperature", {
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ include_code: includeCodeCorpora }),
 }).catch(() => {});
-if (zCodeToggle) {
-  zCodeToggle.addEventListener("click", () => {
-    const nextVal = !includeCodeCorpora;
+if (zCodeCheckbox) {
+  zCodeCheckbox.addEventListener("change", () => {
+    const nextVal = !!zCodeCheckbox.checked;
     syncGlobalCodeToggleUI(nextVal);
     try { localStorage.setItem("kindera_include_code_corpora", nextVal ? "1" : "0"); } catch {}
     fetch("/temperature", {

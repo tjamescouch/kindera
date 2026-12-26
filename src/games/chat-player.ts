@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bodyStream } from "../body-stream.js";
 import { inferAffect } from "../tools/affect-infer.js";
+import { findOutOfDictionaryTokens } from "./dictionary-guard.js";
 import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech-bridge.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
@@ -288,14 +289,28 @@ class DirectChatController {
         }
       }
       let repDelta: number | undefined;
+      let oovNote = "";
+      const nonDictWords = findOutOfDictionaryTokens(reply, cleanUser);
+      if (nonDictWords.length > 0) {
+        const oovDelta = nonDictWords.length >= 2 ? -15 : -12;
+        const oovFactor = nonDictWords.length >= 2 ? 0.68 : 0.74;
+        repDelta = repDelta !== undefined ? Math.min(repDelta, oovDelta) : oovDelta;
+        this.feedbackScore = Math.round((this.feedbackScore + oovDelta) * 10) / 10;
+        oovNote = `⚠️ Out-of-dictionary penalty (${oovDelta} pts / ×${oovFactor.toFixed(2)} factor): ${nonDictWords.map((w) => `'${w}'`).join(", ")} not in dictionary.`;
+        void applyGameRewardWeightUpdate(oovDelta, nonDictWords.join(" "), 3.5e-4, "", oovFactor);
+      }
       if (repeatMatches > 0) {
-        repDelta = repeatMatches >= 2 ? -15 : -12;
+        const rPen = repeatMatches >= 2 ? -15 : -12;
         const repFactor = repeatMatches >= 2 ? 0.68 : 0.74;
-        this.feedbackScore = Math.round((this.feedbackScore + repDelta) * 10) / 10;
-        void applyGameRewardWeightUpdate(repDelta, reply, 3.5e-4, "", repFactor);
+        repDelta = repDelta !== undefined ? Math.min(repDelta, rPen) : rPen;
+        this.feedbackScore = Math.round((this.feedbackScore + rPen) * 10) / 10;
+        void applyGameRewardWeightUpdate(rPen, reply, 3.5e-4, "", repFactor);
       }
 
       this.turns.push({ speaker: "lily", text: reply, ts: Date.now(), delta: repDelta });
+      if (oovNote) {
+        this.turns.push({ speaker: "system", text: oovNote, ts: Date.now() });
+      }
       this.trimWindow();
       this.thinking = false;
 
