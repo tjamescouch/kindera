@@ -1247,7 +1247,7 @@ class ArenaGameController {
       this.zipCancelRequested = true;
       return this.state;
     }
-    const total = Math.max(1, Math.min(10000, Math.round(Number(episodes) || 25)));
+    const total = Math.max(1, Math.min(1000000, Math.round(Number(episodes) || 25)));
     const targetKey = gameKey || this.state.gameKey;
     const wasAutoPlaying = this.state.autoPlaying;
     this.setAutoPlay(false);
@@ -1274,9 +1274,10 @@ class ArenaGameController {
       const t0 = Date.now();
       let completed = 0;
       let lastLilyMove = "move";
-      // Split into up to 8 zero-delay chunks so countdown ticks visibly to 0 while 1,000 games finish in <0.5s (~2,500+ games/sec)!
-      const numChunks = Math.min(total, 8);
-      const chunk = Math.max(1, Math.ceil(total / numChunks));
+      // Split into zero-delay chunks (capped at 2,500 episodes/chunk for large runs) so live progress & RL Eval trajectory stream smoothly up to 1,000,000 games!
+      const chunk = total <= 20000
+        ? Math.max(1, Math.ceil(total / Math.min(total, 8)))
+        : 2500;
       let daemonElapsedMsSum = 0;
       const startPts = this.state.gameKey === targetKey ? Number(this.state.stats.score_points ?? this.state.stats.net_points ?? 100) : 100;
       let prevChunkPts = startPts;
@@ -1291,7 +1292,7 @@ class ArenaGameController {
               episodes: stepEps,
               game: targetKey,
             },
-            30000,
+            120000,
           );
           const didEps = Number(snap.turbo_batch_episodes ?? stepEps);
           completed += didEps;

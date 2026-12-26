@@ -233,12 +233,17 @@ class DirectChatController {
     try {
       const socialSnap = readLiveSocialSnapshot();
       const friendsLine = `My family is Mom Clara, Dad Arthur, twin Sam, Nana Rose, Aunt Evelyn, Uncle Marcus, Cousins Maya and Leo, and Great-Uncle Tobias. Today my friends are ${socialSnap.friends.join(", ") || "Sam"}, and I am not friends with ${socialSnap.not_friends.join(", ") || "nobody"}.`;
+      const asksAboutSocialOrFamily = /\b(family|friends?|mom|mother|dad|father|sister|brother|twin|uncle|aunt|cousins?|nana|grandma|tobias|clara|arthur|sam|maya|leo|evelyn|marcus|rose)\b/i.test(cleanUser);
 
       const sysPromptNow = getSystemPrompt();
       const apiMessages: Array<{ role: string; content: string }> = [
         ...(sysPromptNow ? [{ role: "system", content: sysPromptNow }] : []),
-        { role: "user", content: "Hi Lily! Remind me briefly about your family and friends today." },
-        { role: "assistant", content: friendsLine },
+        ...(asksAboutSocialOrFamily
+          ? [
+              { role: "user", content: "Hi Lily! Remind me briefly about your family and friends today." },
+              { role: "assistant", content: friendsLine },
+            ]
+          : []),
       ];
       // Only include post-sleep user->lily pairs (pre-sleep working context was flushed during Sleep Consolidation!)
       const startIdx = Math.max(this.preSleepCutoffIdx, this.turns[0]?.speaker === "lily" ? 1 : 0);

@@ -20,13 +20,31 @@ spec.loader.exec_module(mod)
 
 sess = mod.LiveArenaSession()
 
-# 0. At default Beginner Elo (800 < 950), spoken mismatch incurs 0 penalty while silence STILL incurs full -45 pts / ×0.25!
+# 0. Sliding-scale Elo + Partial Credit:
+#    - Up to halfway Elo (800..1050): 0% penalties on misses, +4 partial credit on legal action-space commitment, -45 on silence!
+#    - At 1175 Elo (midpoint of 1050..1300 ramp): exact 50% penalty scaling!
+assert mod.skill_elo_penalty_scale(800) == 0.0 and mod.skill_elo_penalty_scale(1050) == 0.0
+assert abs(mod.skill_elo_penalty_scale(1175) - 0.50) < 1e-4
+assert mod.skill_elo_penalty_scale(1300) == 1.0
+
 sess.start_match("gt_coordination")
 sess.step_match()
 sam_b = sess.custom_env.data["sam_choice"]
 other_b = [w for w in sess.custom_env.data["action_words"] if w != sam_b][0]
 mb = sess.step_match(lily_utterance=f"My beginner scaffolded choice is {other_b}!")
-assert mb["score_delta"] == 0 and mb["score_factor"] == 1.0, f"expected 0 penalty on spoken attempt below 950 Elo, got {mb}"
+assert mb["score_delta"] == 4 and mb["score_factor"] > 1.0, f"expected +4 action-space partial credit below 1050 Elo, got {mb}"
+
+sess.start_match("gt_coordination")
+sess.step_match()
+off_b = sess.step_match(lily_utterance="I see warm lanterns outside.")
+assert off_b["score_delta"] == 0 and off_b["score_factor"] == 1.0, f"expected 0 penalty on off-action spoken miss below 1050 Elo, got {off_b}"
+
+mod.set_game_skill_elo("gt_coordination", 1175)
+sess.start_match("gt_coordination")
+sess.step_match()
+mid_miss = sess.step_match(lily_utterance="Warm lanterns shine tonight.")
+assert mid_miss["score_delta"] == -6, f"expected 50% sliding-scale penalty (-6 of -12) at 1175 Elo, got {mid_miss}"
+mod.set_game_skill_elo("gt_coordination", 800)
 
 sess.start_match("gt_coordination")
 sess.step_match()

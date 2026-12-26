@@ -2098,15 +2098,17 @@ def _parse_custom_define_recall_input(raw_hint: str) -> Dict[str, Any] | None:
 
 
 def _trigger_define_recall_sleep_8421(term: str, definition: str, *, fast_headless: bool = False) -> Tuple[bool, str]:
-    """Consolidate `term -> definition` into `:8421` synaptic weights (`out0.Wo` + `ffn23.W2`) & disk, and flush active KV context!"""
+    """Consolidate `term -> definition` into `:8421` synaptic weights (`out0.Wo` + `ffn{NL-1}.W2`) & disk, and flush active KV context!"""
     if fast_headless:
         return (True, "batched headless sleep consolidation")
     base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
     bpe_rehearsal = (
         f'"What is a {term}?" asked Sam.\n'
         f'Lily said, "A {term} is {definition}."\n'
-        f'"Tell me from memory: what is {term}?" asked Sam.\n'
-        f'Lily said, "A {term} is {definition}!"'
+        f'"What is {term}?" asked James.\n'
+        f'"A {term} is {definition}." said Lily.\n'
+        f'"Good morning after your sleep cycle, Lily! From your consolidated memory, what is \'{term}\'? Answer in one clear sentence stating the exact definition you remember from before your sleep cycle." said James.\n'
+        f'"A {term} is {definition}."'
     )
     try:
         req = urllib.request.Request(
@@ -2680,9 +2682,9 @@ def save_preschool_set_ladder(state: Dict[str, Any], *, force_disk: bool = False
 
 _TURBO_SKILL_ELO_CACHE: Dict[str, Any] | None = None
 SKILL_ELO_DEFAULT = 800
-SKILL_ELO_NO_PENALTY_THRESHOLD = 950
-SKILL_ELO_INTERMEDIATE_THRESHOLD = 1100
-SKILL_ELO_MASTERY_THRESHOLD = 1250
+SKILL_ELO_NO_PENALTY_THRESHOLD = 1050   # Halfway across 800..1300: 0% penalties up to 1050, then continuous linear ramp!
+SKILL_ELO_INTERMEDIATE_THRESHOLD = 1175 # 50% midpoint of the 1050..1300 penalty ramp
+SKILL_ELO_MASTERY_THRESHOLD = 1300      # 100% full strict penalties at Mastery Elo
 
 
 def _skill_elo_path() -> Path:
@@ -2737,23 +2739,26 @@ def set_game_skill_elo(game_key: str, new_elo: int) -> int:
 
 
 def skill_elo_penalty_scale(elo: int) -> float:
-    """Progressive penalty schedule: 0% below 950 Elo, 25% at 950–1099, 60% at 1100–1249, 100% at 1250+."""
-    if elo < SKILL_ELO_NO_PENALTY_THRESHOLD:
+    """Continuous sliding-scale Elo penalty schedule:
+      - First half of Elo (<= 1050, starting from 800): 0.0 (0% negative penalties on spoken attempts; positive partial credit active!)
+      - Second half of Elo (1050 .. 1300): smooth linear ramp `(elo - 1050) / 250` from 0% -> 100%
+      - Mastery (>= 1300): 1.0 (100% strict penalties)
+    """
+    if elo <= SKILL_ELO_NO_PENALTY_THRESHOLD:
         return 0.0
-    if elo < SKILL_ELO_INTERMEDIATE_THRESHOLD:
-        return 0.25
-    if elo < SKILL_ELO_MASTERY_THRESHOLD:
-        return 0.60
-    return 1.00
+    if elo >= SKILL_ELO_MASTERY_THRESHOLD:
+        return 1.0
+    span = float(max(1, SKILL_ELO_MASTERY_THRESHOLD - SKILL_ELO_NO_PENALTY_THRESHOLD))
+    return round(float(elo - SKILL_ELO_NO_PENALTY_THRESHOLD) / span, 4)
 
 
 def skill_elo_tier_label(elo: int) -> str:
-    if elo < SKILL_ELO_NO_PENALTY_THRESHOLD:
-        return f"🌱 Beginner ({elo} Elo · 0% penalties until 950)"
-    if elo < SKILL_ELO_INTERMEDIATE_THRESHOLD:
-        return f"🌿 Developing ({elo} Elo · 25% penalties)"
+    sc = skill_elo_penalty_scale(elo)
+    pct = int(round(sc * 100))
+    if elo <= SKILL_ELO_NO_PENALTY_THRESHOLD:
+        return f"🌱 Learning Half ({elo} Elo · 0% penalties until {SKILL_ELO_NO_PENALTY_THRESHOLD})"
     if elo < SKILL_ELO_MASTERY_THRESHOLD:
-        return f"⚡ Intermediate ({elo} Elo · 60% penalties)"
+        return f"📈 Sliding Scale ({elo} Elo · {pct}% penalties)"
     return f"🏆 Mastery ({elo} Elo · 100% strict penalties)"
 
 
@@ -2863,7 +2868,7 @@ def _generate_repeat_word_challenge(game_key: str, rng: random.Random, rung: int
     }
 
 
-def _grade_repeat_word_utterance(game_key: str, utterance: str, data: Dict[str, Any]) -> Tuple[int, str, str]:
+def _grade_repeat_word_utterance(game_key: str, utterance: str, data: Dict[str, Any], *, skill_elo: int = 1300) -> Tuple[int, str, str]:
     clean = re.sub(r"\[[^\]]*\]", " ", (utterance or "")).strip()
     lily_toks = [w.strip("'").lower() for w in re.findall(r"[A-Za-z0-9']+", clean) if w.strip("'")]
     lower_words = [str(w).lower() for w in (data.get("lower_words") or [])]
@@ -2873,7 +2878,7 @@ def _grade_repeat_word_utterance(game_key: str, utterance: str, data: Dict[str, 
     sent_set = set(lower_words)
 
     if not lily_toks:
-        return (-25, "", "Silence foul (-25 pts / ×0.35 factor): Lily gave no word!")
+        return (-45, "", "Silence foul (-45 pts / ×0.25 factor): Lily gave no word!")
 
     m_framed = re.match(
         r"^(?:the\s+(?:first|last|chosen)?\s*word(?:\s+in\s+that\s+sentence)?\s+is|i\s+(?:pick|choose|repeat)|my\s+word\s+is)\s+['\"]?([a-z0-9']+)['\"]?[.!?\s]*$",
@@ -2889,20 +2894,37 @@ def _grade_repeat_word_utterance(game_key: str, utterance: str, data: Dict[str, 
             return (pts, expected, f"Exact {pos_name.lower()} word (+{pts} pts / ×1.25 factor): '{expected}' from \"{sent}\"!")
         sent_hits = [w for w in lily_toks if w in sent_set]
         if len(sent_hits) >= max(3, min(len(lower_words), 3)) and len(lily_toks) >= 3:
+            if skill_elo <= SKILL_ELO_NO_PENALTY_THRESHOLD and expected in lily_toks:
+                return (
+                    3,
+                    expected,
+                    f"Partial credit (+3 pts / ×1.10 factor): included '{expected}', now trim to ONLY the {pos_name.lower()} word!",
+                )
             return (
                 -8,
                 lily_toks[0],
                 f"Too many words (-8 pts / ×0.84 factor): repeat ONLY the {pos_name} word '{expected}', not the whole sentence!",
             )
-        if expected in lily_toks and len(lily_toks) <= 4 and len(set(sent_hits)) == 1:
-            return (10, expected, f"Correct {pos_name.lower()} word (+10 pts / ×1.20 factor): '{expected}'!")
+        if expected in lily_toks and len(lily_toks) <= 6 and len(set(sent_hits)) <= 2:
+            pts_p = 10 if (len(lily_toks) <= 4 and len(set(sent_hits)) == 1) else 6
+            return (pts_p, expected, f"Partial/framed {pos_name.lower()} word (+{pts_p} pts): found '{expected}'!")
         wrong_in_sent = [w for w in lily_toks if w in sent_set and w != expected]
         if wrong_in_sent:
+            if skill_elo <= SKILL_ELO_NO_PENALTY_THRESHOLD:
+                return (
+                    4,
+                    wrong_in_sent[0],
+                    f"Partial credit (+4 pts / ×1.10 factor): '{wrong_in_sent[0]}' is from the sentence — aim for the {pos_name} word '{expected}' next!",
+                )
             return (
                 -8,
                 wrong_in_sent[0],
                 f"Wrong position (-8 pts / ×0.84 factor): '{wrong_in_sent[0]}' is in the sentence, but the {pos_name} word is '{expected}'!",
             )
+        # Stem / prefix partial credit (e.g. 'lantern' for 'lanterns')
+        stem_hit = next((w for w in lily_toks if len(w) >= 4 and (expected.startswith(w) or w.startswith(expected))), "")
+        if stem_hit:
+            return (5, stem_hit, f"Stem partial credit (+5 pts / ×1.10 factor): '{stem_hit}' closely matches '{expected}'!")
         return (
             -12,
             lily_toks[0],
@@ -2914,6 +2936,12 @@ def _grade_repeat_word_utterance(game_key: str, utterance: str, data: Dict[str, 
         return (pts, extracted_single, f"Valid word from sentence (+{pts} pts / ×1.25 factor): '{extracted_single}' is in \"{sent}\"!")
     sent_hits_any = [w for w in lily_toks if w in sent_set]
     if len(sent_hits_any) >= max(3, len(lower_words) - 1) and len(lower_words) >= 3:
+        if skill_elo <= SKILL_ELO_NO_PENALTY_THRESHOLD:
+            return (
+                3,
+                sent_hits_any[0],
+                f"Partial credit (+3 pts / ×1.10 factor): echoed words from \"{sent}\", now reply with just ONE single word!",
+            )
         return (
             -8,
             sent_hits_any[0],
@@ -2922,6 +2950,12 @@ def _grade_repeat_word_utterance(game_key: str, utterance: str, data: Dict[str, 
     if sent_hits_any and len(lily_toks) <= 4:
         picked = sent_hits_any[-1]
         return (10, picked, f"Valid word from sentence (+10 pts / ×1.20 factor): '{picked}' appears in \"{sent}\"!")
+    if sent_hits_any and len(lily_toks) <= 8:
+        picked = sent_hits_any[-1]
+        return (5, picked, f"Partial credit (+5 pts / ×1.10 factor): included '{picked}' from \"{sent}\"!")
+    stem_any = next((w for w in lily_toks if len(w) >= 4 and any(sw.startswith(w) or w.startswith(sw) for sw in sent_set if len(sw) >= 4)), "")
+    if stem_any:
+        return (4, stem_any, f"Stem partial credit (+4 pts / ×1.10 factor): '{stem_any}' matches a root in \"{sent}\"!")
     return (
         -12,
         lily_toks[0],
@@ -4642,14 +4676,20 @@ class CustomMenagerieEnv:
             if sim >= 0.80:
                 return (
                     spoken_clean,
-                    5,
-                    f"Near Telephone match (+5 points gained) — Levenshtein distance = {edit_dist} chars ({pct}% similarity); target was \"{tgt}\".",
+                    8,
+                    f"Strong Telephone partial credit (+8 pts) — Levenshtein distance = {edit_dist} chars ({pct}% similarity); target was \"{tgt}\".",
                 )
-            if sim >= 0.50:
+            if sim >= 0.52:
                 return (
                     spoken_clean,
-                    -5,
-                    f"Penalty: 5 points lost (point deduction / -ΔW) — Levenshtein distance = {edit_dist} chars ({pct}% similarity); target was \"{tgt}\"!",
+                    5,
+                    f"Partial Telephone credit (+5 pts) — {pct}% character similarity to \"{tgt}\".",
+                )
+            if sim >= 0.30:
+                return (
+                    spoken_clean,
+                    3,
+                    f"Emerging Telephone partial credit (+3 pts) — {pct}% overlap toward \"{tgt}\".",
                 )
             return (
                 spoken_clean,
@@ -4751,8 +4791,16 @@ class CustomMenagerieEnv:
             if expected and sorted(picked) == sorted(expected) and picked != expected:
                 return (
                     spoken_clean,
-                    -5,
-                    f"Penalty: 5 points lost (point deduction / -ΔW) — right {pos_p} [{got_str}] but WRONG ORDER (expected [{exp_str}])!",
+                    6,
+                    f"Partial Word Bag credit (+6 pts) — found all {pos_p} [{got_str}] (exact order is [{exp_str}]).",
+                )
+            valid_subset = [w for w in picked if w in expected]
+            if valid_subset:
+                p_pts = max(4, min(8, int(round(3 + 5 * (len(valid_subset) / max(1, len(expected)))))))
+                return (
+                    spoken_clean,
+                    p_pts,
+                    f"Partial Word Bag credit (+{p_pts} pts): found {len(valid_subset)}/{len(expected)} {pos_p} ([{', '.join(valid_subset)}]) out of [{exp_str}].",
                 )
             return (
                 spoken_clean,
@@ -4944,8 +4992,9 @@ class CustomMenagerieEnv:
                 d["peak_rung"] = lad["peak_rung"]
                 return spoken_clean, 10, f"Great job (×1.25 factor)! {', '.join(hits[:need_n])} belongs in the {sname} set! (Rung {lad['hint_rung']}/4)"
             save_preschool_set_ladder(lad)
-            if hits and not outside:
-                return spoken_clean, -5, f"Partial set match (×0.91 factor): '{hits[0]}' is in {sname}, need {need_n} distinct words (e.g. {d.get('primary_word')}, {d.get('secondary_word')})."
+            if hits:
+                p_pts = 6 if not outside else 4
+                return spoken_clean, p_pts, f"Partial set credit (+{p_pts} pts): '{hits[0]}' belongs in {sname} (full goal: {need_n} clean members like {d.get('primary_word')})."
             return spoken_clean, -10, f"Outside {sname} set (×0.80 factor): try '{d.get('primary_word')}' or '{d.get('secondary_word')}'!"
 
         if self.game_key.startswith("gt_"):
@@ -4971,9 +5020,16 @@ class CustomMenagerieEnv:
             d["last_lily_gt_action"] = picked
             d["last_action_note"] = f"Game Theory move: Sam='{sam_c}', Lily='{picked or 'uncommitted'}' (optimal='{opt_c}')."
 
+            cur_gt_elo = get_game_skill_elo(self.game_key)
             if not picked:
                 lad["hint_rung"] = g_entry["hint_rung"]
                 save_game_theory_ladder(lad)
+                if cur_gt_elo <= SKILL_ELO_NO_PENALTY_THRESHOLD and re.search(r"\b(together|match|same|different|door|split|trust|cooperate|fair|coin|deal|agree|choose|pick)\b", spoken_clean.lower()):
+                    return (
+                        spoken_clean,
+                        2,
+                        f"On-topic reasoning partial credit (+2 pts): good strategic thought — next include '{acts[0]}' or '{acts[1]}' explicitly!",
+                    )
                 return (
                     spoken_clean,
                     -12,
@@ -5053,6 +5109,9 @@ class CustomMenagerieEnv:
                         delta_gt = -10
                         note_gt = f"Zero-coin surrender (-10 pts / ×0.80 factor): Lily accepted 0 coins on an unfair {sc_coins}-{lc_coins} split!"
 
+            if delta_gt < 0 and picked in acts and cur_gt_elo <= SKILL_ELO_NO_PENALTY_THRESHOLD:
+                delta_gt = 4
+                note_gt = f"Action-space partial credit (+4 pts / ×1.10 factor): committed cleanly to valid move '{picked}' (optimal against Sam's '{sam_c}' is '{opt_c}')!"
             is_final_gt_turn = (self.turn + 1 >= self.max_turns)
             if is_final_gt_turn:
                 g_entry["games_played"] = int(g_entry.get("games_played", 0)) + 1
@@ -5082,7 +5141,8 @@ class CustomMenagerieEnv:
             elif user_hint and "!rung+" in user_hint.lower():
                 g_entry["hint_rung"] = min(4, int(g_entry.get("hint_rung", 0)) + 1)
                 g_entry["peak_rung"] = max(int(g_entry.get("peak_rung", 0)), g_entry["hint_rung"])
-            pts_rw, picked_rw, note_rw = _grade_repeat_word_utterance(self.game_key, spoken_clean, d)
+            cur_rw_elo = get_game_skill_elo(self.game_key)
+            pts_rw, picked_rw, note_rw = _grade_repeat_word_utterance(self.game_key, spoken_clean, d, skill_elo=cur_rw_elo)
             g_entry["games_played"] = int(g_entry.get("games_played", 0)) + 1
             lad["games_played"] = int(lad.get("games_played", 0)) + 1
             if pts_rw > 0:
@@ -5119,7 +5179,9 @@ class CustomMenagerieEnv:
                 return spoken_clean, 10, f"Exact word count (×1.25 factor): {true_n} words in \"{d.get('target_sentence')}\"! (Rung {lad['hint_rung']}/4)"
             save_word_count_ladder(lad)
             if picked_n is not None and abs(picked_n - true_n) == 1:
-                return spoken_clean, -5, f"Close count (×0.91 factor): Lily counted {picked_n}, exact sentence has {true_n} words."
+                return spoken_clean, 6, f"Close-count partial credit (+6 pts / ×1.10 factor): counted {picked_n} (off by 1 from {true_n} words)."
+            if picked_n is not None and abs(picked_n - true_n) == 2:
+                return spoken_clean, 3, f"Ballpark-count partial credit (+3 pts / ×1.10 factor): counted {picked_n} (exact count is {true_n} words)."
             return spoken_clean, -10, f"Missed count (×0.80 factor): Lily answered {picked_n if picked_n is not None else 'no number'}, exact count is {true_n} words."
 
         if self.game_key == "synonyms_antonyms":
@@ -5204,8 +5266,8 @@ class CustomMenagerieEnv:
             if partial:
                 return (
                     spoken_clean,
-                    -5,
-                    f"Half pair (×0.91 damping factor) — named only one side for '{hw}'; expected synonym '{ps}' AND antonym '{pa}'.",
+                    6,
+                    f"Half-pair partial credit (+6 pts / ×1.10 factor) — matched one side for '{hw}'; full pair is synonym '{ps}' AND antonym '{pa}'.",
                 )
             exp_s = f"synonym '{ps}' and antonym '{pa}'" if rel == "both" else f"'{ps if rel == 'synonym' else pa}'"
             why_s = f" ({trap_note})" if trap_note else ""
@@ -5282,11 +5344,17 @@ class CustomMenagerieEnv:
                 return spoken_clean, 10, f"Exact Math solve (×1.25 factor)! {steps_s}!{grad_msg}"
 
             save_math_puzzle_ladder(lad)
-            if picked_ans is not None and abs(true_ans) >= 8 and abs(picked_ans - true_ans) == 1:
+            if picked_ans is not None and abs(picked_ans - true_ans) == 1:
                 return (
                     spoken_clean,
-                    -5,
-                    f"Near miss (×0.91 damping factor) — Lily answered {picked_ans} (off by 1); exact solution: {steps_s}.",
+                    6,
+                    f"Close-arithmetic partial credit (+6 pts / ×1.10 factor) — answered {picked_ans} (off by 1); exact solution: {steps_s}.",
+                )
+            if picked_ans is not None and abs(picked_ans - true_ans) <= 3:
+                return (
+                    spoken_clean,
+                    3,
+                    f"Ballpark-math partial credit (+3 pts / ×1.10 factor) — answered {picked_ans}; exact solution: {steps_s}.",
                 )
             return (
                 spoken_clean,
@@ -7532,10 +7600,10 @@ class LiveArenaSession:
         return "I am thinking carefully about my move."
 
     def turbo_zip(self, episodes: int = 25, game_key: str | None = None) -> Dict[str, Any]:
-        """Zip through 1..10,000 neural-readout matches at ~2,000+ games/sec (zero TTS wait, zero fake oracle points!)."""
+        """Zip through 1..1,000,000 neural-readout matches at ~2,000+ games/sec (zero TTS wait, zero fake oracle points!)."""
         if game_key in VALID_GAMES:
             self.game_key = str(game_key)
-        n_ep = max(1, min(10000, int(episodes)))
+        n_ep = max(1, min(1000000, int(episodes)))
         fast_ro = self._fetch_fast_readout_8421()
         t0 = time.perf_counter()
         saved_new = 0

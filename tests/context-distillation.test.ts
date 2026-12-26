@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const ROOT = join(import.meta.dirname, "..");
+
+test("Dashboard preserves large Zip counts (up to 1,000,000), allows T=0.00 greedy decoding, and shows Chess RL Eval bar", () => {
+  const html = readFileSync(join(ROOT, "avatar", "index.html"), "utf-8");
+
+  // 1. T = 0.00 greedy decoding enabled in HTML input & JS handler without `0 || 0.72` falsy fallback
+  assert.match(html, /id="z-temp-input"[^>]*min="0"[^>]*max="1\.50"/);
+  assert.ok(!html.includes("parseFloat(zTempInput.value) || 0.72"), "Must not coerce T=0 to 0.72 via ||");
+  assert.ok(html.includes("savedT >= 0.0 && savedT <= 1.50"));
+
+  // 2. Zip count supports up to 1,000,000, persists to localStorage, and is never overwritten by st.zipRemaining
+  assert.match(html, /id="z-turbo-count"[^>]*min="1"[^>]*max="1000000"/);
+  assert.ok(html.includes('localStorage.getItem("kindera_zip_games_count"'));
+  assert.ok(html.includes('localStorage.setItem("kindera_zip_games_count"'));
+  assert.ok(!html.includes("zTurboCount.value = String(st.zipRemaining)"), "Must never clobber zTurboCount with zipRemaining");
+  assert.ok(!html.includes('zTurboCount.value = "0"'), "Must never reset zTurboCount to 0 after zip completes");
+
+  // 3. Chess RL Evaluation strip sits directly under workspace-tier so it stays visible across tabs
+  const wsIdx = html.indexOf('<div id="workspace-tier">');
+  const rlIdx = html.indexOf('<div id="rl-eval-strip"');
+  const gtIdx = html.indexOf('<div id="game-tabs">');
+  assert.ok(wsIdx > 0 && rlIdx > wsIdx && rlIdx < gtIdx, "rl-eval-strip must render directly under workspace-tier");
+});
+
+test("DirectChatController avoids overflowing L=128 KV window with static family primer on non-family turns", () => {
+  const chatTs = readFileSync(join(ROOT, "src", "games", "chat-player.ts"), "utf-8");
+  assert.ok(chatTs.includes("asksAboutSocialOrFamily"), "Family primer should only inject when relevant so distilled memories are not evicted");
+});
