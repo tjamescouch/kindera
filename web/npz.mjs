@@ -49,7 +49,7 @@ export function float16ToFloat32Array(u16) {
   return out;
 }
 
-export function parseNpyBytes(u8) {
+export function parseNpyBytes(u8, { ownBuffer = false } = {}) {
   if (u8.length < 10 || u8[0] !== 0x93 || u8[1] !== 0x4e || u8[2] !== 0x55 || u8[3] !== 0x4d || u8[4] !== 0x50 || u8[5] !== 0x59) {
     throw new Error("Invalid .npy magic header");
   }
@@ -84,7 +84,10 @@ export function parseNpyBytes(u8) {
   if (descr === "<f4" || descr === "|f4") {
     const byteLen = count * 4;
     if ((rawBytes.byteOffset & 3) === 0) {
-      data = new Float32Array(rawBytes.buffer, rawBytes.byteOffset, count).slice();
+      // Zero-copy view when `u8` owns a dedicated sliced/inflated ArrayBuffer (saves 1.53 GB RAM on 382M!)
+      data = ownBuffer
+        ? new Float32Array(rawBytes.buffer, rawBytes.byteOffset, count)
+        : new Float32Array(rawBytes.buffer, rawBytes.byteOffset, count).slice();
     } else {
       const aligned = new Uint8Array(byteLen);
       aligned.set(rawBytes.subarray(0, byteLen));
@@ -259,15 +262,18 @@ export async function loadNpzTensors(source, onProgress = null) {
     const lExtraLen = locDv.getUint16(28, true);
     const dataStart = ent.locOffset + 30 + lNameLen + lExtraLen;
     const rawComp = await sliceBytes(source, dataStart, dataStart + ent.compSize);
+    const ownsSliceBuffer = !(source instanceof Uint8Array) && !(source instanceof ArrayBuffer);
     let npyBytes;
+    let ownsNpyBuffer = ownsSliceBuffer;
     if (ent.method === 0) {
       npyBytes = rawComp;
     } else if (ent.method === 8) {
       npyBytes = await inflateRawBytes(rawComp);
+      ownsNpyBuffer = true;
     } else {
       throw new Error(`Unsupported ZIP compression method ${ent.method} for ${ent.name}`);
     }
-    const parsed = parseNpyBytes(npyBytes);
+    const parsed = parseNpyBytes(npyBytes, { ownBuffer: ownsNpyBuffer });
     const rawKey = ent.name.slice(0, -4);
     const cleanKey = rawKey.startsWith("p::") ? rawKey.slice(3) : rawKey;
     tensors[cleanKey] = parsed.data;
@@ -275,8 +281,176 @@ export async function loadNpzTensors(source, onProgress = null) {
     if (typeof onProgress === "function") {
       onProgress({ loaded: idx + 1, total: wanted.length, name: cleanKey });
     }
+    // Yield macrotask to browser UI event loop so window dragging, animations, and HUD repaints stay 60 FPS!
+    if (typeof window !== "undefined" && (idx & 1) === 1) {
+      await new Promise((r) => setTimeout(r, 0));
+    }
   }
   return { tensors, shapes };
+}
+
+/**
+ * Offload multi-hundred-MB / 1.5+ GB `.npz` ZIP parsing & inflate decompression to a dedicated
+ * background Web Worker, streaming each unpacked Float32Array back via zero-copy transferable ArrayBuffers
+ * so the main browser UI thread never stutters or locks up!
+ */
+export async function loadNpzTensorsOffThread(source, onProgress = null) {
+  const canUseWorker =
+    typeof window !== "undefined" &&
+    typeof Worker !== "undefined" &&
+    typeof Blob !== "undefined" &&
+    typeof URL !== "undefined" &&
+    typeof URL.createObjectURL === "function" &&
+    source instanceof Blob;
+
+  if (!canUseWorker) {
+    return loadNpzTensors(source, onProgress);
+  }
+
+  const workerSrc = `
+    const SIG_EOCD = 0x06054b50, SIG_ZIP64_LOC = 0x07064b50, SIG_ZIP64_EOCD = 0x06064b50, SIG_CEN = 0x02014b50, SIG_LOC = 0x04034b50;
+    ${float16ToFloat32Array.toString()}
+    ${parseNpyBytes.toString()}
+    async function inflateRawBytes(compBytes) {
+      const ds = new DecompressionStream("deflate-raw");
+      const writer = ds.writable.getWriter();
+      void writer.write(compBytes);
+      void writer.close();
+      return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+    }
+    async function sliceBytes(blob, s, e) {
+      return new Uint8Array(await blob.slice(s, e).arrayBuffer());
+    }
+    self.onmessage = async (ev) => {
+      try {
+        const blob = ev.data.blob;
+        const totalSize = Number(blob.size || 0);
+        if (totalSize < 22) throw new Error("NPZ archive is too small");
+        const tailLen = Math.min(totalSize, 65557 + 128);
+        const tail = await sliceBytes(blob, totalSize - tailLen, totalSize);
+        const tailDv = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+        let eocdPos = -1;
+        for (let i = tail.length - 22; i >= 0; i--) {
+          if (tailDv.getUint32(i, true) === SIG_EOCD) { eocdPos = i; break; }
+        }
+        if (eocdPos < 0) throw new Error("Could not find ZIP EOCD in .npz");
+        let cdEntries = tailDv.getUint16(eocdPos + 10, true);
+        let cdSize = tailDv.getUint32(eocdPos + 12, true);
+        let cdOffset = tailDv.getUint32(eocdPos + 16, true);
+        if (eocdPos >= 20 && tailDv.getUint32(eocdPos - 20, true) === SIG_ZIP64_LOC) {
+          const z64Off = Number(tailDv.getBigUint64(eocdPos - 12, true));
+          const z64Bytes = await sliceBytes(blob, z64Off, Math.min(totalSize, z64Off + 56));
+          const z64Dv = new DataView(z64Bytes.buffer, z64Bytes.byteOffset, z64Bytes.byteLength);
+          if (z64Dv.getUint32(0, true) === SIG_ZIP64_EOCD) {
+            cdEntries = Number(z64Dv.getBigUint64(32, true));
+            cdSize = Number(z64Dv.getBigUint64(40, true));
+            cdOffset = Number(z64Dv.getBigUint64(48, true));
+          }
+        }
+        const cdBytes = await sliceBytes(blob, cdOffset, cdOffset + cdSize);
+        const cdDv = new DataView(cdBytes.buffer, cdBytes.byteOffset, cdBytes.byteLength);
+        const dec = new TextDecoder("utf-8");
+        const entries = [];
+        let ptr = 0;
+        while (ptr + 46 <= cdBytes.length && entries.length < Math.max(cdEntries, 4096)) {
+          if (cdDv.getUint32(ptr, true) !== SIG_CEN) break;
+          const method = cdDv.getUint16(ptr + 10, true);
+          let compSize = cdDv.getUint32(ptr + 20, true);
+          let uncompSize = cdDv.getUint32(ptr + 24, true);
+          const nameLen = cdDv.getUint16(ptr + 28, true);
+          const extraLen = cdDv.getUint16(ptr + 30, true);
+          const commentLen = cdDv.getUint16(ptr + 32, true);
+          let locOffset = cdDv.getUint32(ptr + 42, true);
+          const name = dec.decode(cdBytes.subarray(ptr + 46, ptr + 46 + nameLen));
+          if (compSize === 0xffffffff || uncompSize === 0xffffffff || locOffset === 0xffffffff) {
+            let ep = ptr + 46 + nameLen, eEnd = ep + extraLen;
+            while (ep + 4 <= eEnd) {
+              const hid = cdDv.getUint16(ep, true), hsz = cdDv.getUint16(ep + 2, true);
+              if (hid === 0x0001) {
+                let zp = ep + 4;
+                if (uncompSize === 0xffffffff && zp + 8 <= ep + 4 + hsz) { uncompSize = Number(cdDv.getBigUint64(zp, true)); zp += 8; }
+                if (compSize === 0xffffffff && zp + 8 <= ep + 4 + hsz) { compSize = Number(cdDv.getBigUint64(zp, true)); zp += 8; }
+                if (locOffset === 0xffffffff && zp + 8 <= ep + 4 + hsz) { locOffset = Number(cdDv.getBigUint64(zp, true)); }
+                break;
+              }
+              ep += 4 + hsz;
+            }
+          }
+          entries.push({ name, method, compSize, uncompSize, locOffset });
+          ptr += 46 + nameLen + extraLen + commentLen;
+        }
+        const wanted = entries.filter((e) => {
+          if (!e.name.endsWith(".npy")) return false;
+          const rawKey = e.name.slice(0, -4);
+          if (rawKey.startsWith("m::") || rawKey.startsWith("v::") || rawKey.startsWith("v_outer::") || rawKey.startsWith("opt")) return false;
+          const clean = rawKey.startsWith("p::") ? rawKey.slice(3) : rawKey;
+          return clean === "embed0.Em" || clean === "posenc0.P" || clean === "out0.Wo" || clean.startsWith("attn") || clean.startsWith("ffn");
+        });
+        for (let idx = 0; idx < wanted.length; idx++) {
+          const ent = wanted[idx];
+          const locHdr = await sliceBytes(blob, ent.locOffset, Math.min(totalSize, ent.locOffset + 30));
+          const locDv = new DataView(locHdr.buffer, locHdr.byteOffset, locHdr.byteLength);
+          if (locDv.getUint32(0, true) !== SIG_LOC) throw new Error("Corrupt ZIP local header for " + ent.name);
+          const lNameLen = locDv.getUint16(26, true), lExtraLen = locDv.getUint16(28, true);
+          const dataStart = ent.locOffset + 30 + lNameLen + lExtraLen;
+          const rawComp = await sliceBytes(blob, dataStart, dataStart + ent.compSize);
+          const npyBytes = ent.method === 0 ? rawComp : await inflateRawBytes(rawComp);
+          const parsed = parseNpyBytes(npyBytes, { ownBuffer: true });
+          const rawKey = ent.name.slice(0, -4);
+          const cleanKey = rawKey.startsWith("p::") ? rawKey.slice(3) : rawKey;
+          self.postMessage({
+            type: "tensor",
+            key: cleanKey,
+            shape: parsed.shape,
+            buf: parsed.data.buffer,
+            byteOffset: parsed.data.byteOffset,
+            length: parsed.data.length,
+            loaded: idx + 1,
+            total: wanted.length,
+          }, [parsed.data.buffer]);
+        }
+        self.postMessage({ type: "done" });
+      } catch (err) {
+        self.postMessage({ type: "error", message: String(err && err.message ? err.message : err) });
+      }
+    };
+  `;
+
+  try {
+    const url = URL.createObjectURL(new Blob([workerSrc], { type: "text/javascript" }));
+    return await new Promise((resolve, reject) => {
+      const worker = new Worker(url);
+      const tensors = {};
+      const shapes = {};
+      const cleanup = () => {
+        try { worker.terminate(); } catch {}
+        try { URL.revokeObjectURL(url); } catch {}
+      };
+      worker.onmessage = (ev) => {
+        const msg = ev.data || {};
+        if (msg.type === "tensor") {
+          tensors[msg.key] = new Float32Array(msg.buf, msg.byteOffset, msg.length);
+          shapes[msg.key] = msg.shape;
+          if (typeof onProgress === "function") {
+            onProgress({ loaded: msg.loaded, total: msg.total, name: msg.key });
+          }
+        } else if (msg.type === "done") {
+          cleanup();
+          resolve({ tensors, shapes });
+        } else if (msg.type === "error") {
+          cleanup();
+          reject(new Error(msg.message || "Worker NPZ parse error"));
+        }
+      };
+      worker.onerror = (err) => {
+        cleanup();
+        reject(err);
+      };
+      worker.postMessage({ blob: source });
+    });
+  } catch {
+    return loadNpzTensors(source, onProgress);
+  }
 }
 
 const CRC_TABLE = (() => {

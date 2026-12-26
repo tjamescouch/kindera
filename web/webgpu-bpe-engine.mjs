@@ -49,8 +49,15 @@ export function matVecF32(W, x, rows, cols, out = new Float32Array(rows)) {
  * WebGPU Executor that compiles & dispatches `sel2metal emit --target wgsl` kernel plans
  * on persistent GPU weight buffers (`GPUBuffer`).
  */
+export function yieldToBrowserUi() {
+  if (typeof window !== "undefined" && typeof setTimeout === "function") {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  return Promise.resolve();
+}
+
 export class Sel2MetalWebGpuAccelerator {
-  constructor(device, adapterName, spec, tensors) {
+  constructor(device, adapterName, spec) {
     this.device = device;
     this.adapterName = adapterName || "WebGPU";
     this.spec = spec;
@@ -60,10 +67,22 @@ export class Sel2MetalWebGpuAccelerator {
     this.weightBuffers = new Map();
     this.constBuffers = new Map();
     this.scratchBuffers = new Map();
-    this._initPipelinesAndBuffers(tensors);
   }
 
-  static async tryCreate(spec, tensors) {
+  destroy() {
+    for (const buf of this.weightBuffers.values()) { try { buf.destroy(); } catch {} }
+    for (const buf of this.constBuffers.values()) { try { buf.destroy(); } catch {} }
+    for (const buf of this.scratchBuffers.values()) { try { buf.destroy(); } catch {} }
+    try { this.ioVecA?.destroy(); } catch {}
+    try { this.ioVecB?.destroy(); } catch {}
+    try { this.readbackBuf?.destroy(); } catch {}
+    this.weightBuffers.clear();
+    this.constBuffers.clear();
+    this.scratchBuffers.clear();
+    this.pipelines.clear();
+  }
+
+  static async tryCreate(spec, tensors, { woFlatByLayer = null, onProgress = null } = {}) {
     if (typeof navigator === "undefined" || !navigator.gpu) return null;
     try {
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
@@ -78,7 +97,8 @@ export class Sel2MetalWebGpuAccelerator {
       const device = await adapter.requestDevice({ requiredLimits: wantLimits });
       const info = adapter.info || {};
       const adapterName = [info.vendor, info.architecture, info.device || info.description].filter(Boolean).join(" ") || "WebGPU";
-      const acc = new Sel2MetalWebGpuAccelerator(device, adapterName, spec, tensors);
+      const acc = new Sel2MetalWebGpuAccelerator(device, adapterName, spec);
+      await acc._initPipelinesAndBuffers(tensors, woFlatByLayer, onProgress);
       return acc;
     } catch {
       return null;
@@ -92,12 +112,16 @@ export class Sel2MetalWebGpuAccelerator {
     return buf;
   }
 
-  _initPipelinesAndBuffers(tensors) {
+  async _initPipelinesAndBuffers(tensors, woFlatByLayer = null, onProgress = null) {
     const { DM, NH, DK, DH, NL, V } = this.spec;
     const HD = NH * DK;
 
     // Upload packed per-layer weights (`Wqkv` [3*HD, DM], `Wo_flat` [DM, HD], `W1`, `b1`, `W2`, `b2`) & `out0.Wo`
+    // Yielding between layers keeps 3D VRM rendering & browser window movement smooth even on 1.53 GB (382M) models!
     for (let b = 0; b < NL; b++) {
+      if (typeof onProgress === "function") {
+        onProgress(`⏳ Staging WebGPU layer ${b + 1}/${NL}…`);
+      }
       const wq = tensors[`attn${b}.Wq`];
       const wk = tensors[`attn${b}.Wk`];
       const wv = tensors[`attn${b}.Wv`];
@@ -107,15 +131,17 @@ export class Sel2MetalWebGpuAccelerator {
       wqkv.set(wv, 2 * HD * DM);
       this.weightBuffers.set(`L${b}.Wqkv`, this._makeGpuBuffer(wqkv));
 
-      // Wo is `[NH, DM, DK]` -> transpose to `[DM, NH * DK]` so `Wo_flat @ attn_ctx` matches `sum_h Wo[h] ctx[h]`!
-      const wo = tensors[`attn${b}.Wo`];
-      const woFlat = new Float32Array(DM * HD);
-      for (let h = 0; h < NH; h++) {
-        for (let m = 0; m < DM; m++) {
-          const srcBase = (h * DM + m) * DK;
-          const dstBase = m * HD + h * DK;
-          for (let k = 0; k < DK; k++) {
-            woFlat[dstBase + k] = wo[srcBase + k];
+      let woFlat = woFlatByLayer && woFlatByLayer[b];
+      if (!woFlat) {
+        const wo = tensors[`attn${b}.Wo`];
+        woFlat = new Float32Array(DM * HD);
+        for (let h = 0; h < NH; h++) {
+          for (let m = 0; m < DM; m++) {
+            const srcBase = (h * DM + m) * DK;
+            const dstBase = m * HD + h * DK;
+            for (let k = 0; k < DK; k++) {
+              woFlat[dstBase + k] = wo[srcBase + k];
+            }
           }
         }
       }
@@ -124,8 +150,10 @@ export class Sel2MetalWebGpuAccelerator {
       this.weightBuffers.set(`L${b}.b1`, this._makeGpuBuffer(tensors[`ffn${b}.b1`]));
       this.weightBuffers.set(`L${b}.W2`, this._makeGpuBuffer(tensors[`ffn${b}.W2`]));
       this.weightBuffers.set(`L${b}.b2`, this._makeGpuBuffer(tensors[`ffn${b}.b2`]));
+      await yieldToBrowserUi();
     }
     this.weightBuffers.set("out0.Wo", this._makeGpuBuffer(tensors["out0.Wo"]));
+    await yieldToBrowserUi();
 
     // Compile unmodified `sel2metal emit --target wgsl` shader modules if rung matches!
     if (this.selPlan) {
@@ -297,7 +325,7 @@ export class KinderaBrowserEngine {
     });
   }
 
-  _installTensors(tensors, shapes, { checkpointName = "lily_checkpoint.npz", isBootstrap = false } = {}) {
+  _installTensors(tensors, shapes, { checkpointName = "lily_checkpoint.npz", isBootstrap = false, skipSyncLayerBuild = false } = {}) {
     this.tensors = tensors;
     this.shapes = shapes;
     this.checkpointName = checkpointName;
@@ -321,8 +349,9 @@ export class KinderaBrowserEngine {
     };
     this.paramCount = Object.values(tensors).reduce((acc, arr) => acc + arr.length, 0);
 
-    // Pre-pack fast CPU & KV-cache views (`Wo_flat` [DM, HD] for single-pass attention output projection)
-    this._rebuildLayerViews();
+    if (!skipSyncLayerBuild) {
+      this._rebuildLayerViews();
+    }
 
     this.w2Key = `ffn${nl - 1}.W2`;
     this.anchorW2 = tensors[this.w2Key].slice();
@@ -343,28 +372,27 @@ export class KinderaBrowserEngine {
     this._cachedBaseSqNormExclPlastic = null;
     this._cachedAnchorTotalNorm = null;
 
-    // Reset RL evaluation ledger only on fresh boot if not yet initialized
     if (!this.rlHistory) {
       this.resetRlLedger();
     }
 
-    // Preallocate KV cache `[NL][L * NH * DK]` and Neural CT activation buffers
     this._initKvAndActivationBuffers();
     this.contextSeq = 0;
     this.contextHistory = [];
     this.calibratedContextL = this._calibratePositionalHorizon();
 
-    // Warm forward probe so Mechanistic Strip & Neural CT have live activations immediately!
-    const bootProbe = '"You are Lily, you like to play." said James.\n"';
-    this._captureProbe(bootProbe);
-    this._recordContextSnapshot({
-      kind: "boot_probe",
-      promptStr: bootProbe,
-      ctxIds: this.tokenizer.encode(bootProbe),
-      outIds: [],
-      outputText: "",
-      temperature: 0.4,
-    });
+    if (!skipSyncLayerBuild) {
+      const bootProbe = '"You are Lily, you like to play." said James.\n"';
+      this._captureProbe(bootProbe);
+      this._recordContextSnapshot({
+        kind: "boot_probe",
+        promptStr: bootProbe,
+        ctxIds: this.tokenizer.encode(bootProbe),
+        outIds: [],
+        outputText: "",
+        temperature: 0.4,
+      });
+    }
   }
 
   _rebuildLayerViews() {
@@ -385,8 +413,35 @@ export class KinderaBrowserEngine {
     }
   }
 
-  async initWebGpu() {
-    this.gpu = await Sel2MetalWebGpuAccelerator.tryCreate(this.spec, this.tensors);
+  async _rebuildLayerViewsAsync(onProgress = null) {
+    const { DM, NH, DK, NL } = this.spec;
+    const HD = NH * DK;
+    this.woFlatByLayer = new Array(NL);
+    for (let b = 0; b < NL; b++) {
+      if (typeof onProgress === "function") onProgress(`⏳ Preparing attention layer ${b + 1}/${NL}…`);
+      const wo = this.tensors[`attn${b}.Wo`];
+      const flat = new Float32Array(DM * HD);
+      for (let h = 0; h < NH; h++) {
+        for (let m = 0; m < DM; m++) {
+          const src = (h * DM + m) * DK;
+          const dst = m * HD + h * DK;
+          for (let k = 0; k < DK; k++) flat[dst + k] = wo[src + k];
+        }
+      }
+      this.woFlatByLayer[b] = flat;
+      await yieldToBrowserUi();
+    }
+  }
+
+  async initWebGpu({ onProgress = null } = {}) {
+    if (this.gpu) {
+      this.gpu.destroy();
+      this.gpu = null;
+    }
+    this.gpu = await Sel2MetalWebGpuAccelerator.tryCreate(this.spec, this.tensors, {
+      woFlatByLayer: this.woFlatByLayer,
+      onProgress,
+    });
     if (this.gpu) {
       this.backendLabel = this.gpu.selPlan
         ? `sel2metal-wgsl (${this.gpu.adapterName})`
@@ -397,9 +452,26 @@ export class KinderaBrowserEngine {
     return this.backendLabel;
   }
 
-  async hotSwapTensors(tensors, shapes, checkpointName = "custom_lily.npz") {
-    this._installTensors(tensors, shapes, { checkpointName, isBootstrap: false });
-    await this.initWebGpu();
+  async hotSwapTensors(tensors, shapes, checkpointName = "custom_lily.npz", { onProgress = null } = {}) {
+    if (this.gpu) {
+      this.gpu.destroy();
+      this.gpu = null;
+    }
+    this._installTensors(tensors, shapes, { checkpointName, isBootstrap: false, skipSyncLayerBuild: true });
+    await yieldToBrowserUi();
+    await this._rebuildLayerViewsAsync(onProgress);
+    await this.initWebGpu({ onProgress });
+    await yieldToBrowserUi();
+    const bootProbe = '"You are Lily, you like to play." said James.\n"';
+    this._captureProbe(bootProbe);
+    this._recordContextSnapshot({
+      kind: "boot_probe",
+      promptStr: bootProbe,
+      ctxIds: this.tokenizer.encode(bootProbe),
+      outIds: [],
+      outputText: "",
+      temperature: 0.4,
+    });
     return this.health();
   }
 
@@ -484,6 +556,39 @@ export class KinderaBrowserEngine {
   _calibratePositionalHorizon() {
     const specL = this.spec.L;
     if (specL <= 128 || this.isBootstrap) return specL;
+    // Never run 512 full CPU forward passes synchronously on large (25M..382M+) checkpoints (which would block the browser UI thread for ~120s!).
+    // Instead, inspect positional embedding `posenc0.P` 64-token slab L2 norms directly in O(L * DM) (~0.04 ms)!
+    if (this.paramCount >= 20_000_000) {
+      const P = this.tensors["posenc0.P"];
+      const DM = this.spec.DM;
+      let baseNormSum = 0.0;
+      for (let pos = 8; pos < 128; pos++) {
+        let sq = 0.0;
+        const off = pos * DM;
+        for (let d = 0; d < DM; d++) sq += P[off + d] * P[off + d];
+        baseNormSum += Math.sqrt(sq);
+      }
+      const baseMean = baseNormSum / 120.0;
+      if (baseMean < 1e-8) return specL;
+      let validL = 128;
+      for (let s = 128; s < specL; s += 64) {
+        const e = Math.min(specL, s + 64);
+        let slabSum = 0.0;
+        for (let pos = s; pos < e; pos++) {
+          let sq = 0.0;
+          const off = pos * DM;
+          for (let d = 0; d < DM; d++) sq += P[off + d] * P[off + d];
+          slabSum += Math.sqrt(sq);
+        }
+        const slabMean = slabSum / Math.max(1, e - s);
+        if (slabMean >= baseMean * 0.25 && slabMean <= baseMean * 3.5) {
+          validL = e;
+        } else {
+          break;
+        }
+      }
+      return validL;
+    }
     const sample = (
       '"Hello Lily! What do you like to play outside today?" asked Sam.\n' +
       '"I like to play catch with my red ball in the sunny yard!" said Lily.\n' +
@@ -705,7 +810,8 @@ export class KinderaBrowserEngine {
     const { DM, NH, DK, DH, NL, V, L } = this.spec;
     const HD = NH * DK;
     const invSqrtDk = 1.0 / Math.sqrt(DK);
-    let ids = this.tokenizer.encode(promptStr).slice(-Math.min(MAX_ACT_SEQ_TOKENS, L - 2));
+    const maxProbeTok = this.paramCount >= 180_000_000 ? 2 : (this.paramCount >= 50_000_000 ? 6 : MAX_ACT_SEQ_TOKENS);
+    let ids = this.tokenizer.encode(promptStr).slice(-Math.min(maxProbeTok, L - 2));
     if (!ids.length) ids = [32];
     const T = ids.length;
     this.actValidTokens = T;

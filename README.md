@@ -1,89 +1,106 @@
 # Kindera
 
-**The zero-API, local 3D companion, multi-game arena, and Neural CT mechanistic-interpretability harness for [BigBabyTalk](https://github.com/tjamescouch/bigbabytalk) (`Lily-23M` → `Big-Lily-104M` → `Bigger-Lily-202M` → `Biggest-Lily-943.41M`).**
+### **A Transformer You Can Actually *Train*—Not Just Run—Directly Inside a Web Browser.**
 
-![Kindera Live Split-Screen 3D VRM Avatar, Courtroom Trial & Mechanistic Interpretability](docs/images/kindera-dashboard.png)
+> [!TIP]
+> ### 👉 **[Click Here to Launch the Kindera App in Your Browser — `https://tjamescouch.github.io/kindera/`](https://tjamescouch.github.io/kindera/)**
+> **No download, no `git clone`, no Python, and no API keys required.** Just click the link above (or click the dashboard preview below) to open the full 3D VRM avatar, 35-game Arena, live `ΔW` gradient training, Sleep Consolidation, and Tri-Planar Neural CT Scanner directly in your browser tab via pure `sel2metal` WebGPU.
 
-Kindera pairs a local Three.js / VRM 3D avatar (with overdamped Stokes-viscosity kinematics and local macOS speech lip-sync) with multi-agent game-theory and vocabulary environments, online policy-gradient plasticity (`ΔW`), and an in-page **Weight & Activation Viewer** (`/weights`).
+[![Click to Launch Kindera Live in Your Browser](docs/images/kindera-dashboard.png)](https://tjamescouch.github.io/kindera/)
 
-It speaks **exclusively** to local Selection Calculus (`sel` / `sel2metal`) `BigBabyTalk` models over loopback HTTP (`http://127.0.0.1:8421`), with zero external LLM APIs, zero OS credential stores, and a default 31-character runtime prompt (`"You are Lily, you like to play."`).
+Running frozen LLM weights in a browser is old news. **Kindera runs *and continuously trains* a live Selection Calculus BPE Transformer inside a single static browser tab**—complete with online policy-gradient plasticity (`ΔW`), multi-window **Associative Sleep Consolidation** that distills waking KV-cache memories permanently into synaptic weights, an embodied **3D VRM humanoid body** wired to proprioceptive motor games, and a real-time **Tri-Planar Neural CT Workstation** where you can watch weights evolve, trace multi-hop synapse constellations (**Connect-the-Dots**), and perform live excitatory/inhibitory weight surgery at 60 FPS.
 
-> [!IMPORTANT]
-> **Trained Tensors Required:** Kindera is the 3D avatar, multi-game arena, and Neural CT harness—it does **not** ship trained model weights in this repository. To run live dialogue, game arenas, online `ΔW` plasticity, sleep consolidation, and the 195-tensor Neural CT Scanner, you must supply a trained `.npz` tensor checkpoint (`Lily-23M`, `Big-Lily-104M`, `Bigger-Lily-202M`, or `Biggest-Lily-943.41M`) trained via **[bigbabytalk](https://github.com/tjamescouch/bigbabytalk)** and served locally on `:8421` by **[emergent-inference](https://github.com/tjamescouch/emergent-inference)** (`scripts/kindera_server.py --port 8421 --npz /path/to/trained_lily.npz`). Without trained tensors mounted on `:8421`, Kindera runs only in offline test/fallback mode.
+No backend server. No Python runtime. No PyTorch, ONNX, or WebLLM black boxes. Every compute kernel is compiled directly from closed algebraic **Selection Calculus (`.sel`)** expressions via `sel2metal emit --target wgsl` into standalone IEEE-754 `float32` **WebGPU WGSL** shaders—and persists your evolved checkpoints locally in **IndexedDB** or exports them back to `.npz` in one click.
 
 ---
 
-## Weight & Activation Viewer (`/weights`)
+## Why Kindera Is Not Normal
 
-Switch to the **`Scanner`** view inside the dashboard (or open **`http://localhost:5174/weights`** full-page) to inspect parameter tensors, live activations, and `ΔW` plasticity buffers (`embed0.Em`, `posenc0.P`, `24` transformer blocks × `32` attention heads, `1792 × 7168` FFN matrices, biases, and `out0.Wo`):
+| Capability | Typical Browser AI Demos | **Kindera (`web/` & `:5174`)** |
+| :--- | :--- | :--- |
+| **Forward Inference** | Frozen quantized weights | **Exact `float32` Selection Calculus (`sel2metal` WGSL + KV Cache)** across `1.87M` → `23M` → `84M` → `202M` → `382M+` |
+| **In-Browser Training** | ❌ None (read-only weights) | **✅ Live Online REINFORCE (`ΔW`)** on every chat turn, Arena match, `⚡ Zip` batch, and timed study corpus |
+| **Memory Consolidation** | ❌ Context lost when window fills | **✅ Associative Sleep Consolidation**—evicted KV dialogue is distilled via analytical multi-window gradient descent into `ffn.W2` & `out0.Wo`, then verified from weights alone at `T = 0` |
+| **Mechanistic Radiology** | ❌ Opaque black box | **✅ Live Tri-Planar Neural CT (`Axial / Coronal / Sagittal`)**, **🕸️ Connect-the-Dots** 2-hop circuit tracer, **Excite/Inhibit Neural Brush**, & Running Spectral Energy (`‖ΔW‖_F`, `∑‖δW‖²`) |
+| **Embodied 3D Motor Loop** | ❌ Static text box | **✅ Smooth Matte 3D VRM Avatar** (Cubic PN-Triangle subdivision, 85mm studio rig, viscous kinematics, WebSpeech lip-sync, & **`🫡 Simon Says Body`** proprioceptive training) |
+| **Checkpoint Portability** | ❌ Locked proprietary shards | **✅ Background WebWorker `.npz` Drag-and-Drop** (`p::*` NumPy archives up to `1.5+ GB` without blocking the UI), **IndexedDB** persistence, & **`💾 Save .npz`** export |
+
+> [!NOTE]
+> **Two Ways to Run — Zero Weights Stored on GitHub:**
+> 1. **100% Serverless Pure-Browser Mode ([`https://tjamescouch.github.io/kindera/`](https://tjamescouch.github.io/kindera/) or `http://localhost:5174/web/`):** Boots an instant `1.87M` scratch transformer in browser RAM so you can train, play games, consolidate sleep, and explore the Neural CT Scanner immediately—or drag-and-drop any trained [BigBabyTalk](https://github.com/tjamescouch/bigbabytalk) `.npz` checkpoint (`23M`, `84.29M`, `202M`, `381.52M`) straight into the window (`8 GB+` system RAM recommended; procedurally checked on startup).
+> 2. **Local Dual-Server Mode (`http://localhost:5174` + `kindera_server.py` on `:8421`):** Pairs the Node dashboard and Python Arena referee (backed by Princeton WordNet + system dictionary + 8,112 Faker names) with **[emergent-inference](https://github.com/tjamescouch/emergent-inference)** Metal/CUDA acceleration and live background **DiLoCo** checkpoint hot-swapping (`23M` → `943.41M`).
+
+---
+
+## Tri-Planar Neural CT Workstation & `🕸️ Connect-the-Dots` Circuit Surgery (`/weights`)
+
+Switch to **`Scanner`** inside the split-screen workspace (or open `/weights` full-page) to inspect and edit every parameter tensor, live forward activation, and `ΔW` plasticity buffer in real time:
 
 ![Kindera In-Page Weight Viewer alongside Lily's 3D VRM Avatar](results/images/02_ct_split_vrm_avatar.png)
 
-- **Window Width (`WW`) & Window Level (`WL`)**: Interactive `WL` / `WW` sliders, numeric inputs, right-drag / `Shift+drag` contrast windowing, sticky range presets (`±3σ`, `±1σ`, `±0.15σ`, `±Max`, positive-only, negative-only), `W (Weights)` vs. `ΔW (Plasticity)` signal toggle, and 4 colormaps (`Grayscale`, `Diverging Cyan–Black–Amber`, `Crimson–Black–Emerald`, `Magma`).
-- **Layer & `1:1` Single-Head Scrubbing**: Step across layers (`L0 → L23`) and individual attention heads (`H0 → H31` at `1:1` `[56 × 1792]` resolution or strided `32`-head mosaic), plus an interactive **Excite / Inhibit** brush for direct weight-perturbation tests.
-- **Histogram, `15×15` Voxel Magnifier & Row Trace**: Live weight histogram, `15×15` local `float32` / `z`-score readout, and 1D row cross-section trace (`W[row, :]`).
+- **`🕸️ Connect-the-Dots` Multi-Hop Circuit Tracer**: Click any weight cell (or press **`C`** to scrub live across a matrix) to illuminate glowing curved synapse arcs linking your anchor weight to its **Top-$K$ fan-in input channels**, **Top-$K$ fan-out output neurons** (emerald $+W$, crimson $-W$), **2nd-hop cross-synapse bridges**, and **cosine-twin neurons** with correlated receptive fields. Click any connected node to hop through the circuit across layers.
+- **Live Neural Brush (`➕ Excite` / `➖ Inhibit` / `↺ Revert`)**: Paint smooth-dome or hard-disc perturbations (`±σ`) directly onto live weights and test causal behavioral shifts on the very next utterance.
+- **Synchronized Tri-Planar MPR (`Axial XY` · `Coronal ZY` · `Sagittal ZX`)**: Scrub across transformer depth (`[` / `]` or mouse wheel) and individual attention heads (`1:1` float32 resolution or multi-head mosaic) with radiology Window Width / Window Level (`WW` / `WL`), 4 transfer LUTs, a `15×15` float32 voxel loupe, and a 1D row oscilloscope.
+- **Toggleable Running Training Impact & Lichess-Style RL Eval Bar**: Track cumulative `‖ΔW‖_F`, total weight norm shift (`ppm`), net vs. path plasticity energy (`∑‖δW‖²`), `ΔWo` stable rank, and a split emerald/crimson reinforcement advantage trajectory across every turn.
+
+---
+
+## 35-Mode Multi-Game Menagerie, Proprioception & Sliding-Scale Elo
+
+![Live Stag Hunt Game Theory Arena and 4-Panel Mechanistic Strip](results/images/01_arena_stag_hunt_plasticity.png)
+
+Press **`/`** anywhere on the dashboard to instant-search all **35 interactive games and study corpora**, run voiced turns, fire headless **`⚡ Zip`** batches (up to `1,000,000` episodes), or click **`🚀 Train All`**:
+
+1. **Embodied Proprioception (`🫡 Simon Says Body`)**: Trains Lily's neural network to map verbal motor commands onto her 3D VRM humanoid skeleton (`leftUpperArm`, `rightUpperArm`, `leftLowerArm`, `rightLowerArm`, `head` pitch/roll/yaw, and facial morphs) while enforcing motor inhibition whenever `"Simon says"` is omitted and feeding her current physical posture back into context.
+2. **Foundational 2-Choice Game-Theory Ladder**: `🎯 Pure Coordination`, `🚪 Anti-Coordination`, `🦌 Stag Hunt`, `🤝 Iterated Share vs Keep` (3-round Prisoner's Dilemma with Same-Weights Twin equilibrium), and `🪙 4-Coin Ultimatum Split`.
+3. **Associative Memory, Lexical & Preschool Curriculum**: `🌙 Define & Recall` (teaches novel definitions before an automatic KV-flushed **Force Sleep** cycle so post-sleep recall comes strictly from consolidated weights at `T = 0`), `🔁 Repeat First / Last / Any Word`, `🧩 Vocabulary Puzzle`, `🔀 Synonyms & Antonyms`, `🧺 Preschool Sets`, `🔢 Counting`, `🧮 Math`, `📞 Telephone`, and face-to-face `💬 Sam & Lily`.
+4. **Classic Worlds & Timed Study Corpora**: `🧭 Charades Nav`, `⚖️ Courtroom`, `🔎 Clue & Stack`, `🕵️ Deception`, `🤝 Negotiation`, `♟️ Whisper Chess`, `🗡 MIT Zork I`, and **8 Timed Study Corpora**—with **sliding-scale Elo scaffolding** (0% spoken penalties up to the `1050` Elo midpoint, ramping linearly to 100% strict penalties at `1300` Mastery), extra-word verbosity trimming, and right-count / right-POS consolation credit.
+
+---
+
+## Pure-Browser `sel2metal` WebGPU Architecture (`web/`)
+
+- **[`web/sel/bpe_step.sel`](web/sel/bpe_step.sel) → [`web/shaders/sel2metal-bpe-wgsl.mjs`](web/shaders/sel2metal-bpe-wgsl.mjs)**: Closed Selection Calculus programs compiled via `sel2metal emit --target wgsl` into `@compute @workgroup_size(64)` WebGPU pipelines (`qkv_proj`, `attn_resid`, `ffn_out`, `ffn_resid`, `logits_out`) across `23M`, `84M`, `202M`, and `382M` geometries, with automatic `Float32Array` CPU fallback.
+- **[`web/webgpu-bpe-engine.mjs`](web/webgpu-bpe-engine.mjs)**: Incremental prefix KV cache, `T = 0` greedy + top-$p$ BPE decoding, online REINFORCE `ΔW`, multi-window Associative Sleep Consolidation, `0.04 ms` slab-norm positional horizon calibration, and 195-tensor Neural CT server emulation.
+- **[`web/npz.mjs`](web/npz.mjs) & [`web/idb-store.mjs`](web/idb-store.mjs)**: Zero-copy ZIP32/ZIP64 `.npz` / `.npy` (`<f4`, `<f2`, `<f8`) streaming reader offloaded to a background **Web Worker** with transferable `ArrayBuffer`s (loading `1.5+ GB` checkpoints without locking the browser UI), IndexedDB persistence, and `.npz` export.
 
 ---
 
 ## Checkpoint Audit & Scaling Diagnostics ([`results/`](results/README.md))
 
-See **[`results/README.md`](results/README.md)** for the full 18-plate checkpoint audit comparing Step-0 `202M → 943M` upscaling against DiLoCo Round 39–40 (`~640k` tokens), counterfactual `act0.attn` decomposition, 24-layer `[A B … A] → B` induction-head measurements, and online `ΔW` plasticity:
+See **[`results/README.md`](results/README.md)** (and standalone verifier [`results/audit_checkpoint_claims.py`](results/audit_checkpoint_claims.py)) for the 18-plate mechanistic audit comparing Step-0 upscaling against DiLoCo training, counterfactual `act0.attn` decomposition, `[A B … A] → B` induction-head emergence, and null channel-knockout controls:
 
 ![24-Layer Output Scale Genealogy and Empirical Twin-Subspace Activation Divergence](results/images/15_genealogy_and_twin_divergence.png)
-
-- **4-Rung Layer Genealogy & Modest Twin Divergence**: Step-0 upscaling matches the `202M` parent's `float64` logits to `2.29 × 10⁻¹⁴` (`‖h[:896] − h[896:]‖₂ / ‖h‖₂ = 0.00%`). After 39 DiLoCo rounds (`639k` tokens at `batch = 1`), all four historical scaling rungs (`23M` base, `23M→104M`, `104M→202M` including `L22`, and `202M→943M` zero-init blocks `L5, 11, 17, 23`) remain clearly stratified by output norm; final-layer twin activation divergence has reached `8.53%`, Rung-4 blocks sit at `~1%–1.6%` of Rung-1 output norm, and held-out prose cross-entropy (`0.3764` vs. `0.3626` nats/char at Step 0) has not yet overtaken the `202M` parent.
-- **Online `ΔW` & Null Channel-Knockout Control**: Online REINFORCE + sleep updates on `out0.Wo` (`stable rank = 1.80`, `70.3%` top-5 singular-value energy) are dominated by `token_id = 10` (`'\n'`, `1.75×` any word token), reflecting premature-stop/silence shaping rather than strategic game equilibrium; causal knockout of the highest-norm twin channel pair `(152, 1048)` produces `KL = 0.00250` nats vs. `0.00247 ± 0.00196` nats across 24 random twin pairs (`z = +0.014σ`, null result).
 
 ![Held-Out Prose Loss Trajectory vs 202M Parent and Causal Channel-Knockout Null Distribution](results/images/16_heldout_loss_and_channel_ablation.png)
 
 ---
 
-## Live Multi-Game Menagerie, Foundational Game Theory & Timed Corpora
+## Use Instantly in Browser or Build Locally
 
-![Live Stag Hunt Game Theory Arena and 4-Panel Mechanistic Strip](results/images/01_arena_stag_hunt_plasticity.png)
+### Option 1 — Instant One-Click Browser App (Zero Install)
+Just click **[https://tjamescouch.github.io/kindera/](https://tjamescouch.github.io/kindera/)** to start using and training Kindera immediately in your browser—no terminal or setup required.
 
-Kindera pairs **voiced real-time showcase** (`Ava` for Lily, `Reed` for Sam, `Daniel` for Referee / Zork Dungeon Master, with one-click `⚖️ Silence Referee`), **scrollable cross-match dialogue history**, and **headless `⚡ Zip` batch execution** (`500` games default, or wall-clock seconds for timed corpus study) across:
-
-1. **Foundational 2-Choice Game-Theory Ladder**: `🎯 Pure Coordination`, `🚪 Anti-Coordination`, `🦌 Stag Hunt`, `🤝 Iterated Share vs Keep` (3-round Prisoner's Dilemma with shared-brain accountability), and `🪙 4-Coin Ultimatum Split`.
-2. **Lexical, Memory & Preschool Curriculum**: `🧩 Vocabulary Puzzle` (reverse dictionary backed by Princeton WordNet + system dictionary + 8,112 Faker names), `🌙 Define & Recall` (teaching across a KV-flushed Force Sleep cycle so recall comes strictly from weights), `🔀 Synonyms & Antonyms`, `🧺 Preschool Sets`, `🔢 Counting`, `📞 Telephone`, and face-to-face `💬 Sam & Lily`.
-3. **Classic & Multi-Agent Worlds**: `🧭 Charades Nav`, `⚖️ Courtroom`, `🔎 Clue & Stack`, `🕵️ Deception`, `🤝 Negotiation`, `♟️ Chess` (with Sam chess-terminology and coordinate move bonuses), `🗡 Zork I` (MIT Infocom ZIL + `xyppy`), and **8 Local Study Corpora** (with `Include Code` off by default and an End-of-Run Trace Summary).
-
----
-
-## Core Architecture
-
-1. **Full `2,048`-Token (`~8,200`-Character) Incremental KV Window + Separate `Force Sleep` / `Flush KV`**:
-   - Threads up to 180 waking exchanges continuously into a 3-slot zero-copy prefix-cached BPE KV buffer (`L = 2,048`), with a live-editable System Prompt and independent **`🌙 Force Sleep`** (weight consolidation to disk without losing active KV context) and **`🧹 Flush KV`** controls.
-2. **Overdamped Viscous 3D VRM Harness**:
-   - Continuous phase-integrated breathing, natural eye saccades, Stokes viscous-drag head/gaze kinematics (`ζ ≈ 2.47`, max `1.26°/s`), high-drag Verlet hair spring-bones, and WebAudio RMS syllable lip-sync.
-3. **Bounded Online Policy-Gradient Plasticity (`ΔW`) & Unclamped Signed Scoring**:
-   - Applies live reward-modulated REINFORCE updates on `out0.Wo` and `ffn{NL-1}.W2` with unclamped hybrid signed + multiplicative scoring, dictionary + Faker lexical validation, and zero-penalty GPU timeout retries.
-4. **Workspace-Scoped Coding Tools (`BigBabyCode`)**:
-   - `list_files`, `read_file`, `write_file`, `edit_file`, and `check_sel` (Selection Calculus `.sel` syntax & pipeline validator).
-
----
-
-## Build & Run
-
+### Option 2 — Build & Serve `web/` Locally
 ```bash
 npm install
 npm run build
+npm run build:web   # builds self-contained pure-browser bundle into web/
 npm test
+npx serve web       # or open http://localhost:5174/web/
 ```
 
-Start the local `BigBabyTalk` / `emergent-inference` loopback server with your **trained `.npz` tensor checkpoint** (`943.41M` `Biggest-Lily`, `201.94M` `Bigger-Lily`, `104M` `Big-Lily`, or `23M` `Lily`) and launch the live split-screen dashboard:
+### Option 3 — Local `:5174` Dashboard + `:8421` `emergent-inference` Backend
+Pair the dashboard with **[emergent-inference](https://github.com/tjamescouch/emergent-inference)** (`kindera_server.py`) for native Metal/CUDA serving and live background **[BigBabyTalk](https://github.com/tjamescouch/bigbabytalk)** DiLoCo checkpoint hot-reloading:
 
 ```bash
-# 1. Serve your trained BigBabyTalk .npz tensors on 127.0.0.1:8421 (from emergent-inference)
+# 1. Serve your trained BigBabyTalk .npz checkpoint on 127.0.0.1:8421
 python3 /path/to/emergent-inference/scripts/kindera_server.py \
   --port 8421 \
-  --npz /path/to/trained_biggest_lily_943m.npz
+  --npz /path/to/hypercloned_lily_382m_L512.npz
 
-# 2. Launch live 3D avatar + multi-game + Neural CT dashboard on http://localhost:5174
+# 2. Launch live 3D avatar + 35-mode Arena + Neural CT dashboard on http://localhost:5174
 node scripts/serve-voiced-zork.mjs 5174
-
-# 3. Optional terminal chat session (setting body port 0 so port 5174 stays untouched)
-KALDERA_BODY_PORT=0 node dist/main.js --new -i
 ```
 
 ## License

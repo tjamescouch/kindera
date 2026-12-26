@@ -17,7 +17,7 @@
 
 import { BPETokenizer } from "./bpe.mjs";
 import defaultBpeSpec from "./default-bpe.json" with { type: "json" };
-import { loadNpzTensors, exportNpzBytes } from "./npz.mjs";
+import { loadNpzTensors, loadNpzTensorsOffThread, exportNpzBytes } from "./npz.mjs";
 import { loadCheckpointFromIdb, saveCheckpointToIdb, savePlasticityTensorsToIdb } from "./idb-store.mjs";
 import { KinderaBrowserEngine } from "./webgpu-bpe-engine.mjs";
 import { BrowserGameCoordinator } from "./browser-arena.mjs";
@@ -239,20 +239,21 @@ export async function bootKinderaInBrowser() {
       }
     }
     updateHudPill(`⏳ Loading ${filename}…`);
-    const { tensors, shapes } = await loadNpzTensors(fileOrBlob, ({ loaded, total }) => {
-      if (loaded % 8 === 0 || loaded === total) {
+    const { tensors, shapes } = await loadNpzTensorsOffThread(fileOrBlob, ({ loaded, total }) => {
+      if (loaded % 4 === 0 || loaded === total) {
         updateHudPill(`⏳ Unpacking ${loaded}/${total} tensors…`);
       }
     });
-    const info = await engine.hotSwapTensors(tensors, shapes, filename);
-    if (persistIdb) {
-      try {
-        await saveCheckpointToIdb({ checkpointName: filename, parameters: info.parameters }, tensors, shapes);
-      } catch { /* quota exceeded on multi-GB checkpoints is non-fatal */ }
-    }
+    const info = await engine.hotSwapTensors(tensors, shapes, filename, {
+      onProgress: (msg) => updateHudPill(msg),
+    });
     updateHudPill();
     broadcastSseNamed("mech", engine.getMechInterp());
     broadcastSseNamed("game", coordinator.getState());
+    // Persist asynchronously in background (only auto-cache <= 180M checkpoints to avoid 1.5 GB IndexedDB IPC thrashing)
+    if (persistIdb && info.parameters <= 180_000_000) {
+      void saveCheckpointToIdb({ checkpointName: filename, parameters: info.parameters }, tensors, shapes).catch(() => {});
+    }
     return info;
   }
 
