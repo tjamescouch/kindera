@@ -1682,31 +1682,57 @@ export class KinderaBrowserEngine {
     const list = [];
     const addEntry = (name, shape, arr) => {
       const cls = this._classifyTensorName(name);
+      const isAct = cls.kind === "activation";
+      const numel = shape.reduce((a, b) => a * b, 1);
+      let anc = null;
+      if (!isAct) {
+        if (this.editAnchors.has(name)) anc = this.editAnchors.get(name);
+        else if (name === "out0.Wo" && this.updateCount > 0) anc = this.anchorWo;
+        else if (name === this.w2Key && this.updateCount > 0) anc = this.anchorW2;
+      }
       let st = this.staticTensorStats.get(name);
-      if (!st || cls.kind === "activation" || name === "out0.Wo" || name === this.w2Key || this.editAnchors.has(name)) {
-        let sum = 0.0, sq = 0.0, mn = Infinity, mx = -Infinity;
+      if (!st || isAct || anc || name === "out0.Wo" || name === this.w2Key) {
+        let sum = 0.0, sq = 0.0, dSq = 0.0, mn = Infinity, mx = -Infinity;
         const step = Math.max(1, Math.floor(arr.length / 16384));
         let cnt = 0;
         for (let i = 0; i < arr.length; i += step) {
           const v = arr[i];
           sum += v; sq += v * v;
+          if (anc) { const dv = v - anc[i]; dSq += dv * dv; }
           if (v < mn) mn = v;
           if (v > mx) mx = v;
           cnt++;
         }
         const mean = sum / Math.max(1, cnt);
         const std = Math.sqrt(Math.max(1e-12, sq / Math.max(1, cnt) - mean * mean));
-        st = { mean: Number(mean.toFixed(6)), std: Number(std.toFixed(6)), min: Number(mn.toFixed(5)), max: Number(mx.toFixed(5)) };
-        if (cls.kind === "weight") this.staticTensorStats.set(name, st);
+        const scaleBack = arr.length / Math.max(1, cnt);
+        const l2Norm = Math.sqrt(Math.max(0, sq * scaleBack));
+        const deltaNorm = anc ? Math.sqrt(Math.max(0, dSq * scaleBack)) : 0;
+        st = {
+          mean: Number(mean.toFixed(6)),
+          std: Number(std.toFixed(6)),
+          min: Number((Number.isFinite(mn) ? mn : 0).toFixed(5)),
+          max: Number((Number.isFinite(mx) ? mx : 0).toFixed(5)),
+          l2_norm: Number(l2Norm.toFixed(5)),
+          delta_norm: Number(deltaNorm.toFixed(6)),
+        };
+        if (!isAct && !anc) this.staticTensorStats.set(name, st);
       }
+      const hasDelta = Boolean(anc && st.delta_norm > 1e-8);
+      const is3dHeads = shape.length === 3;
       list.push({
         name,
         shape,
-        params: shape.reduce((a, b) => a * b, 1),
+        numel,
+        params: numel,
         layer: cls.layer,
         group: cls.group,
         kind: cls.kind,
-        edited: this.editAnchors.has(name) || (this.updateCount > 0 && (name === "out0.Wo" || name === this.w2Key)),
+        is_activation: isAct,
+        is_3d_heads: is3dHeads,
+        n_heads: is3dHeads ? shape[0] : this.spec.NH,
+        has_delta: hasDelta,
+        edited: hasDelta || this.editAnchors.has(name),
         ...st,
       });
     };
@@ -1715,7 +1741,7 @@ export class KinderaBrowserEngine {
       addEntry(k, this.shapes[k], this.tensors[k]);
     }
     for (const [ak, aobj] of Object.entries(this.actBuffers)) {
-      const vt = this.actValidTokens;
+      const vt = Math.max(1, this.actValidTokens);
       const sh = aobj.shape.length === 3 ? [aobj.shape[0], vt, vt] : [vt, aobj.shape[1]];
       addEntry(ak, sh, aobj.data);
     }
@@ -1726,6 +1752,8 @@ export class KinderaBrowserEngine {
       persona: this.personaTitle(),
       backend: this.backendLabel,
       total_parameters: this.paramCount,
+      total_tensors: list.length,
+      update_count: this.updateCount,
       layers: this.spec.NL,
       d_model: this.spec.DM,
       n_heads: this.spec.NH,
@@ -1866,13 +1894,25 @@ export class KinderaBrowserEngine {
     }
     const mean = sum / Math.max(1, outData.length);
     const std = Math.sqrt(Math.max(1e-14, sq / Math.max(1, outData.length) - mean * mean));
+    const l2Norm = Math.sqrt(Math.max(0, sq * st * st));
+    const isAct = cls.kind === "activation";
+    const origShape = isAct
+      ? (this.actBuffers[name]?.shape.length === 3
+          ? [this.actBuffers[name].shape[0], Math.max(1, this.actValidTokens), Math.max(1, this.actValidTokens)]
+          : [Math.max(1, this.actValidTokens), this.actBuffers[name]?.shape[1] || outC])
+      : (this.shapes[name] || [base.rows, base.cols]);
 
     const meta = {
       name,
       rows: outR,
       cols: outC,
+      numel_returned: outData.length,
       orig_rows: base.rows,
       orig_cols: base.cols,
+      orig_shape: origShape,
+      axial_shape: [base.rows, base.cols],
+      layer: cls.layer,
+      is_activation: isAct,
       depth: nl,
       stride: st,
       head,
@@ -1883,6 +1923,8 @@ export class KinderaBrowserEngine {
       max: Number((Number.isFinite(mx) ? mx : 0).toFixed(6)),
       mean: Number(mean.toFixed(6)),
       std: Number(std.toFixed(6)),
+      l2_norm: Number(l2Norm.toFixed(5)),
+      update_count: this.updateCount,
     };
     return { bytes: new Uint8Array(outData.buffer, outData.byteOffset, outData.byteLength), meta };
   }
@@ -1931,7 +1973,12 @@ export class KinderaBrowserEngine {
     this.updateCount += 1;
     this.lastReward = sign;
     this.lastActionText = `CT ${sign > 0 ? "+Excite" : "-Inhibit"} ${name}`;
-    return { ok: true, name, stamps: applied, update_count: this.updateCount };
+    const anc = this.editAnchors.get(name);
+    let dSq = 0.0;
+    if (anc) {
+      for (let i = 0; i < arr.length; i++) { const dv = arr[i] - anc[i]; dSq += dv * dv; }
+    }
+    return { ok: true, name, stamps: applied, update_count: this.updateCount, delta_norm: Math.sqrt(dSq) };
   }
 
   revertEditedWeights({ name = "", all = false } = {}) {
