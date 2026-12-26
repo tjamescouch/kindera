@@ -589,12 +589,29 @@ class ArenaGameController {
   private async generateBiggerLilyLine(userHint?: string): Promise<string> {
     const baseUrl = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
     const lastPartnerTurn = [...this.state.transcript].reverse().find((t) => t.speaker === "sam" || t.speaker === "twin");
-    const lastLilyIdx = [...this.state.transcript].map((t) => t.speaker).lastIndexOf("lily");
-    const recentRefPenalty = [...this.state.transcript.slice(Math.max(0, lastLilyIdx))]
-      .reverse()
-      .find((t) => t.speaker === "narrator" && ((t.delta ?? 0) < 0 || /points lost|point deduction|penalty|⚠️/i.test(t.text)));
-    const refNotice = recentRefPenalty
-      ? ` Referee deduction on your last turn: ${recentRefPenalty.text.replace(/[⚠️]/g, "").replace(/\s+/g, " ").trim().slice(0, 130)} (points lost is a point deduction lowering your score — match your words to your exact move!).`
+    const cleanRefText = (raw: string): string =>
+      String(raw || "")
+        .replace(/\[[^\]]*\]/g, " ")
+        .replace(/[⚠️♟️⚡🌙🎯📖🧠🗣️]/g, " ")
+        .replace(/\(-ΔW\)|\/\s*-ΔW/g, "")
+        .replace(/×/g, "x")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 145);
+    const activeTranscript = this.state.transcript.slice(this.preSleepTranscriptCutoff);
+    const lastLilyIdx = activeTranscript.map((t) => t.speaker).lastIndexOf("lily");
+    const recentRefNotes = activeTranscript
+      .slice(Math.max(1, lastLilyIdx >= 0 ? lastLilyIdx + 1 : 1))
+      .filter((t) => t.speaker === "narrator" && t.text.trim())
+      .map((t) => cleanRefText(t.text))
+      .filter(Boolean)
+      .slice(-2);
+    const persistedLastRef = (recentRefNotes.length === 0 && this.preSleepTranscriptCutoff === 0 && Array.isArray(this.state.board.persistent_recent_turns) && this.state.board.persistent_recent_turns.length > 0)
+      ? cleanRefText(String((this.state.board.persistent_recent_turns as Array<Record<string, unknown>>).slice(-1)[0]?.referee_text || ""))
+      : "";
+    const combinedRefStr = recentRefNotes.length > 0 ? recentRefNotes.join(" · ") : persistedLastRef;
+    const refNotice = (combinedRefStr && this.state.gameKey !== "telephone" && !(this.state.gameKey === "define_and_recall" && Boolean(this.state.board.post_sleep_recall_only)))
+      ? ` Referee note: ${combinedRefStr}.`
       : "";
     const lastSam = lastPartnerTurn?.text || "";
     const partnerWho = lastPartnerTurn?.speaker === "twin" ? "Your twin sister" : "Sam";
@@ -646,7 +663,7 @@ class ArenaGameController {
       : this.state.gameKey === "math_puzzle"
       ? `Math Puzzle (${String(board.equation || cleanSam)}): ${cleanSam}.${refNotice} State the exact numeric answer clearly in one short sentence.`
       : this.state.gameKey === "whisper_chess"
-      ? `We are playing Hand and Brain chess. ${partnerWho} whispered '${whisperWord}' (${cleanSam}).${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as Lily in one short sentence naming your ${whisperWord} move.`
+      ? `${String(board.board_english || "We are playing Hand and Brain chess as White.")} Legal ${whisperWord} moves: ${String(board.legal_piece_moves || whisperWord)}. ${partnerWho} whispered '${whisperWord}' (${cleanSam}).${refNotice}${userHint ? ` ${userHint}.` : ""} Pick the strongest legal ${whisperWord} move and reply in first person as Lily in one short sentence naming your ${whisperWord} and target square.`
       : this.state.gameKey === "family_social"
       ? `${partnerWho} asked about your family and friends (${row1}; Not friends: ${row2}): ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as Lily in one short accurate sentence naming that family relation and friend status.`
       : this.state.gameKey === "charades_nav"
@@ -671,15 +688,34 @@ class ArenaGameController {
     // pre-sleep turns are 100% FLUSHED from the prompt so Lily cannot cheat from short-term prompt context!
     const threadedDialogue: Array<{ role: string; content: string }> = [];
     if (!isPostSleepRecallOnly && this.state.gameKey !== "telephone" && this.state.gameKey !== "word_bag") {
-      const livePairs: Array<{ p: string; l: string }> = [];
+      const livePairs: Array<{ p: string; l: string; r: string }> = [];
       let pendingPartner = "";
-      for (const t of this.state.transcript.slice(this.preSleepTranscriptCutoff)) {
+      let pendingRefs: string[] = [];
+      const postCutoff = this.state.transcript.slice(this.preSleepTranscriptCutoff);
+      for (let i = 0; i < postCutoff.length; i++) {
+        const t = postCutoff[i];
         if (t.speaker === "sam" || t.speaker === "twin") {
-          pendingPartner = t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 140);
+          const cleanP = t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 140);
+          pendingPartner = pendingRefs.length > 0
+            ? `${cleanP} (Referee note: ${pendingRefs.slice(-1)[0]})`
+            : cleanP;
+          pendingRefs = [];
+        } else if (t.speaker === "narrator" && i > 0 && t.text.trim()) {
+          const cr = cleanRefText(t.text);
+          if (cr) {
+            if (livePairs.length > 0 && !pendingPartner) {
+              livePairs[livePairs.length - 1].r = livePairs[livePairs.length - 1].r
+                ? `${livePairs[livePairs.length - 1].r} · ${cr}`.slice(0, 150)
+                : cr;
+            } else {
+              pendingRefs.push(cr);
+            }
+          }
         } else if (t.speaker === "lily" && t.text.trim()) {
           livePairs.push({
             p: pendingPartner,
             l: t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 140),
+            r: "",
           });
           pendingPartner = "";
         }
@@ -688,14 +724,16 @@ class ArenaGameController {
         for (const rt of (board.persistent_recent_turns as Array<Record<string, unknown>>).slice(-2)) {
           const pt = String(rt.partner_text || "").replace(/\s+/g, " ").trim().slice(0, 130);
           const lt = String(rt.lily_text || "").replace(/\s+/g, " ").trim().slice(0, 130);
+          const rf = cleanRefText(String(rt.referee_text || ""));
           if (pt && lt) {
-            threadedDialogue.push({ role: "user", content: pt });
+            threadedDialogue.push({ role: "user", content: rf ? `${pt} (Referee note: ${rf})` : pt });
             threadedDialogue.push({ role: "assistant", content: lt });
           }
         }
       } else {
         for (const pr of livePairs.slice(-3)) {
-          if (pr.p) threadedDialogue.push({ role: "user", content: pr.p });
+          const pWithRef = pr.r ? `${pr.p} (Referee note: ${pr.r})`.trim() : pr.p;
+          if (pWithRef) threadedDialogue.push({ role: "user", content: pWithRef });
           if (pr.l) threadedDialogue.push({ role: "assistant", content: pr.l });
         }
       }
