@@ -30,6 +30,12 @@ test("Pure-browser Kindera WebGPU runtime: BPE, NPZ streaming, sel2metal WGSL sh
   assert.ok(hostSrc.includes("Do not use this if you do not have sufficient memory"));
   assert.ok(!hostSrc.includes("kw-big-red-btn"));
 
+  const webIndexHtml = readFileSync(join(rootDir, "web", "index.html"), "utf-8");
+  assert.ok(webIndexHtml.includes('id="game-cycle-btn"'));
+  assert.ok(webIndexHtml.includes('id="game-cycle-rounds"'));
+  assert.ok(webIndexHtml.includes("observeCycleModeProgress"));
+  assert.ok(webIndexHtml.includes("toggleCycleMode"));
+
   // 1. Verify sel2metal-emitted WGSL shaders cover all 4 Lily rungs & 5 step targets
   for (const key of ["512_8_64_2048_4096", "768_12_64_3072_4096", "896_16_56_3584_4096", "1536_24_64_6144_4096"]) {
     assert.ok(wgslMod.SEL2METAL_BPE_WGSL[key], `missing sel2metal WGSL rung ${key}`);

@@ -917,6 +917,10 @@
     </select>
     <button class="g-step-btn" id="game-prev-btn" title="Previous game">◀</button>
     <button class="g-step-btn" id="game-next-btn" title="Next game">▶</button>
+    <div id="game-cycle-wrap" style="display:inline-flex;align-items:center;gap:3px;margin-left:2px;background:rgba(9,24,29,.9);border:1px solid rgba(45,212,191,.34);border-radius:7px;padding:1px 5px 1px 2px" title="Cycle Mode: play N rounds on each mode, then automatically advance to the next game or corpus">
+      <button type="button" class="g-tab" id="game-cycle-btn" aria-pressed="false" style="margin:0;padding:3px 7px;font-size:11px;border:none;background:transparent">🔄 Cycle</button>
+      <input id="game-cycle-rounds" type="number" min="1" max="50" value="2" aria-label="Rounds per mode in Cycle Mode" title="Rounds per mode before rotating to the next game or corpus" style="width:30px;background:rgba(4,12,16,.94);color:#fde68a;border:1px solid rgba(45,212,191,.3);border-radius:4px;padding:1px 2px;font:700 10.5px ui-monospace,Menlo,monospace;text-align:center;outline:none" />
+    </div>
   </div>
   <div id="ct-pane-wrap">
     <iframe id="ct-frame" title="Kindera Neural CT Weight Tensor Scanner"></iframe>
@@ -3937,6 +3941,7 @@ const ALL_GAME_MODES = [
   "gt_stag_hunt",
   "gt_iterated_pd",
   "gt_ultimatum",
+  "simon_says_body",
   "preschool_animals",
   "preschool_colors",
   "preschool_foods",
@@ -3971,8 +3976,216 @@ const ALL_GAME_MODES = [
 let manualModeLockUntil = 0;
 let requestedManualMode = null;
 
+// --- Automatic Curriculum Cycle Mode (`🔄 Cycle`, plays N rounds per mode then rotates) ---
+let cycleModeEnabled = false;
+let cycleRoundsPerMode = 2;
+try {
+  const savedCycR = parseInt(localStorage.getItem("kindera_cycle_rounds") || "2", 10);
+  if (Number.isFinite(savedCycR) && savedCycR >= 1 && savedCycR <= 50) cycleRoundsPerMode = savedCycR;
+} catch {}
+const cycleState = {
+  activeMode: null,
+  baselineReady: false,
+  baseEpisodes: 0,
+  baseLilyTurns: 0,
+  baseZorkMoves: 0,
+  baseCorpusPassages: 0,
+  lastLilySig: "",
+  completedRounds: 0,
+  advancing: false,
+  advanceTimer: null,
+  corpusStepTimer: null,
+};
+
+function getCycleRotationModes() {
+  const sel = document.getElementById("game-mode-select");
+  const raw = sel
+    ? Array.from(sel.options).map((o) => o.value)
+    : ALL_GAME_MODES.slice();
+  return raw.filter((m) => m && m !== "chat" && (m !== "corpus_sel_code" || includeCodeCorpora));
+}
+
+function syncCycleModeUI() {
+  const btn = document.getElementById("game-cycle-btn");
+  const wrap = document.getElementById("game-cycle-wrap");
+  const inp = document.getElementById("game-cycle-rounds");
+  if (inp && document.activeElement !== inp) inp.value = String(cycleRoundsPerMode);
+  if (!btn || !wrap) return;
+  btn.setAttribute("aria-pressed", cycleModeEnabled ? "true" : "false");
+  btn.classList.toggle("active", cycleModeEnabled);
+  if (cycleModeEnabled) {
+    const doneClamped = Math.min(cycleRoundsPerMode, cycleState.completedRounds);
+    btn.textContent = `🔄 Cycle ${doneClamped}/${cycleRoundsPerMode}`;
+    btn.style.color = "#6ee7b7";
+    wrap.style.borderColor = "rgba(52,211,153,.78)";
+    wrap.style.background = "rgba(6,46,38,.92)";
+    wrap.style.boxShadow = "0 0 10px rgba(16,185,129,.24)";
+  } else {
+    btn.textContent = "🔄 Cycle";
+    btn.style.color = "";
+    wrap.style.borderColor = "rgba(45,212,191,.34)";
+    wrap.style.background = "rgba(9,24,29,.9)";
+    wrap.style.boxShadow = "";
+  }
+  window.kinderaCycleState = {
+    enabled: cycleModeEnabled,
+    roundsPerMode: cycleRoundsPerMode,
+    activeMode: cycleState.activeMode,
+    completedRounds: cycleState.completedRounds,
+  };
+}
+
+function resetCycleTrackerForMode(nextMode) {
+  if (cycleState.advanceTimer) {
+    clearTimeout(cycleState.advanceTimer);
+    cycleState.advanceTimer = null;
+  }
+  if (cycleState.corpusStepTimer) {
+    clearTimeout(cycleState.corpusStepTimer);
+    cycleState.corpusStepTimer = null;
+  }
+  cycleState.activeMode = nextMode;
+  cycleState.baselineReady = false;
+  cycleState.baseEpisodes = 0;
+  cycleState.baseLilyTurns = 0;
+  cycleState.baseZorkMoves = 0;
+  cycleState.baseCorpusPassages = 0;
+  cycleState.lastLilySig = "";
+  cycleState.completedRounds = 0;
+  cycleState.advancing = false;
+  syncCycleModeUI();
+}
+
+function scheduleCycleCorpusStep(expectedMode) {
+  if (!cycleModeEnabled || cycleState.activeMode !== expectedMode || cycleState.advancing) return;
+  if (cycleState.corpusStepTimer) clearTimeout(cycleState.corpusStepTimer);
+  cycleState.corpusStepTimer = setTimeout(async () => {
+    cycleState.corpusStepTimer = null;
+    if (!cycleModeEnabled || cycleState.activeMode !== expectedMode || cycleState.advancing) return;
+    await sendGameAction("step", undefined, expectedMode);
+    if (cycleModeEnabled && cycleState.activeMode === expectedMode && !cycleState.advancing && cycleState.completedRounds < cycleRoundsPerMode) {
+      scheduleCycleCorpusStep(expectedMode);
+    }
+  }, 1150);
+}
+
+function advanceCycleToNextMode() {
+  if (!cycleModeEnabled || cycleState.advancing) return;
+  const modes = getCycleRotationModes();
+  if (!modes.length) return;
+  cycleState.advancing = true;
+  const curIdx = modes.indexOf(cycleState.activeMode || currentMode);
+  const nextMode = modes[(curIdx + 1) % modes.length];
+  if (cycleState.advanceTimer) clearTimeout(cycleState.advanceTimer);
+  cycleState.advanceTimer = setTimeout(() => {
+    cycleState.advanceTimer = null;
+    if (!cycleModeEnabled) return;
+    void switchToGameMode(nextMode);
+  }, 950);
+}
+
+function observeCycleModeProgress(incomingMode, st) {
+  if (!cycleModeEnabled || !st || incomingMode === "chat") return;
+  if (cycleState.activeMode !== incomingMode) {
+    resetCycleTrackerForMode(incomingMode);
+    if (String(incomingMode).startsWith("corpus_")) {
+      scheduleCycleCorpusStep(incomingMode);
+    }
+  }
+  if (cycleState.advancing) return;
+
+  if (st.gameKind === "arena") {
+    const ep = Number(st.stats?.episodes_zipped ?? 0);
+    const rawTr = Array.isArray(st.transcript) ? st.transcript : [];
+    let latestLily = "";
+    for (let i = rawTr.length - 1; i >= 0; i--) {
+      if (rawTr[i] && rawTr[i].speaker === "lily" && rawTr[i].text) {
+        latestLily = `${rawTr.length}:${String(rawTr[i].text).slice(0, 48)}`;
+        break;
+      }
+    }
+    if (!cycleState.baselineReady) {
+      cycleState.baselineReady = true;
+      cycleState.baseEpisodes = ep;
+      cycleState.baseLilyTurns = 0;
+      cycleState.lastLilySig = latestLily;
+      syncCycleModeUI();
+      return;
+    }
+    if (latestLily && latestLily !== cycleState.lastLilySig) {
+      cycleState.lastLilySig = latestLily;
+      cycleState.baseLilyTurns += 1;
+    }
+    const epDelta = Math.max(0, ep - cycleState.baseEpisodes);
+    const turnRounds = incomingMode === "sam_and_lily"
+      ? cycleState.baseLilyTurns
+      : Math.floor(cycleState.baseLilyTurns / 3);
+    cycleState.completedRounds = Math.max(cycleState.completedRounds, epDelta, turnRounds);
+    syncCycleModeUI();
+    if (cycleState.completedRounds >= cycleRoundsPerMode && !st.thinking && !st.zipping) {
+      advanceCycleToNextMode();
+    }
+  } else if (st.gameKind === "corpus") {
+    const pCount = Number(st.totalPassagesTrained ?? (Array.isArray(st.entries) ? st.entries.length : 0));
+    if (!cycleState.baselineReady) {
+      cycleState.baselineReady = true;
+      cycleState.baseCorpusPassages = pCount;
+      syncCycleModeUI();
+      return;
+    }
+    cycleState.completedRounds = Math.max(cycleState.completedRounds, Math.max(0, pCount - cycleState.baseCorpusPassages));
+    syncCycleModeUI();
+    if (cycleState.completedRounds >= cycleRoundsPerMode && !st.training) {
+      advanceCycleToNextMode();
+    }
+  } else if (incomingMode === "zork") {
+    const mv = Number(st.moves ?? (Array.isArray(st.entries) ? st.entries.length : 0));
+    if (!cycleState.baselineReady) {
+      cycleState.baselineReady = true;
+      cycleState.baseZorkMoves = mv;
+      syncCycleModeUI();
+      return;
+    }
+    cycleState.completedRounds = Math.max(cycleState.completedRounds, Math.max(0, mv - cycleState.baseZorkMoves));
+    syncCycleModeUI();
+    if (cycleState.completedRounds >= cycleRoundsPerMode && !st.thinking && !st.zipping) {
+      advanceCycleToNextMode();
+    }
+  }
+}
+
+async function toggleCycleMode(forceVal) {
+  const nextVal = typeof forceVal === "boolean" ? forceVal : !cycleModeEnabled;
+  cycleModeEnabled = nextVal;
+  if (!cycleModeEnabled) {
+    if (cycleState.advanceTimer) { clearTimeout(cycleState.advanceTimer); cycleState.advanceTimer = null; }
+    if (cycleState.corpusStepTimer) { clearTimeout(cycleState.corpusStepTimer); cycleState.corpusStepTimer = null; }
+    cycleState.advancing = false;
+    syncCycleModeUI();
+    return;
+  }
+  const modes = getCycleRotationModes();
+  const targetMode = (currentMode && currentMode !== "chat" && modes.includes(currentMode))
+    ? currentMode
+    : (modes[0] || "sam_and_lily");
+  resetCycleTrackerForMode(targetMode);
+  if (currentMode !== targetMode) {
+    await switchToGameMode(targetMode);
+  } else if (String(targetMode).startsWith("corpus_")) {
+    scheduleCycleCorpusStep(targetMode);
+  } else if (!zorkAutoPlaying) {
+    await sendGameAction("auto", undefined, targetMode);
+  }
+}
+
 async function switchToGameMode(nextMode) {
   if (!nextMode) return;
+  if (cycleModeEnabled && nextMode === "chat") {
+    cycleModeEnabled = false;
+    syncCycleModeUI();
+  } else if (cycleModeEnabled) {
+    resetCycleTrackerForMode(nextMode);
+  }
   requestedManualMode = nextMode;
   manualModeLockUntil = Date.now() + 15000;
   unlockVoice();
@@ -3999,6 +4212,7 @@ async function switchToGameMode(nextMode) {
       entries: [],
     });
     await sendGameAction("switch", undefined, nextMode);
+    if (cycleModeEnabled) scheduleCycleCorpusStep(nextMode);
   } else {
     await sendGameAction("auto", undefined, nextMode);
   }
@@ -4182,6 +4396,21 @@ document.getElementById("game-next-btn")?.addEventListener("click", () => {
   const next = ALL_GAME_MODES[(idx + 1) % ALL_GAME_MODES.length];
   void switchToGameMode(next);
 });
+document.getElementById("game-cycle-btn")?.addEventListener("click", () => {
+  void toggleCycleMode();
+});
+document.getElementById("game-cycle-rounds")?.addEventListener("change", (e) => {
+  const v = parseInt(e.target.value, 10);
+  cycleRoundsPerMode = Number.isFinite(v) ? Math.max(1, Math.min(50, v)) : 2;
+  e.target.value = String(cycleRoundsPerMode);
+  try { localStorage.setItem("kindera_cycle_rounds", String(cycleRoundsPerMode)); } catch {}
+  syncCycleModeUI();
+  if (cycleModeEnabled && cycleState.completedRounds >= cycleRoundsPerMode && !cycleState.advancing) {
+    advanceCycleToNextMode();
+  }
+});
+document.getElementById("game-cycle-rounds")?.addEventListener("keydown", (e) => e.stopPropagation());
+syncCycleModeUI();
 
 mechToggleBtn.addEventListener("click", () => {
   const collapsed = mechPanel.classList.toggle("collapsed");
@@ -5226,6 +5455,7 @@ function renderGameState(st) {
   if (ctxTabActive && ctxFollowLatest) {
     void refreshContextInspector();
   }
+  observeCycleModeProgress(incomingMode, st);
   if (st.gameKind === "chat") {
     renderChatState(st);
     return;

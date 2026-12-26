@@ -22,7 +22,7 @@ python3 results/audit_checkpoint.py \
 
 ## 1. Main Conclusions
 
-1. **Both the fresh `202M → 943M` width doubling and the older `23M → 104M` width doubling broke symmetry weakly (`8.6%` and `21.0%` final-layer divergence).**
+1. **Actionable capacity bottleneck: both the fresh `202M → 943M` width doubling and the older `23M → 104M` width doubling broke symmetry weakly (`8.6%` and `21.0%` final-layer divergence), leaving `943M` running far below its nominal capacity (`perturb_scale = 0.006` is too small relative to layer norm).**
    - At Step 0 of `202M → 943M`, `float64` logits match the `202M` parent to `2.29 × 10⁻¹⁴` and `‖h[:896] − h[896:]‖₂ / ‖h‖₂ = 0.00%` across all 24 layers.
    - After `~640k` tokens (Round 39–40), the fresh Rung-4 twin split `‖h[:896] − h[896:1792]‖₂ / ‖h‖₂` reaches only **`4.20%` at `L12` and `8.61%` after `L23`** (**Plate 15, right**; `100%` = orthogonal equal-norm halves).
    - More tellingly, measuring the **older Rung-2 twin split inside the same checkpoint** (`‖h[:448] − h[448:896]‖₂ / ‖h[:896]‖₂`, from the earlier `23M → 104M` `448 → 896` width doubling that already completed `104M` and `202M` training) reaches only **`12.79%` at `L12` and `21.04%` after `L23`**, with `L12` attention-map correlation between `H0..7` and `H8..15` still at **`r = 0.9080`** (**Plate 18, left**). Because `perturb_scale = 0.006–0.008` is small relative to base-layer `‖Wo‖_F ≈ 24`, the 32 heads in base layers still operate largely as **`4` near-copies of `Lily-23M`'s original `8` heads**.
@@ -41,6 +41,8 @@ python3 results/audit_checkpoint.py \
 5. **High-norm residual channel pairs (`(152, 1048)`, `+2.84σ`) are ordinary Gaussian maxima with null causal ablation effect, whereas `act0.attn` diagonals split cleanly under counterfactuals into Positional Shift (`j = i − 1`) vs. Content Self-Affinity (`j = i`) heads.**
    - Across `896` independent standard-normal draws, the median maximum is `3.166σ` ($P(\max_{1 \le c \le 896} Z_c > 2.835) = 0.872$, i.e. `87.2%`), and ablating `(152, 1048)` across all 24 layers shifts logits by `KL = 0.00250` nats vs. `0.00247 ± 0.00196` nats for 24 random twin pairs (`z = +0.014σ`, **Plate 16, right**).
    - Conversely, in `act0.attn` (**Plate 17**), zeroing token embeddings (`Em = 0`) vs. zeroing positional encodings (`P = 0` on 64 distinct BPE tokens) cleanly separates `4` **positional previous-token shift quadruplets** ($j = i - 1$, `91.6%–97.5%` mass when `Em = 0`, collapsing to `4.2%–8.3%` when `P = 0`; group ablation `+0.636` nats/tok) from `8` **content self-affinity quadruplets** ($j = i$, `88.3%–99.88%` mass when `P = 0` driven by positive bilinear trace $\frac{1}{\sqrt{d_k}}\mathrm{Tr}(W_q^\top W_k) = +1.03\text{ to }+2.03$; group ablation `+3.395` nats/tok) and `4` **diffuse context-wedge quadruplets** (`entropy = 0.40–0.87`; group ablation `+0.598` nats/tok, highest single-pair impact `+0.0815` nats/tok).
+
+- **Caveat on early training horizon**: `~640k–655k` tokens (`40` outer rounds at `batch = 1, H = 8`) is a very early snapshot for a `943M`-parameter model. However, checking `HyperClone-Lily 381.52M` after `80` rounds at `batch = 16` (`~40M` tokens, base `‖Wo‖_F ≈ 46–50`) confirms that fixed `perturb_scale = 0.006` still reaches only `7.41%` final-layer twin divergence (`L6` twin head correlation `r = 0.9985`), showing that perturbation scale should be normalized to parent layer RMS (e.g., `0.15 × RMS(W)`) rather than a fixed absolute constant.
 
 ---
 
@@ -178,7 +180,7 @@ Exact unstrided `float64` Frobenius norms comparing Step 0 (`biggest_lily_943m_i
 
 ---
 
-### Plate 17 · Counterfactual & Causal Proof of the `4 × 8` Attention Diagonal Mosaic (`act0.attn`)
+### Plate 17 · Counterfactual & Causal Decomposition of the `4 × 8` Attention Diagonal Mosaic (`act0.attn`)
 ![Plate 17: Three-panel counterfactual decomposition of act0.attn on real BPE tokens](../images/17_attention_mosaic_counterfactual_proof.png)
 
 In `/weights`, `act0.attn` (`[32, 64, 64]`) is tiled into `4` rows × `8` columns (`[256 × 512]`): Row `0` = `H0..7`, Row `1` = `H8..15` (Rung-2 twins of Row `0`), Row `2` = `H16..23`, Row `3` = `H24..31` (Rung-4 twins of Rows `0–1`).
