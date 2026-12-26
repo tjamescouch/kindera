@@ -802,6 +802,7 @@
       <button class="ws-btn diag-ws" id="diag-tab-btn" title="Live DiLoCo training loss curves, OOD &amp; Preschool holdout accuracy charts, ΔW plasticity &amp; swarm diagnostics">📈 Diagnostics</button>
     </div>
     <div style="display:flex;align-items:center;gap:6px">
+      <button class="g-tab" id="compute-device-btn" aria-pressed="false" title="Toggle Kindera inference between GPU (WebGPU / Metal) and pure CPU (frees WebGPU buffers so background GPU training gets full headroom)" style="margin-left:0">⚡ GPU</button>
       <button class="g-tab train-all-tog" id="train-all-btn" title="One-click full curriculum trainer: zips foundational words, preschool sets, dictionary/vocab, game theory, natural-language corpora, and sleep-consolidates into weights" style="margin-left:0">🚀 Train All</button>
       <button class="g-tab sleep-tog" id="force-sleep-btn" title="Consolidate working context into weights & save tensors to disk" style="margin-left:0">🌙 Force Sleep</button>
       <div class="flush-kv-group auto-on" id="flush-kv-group">
@@ -5780,11 +5781,52 @@ function syncGlobalCodeToggleUI(onVal) {
   }
 }
 syncGlobalCodeToggleUI(includeCodeCorpora);
+const computeDeviceBtn = document.getElementById("compute-device-btn");
+let forceCpuMode = false;
+try { forceCpuMode = localStorage.getItem("kindera_force_cpu") === "1"; } catch {}
+function syncComputeDeviceUI(isCpu, backendNote) {
+  forceCpuMode = !!isCpu;
+  if (!computeDeviceBtn) return;
+  computeDeviceBtn.setAttribute("aria-pressed", forceCpuMode ? "true" : "false");
+  computeDeviceBtn.classList.toggle("active", forceCpuMode);
+  computeDeviceBtn.textContent = forceCpuMode ? "🖥 CPU" : "⚡ GPU";
+  computeDeviceBtn.style.borderColor = forceCpuMode ? "rgba(251,191,36,.75)" : "rgba(45,212,191,.38)";
+  computeDeviceBtn.style.background = forceCpuMode ? "rgba(120,53,15,.48)" : "";
+  computeDeviceBtn.style.color = forceCpuMode ? "#fde68a" : "#7fffe8";
+  if (backendNote) {
+    computeDeviceBtn.title = `Active compute: ${backendNote} — click to switch to ${forceCpuMode ? "GPU" : "forced CPU (releases WebGPU VRAM)"}`;
+  }
+}
+syncComputeDeviceUI(forceCpuMode);
 fetch("/temperature", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ include_code: includeCodeCorpora }),
+  body: JSON.stringify({ include_code: includeCodeCorpora, force_cpu: forceCpuMode }),
+}).then((r) => r.ok ? r.json() : null).then((d) => {
+  if (d && typeof d.force_cpu === "boolean") syncComputeDeviceUI(d.force_cpu, d.compute_backend);
 }).catch(() => {});
+if (computeDeviceBtn) {
+  computeDeviceBtn.addEventListener("click", async () => {
+    const nextCpu = !forceCpuMode;
+    syncComputeDeviceUI(nextCpu);
+    try { localStorage.setItem("kindera_force_cpu", nextCpu ? "1" : "0"); } catch {}
+    try {
+      const r = await fetch("/temperature", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ force_cpu: nextCpu }),
+      });
+      const d = r.ok ? await r.json() : null;
+      syncComputeDeviceUI(d && typeof d.force_cpu === "boolean" ? d.force_cpu : nextCpu, d?.compute_backend);
+      if (turboBanner) {
+        turboBanner.textContent = nextCpu
+          ? `🖥 Forced CPU execution active (${d?.compute_backend || "CPU"}) — GPU buffers released for DiLoCo training.`
+          : `⚡ GPU execution restored (${d?.compute_backend || "WebGPU / auto"}).`;
+        turboBanner.classList.add("visible");
+      }
+    } catch {}
+  });
+}
 if (zCodeCheckbox) {
   zCodeCheckbox.addEventListener("change", () => {
     const nextVal = !!zCodeCheckbox.checked;

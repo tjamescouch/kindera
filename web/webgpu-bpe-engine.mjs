@@ -350,6 +350,7 @@ export class KinderaBrowserEngine {
     this.tokenizer = tokenizer;
     this.onCheckpointConsolidated = onCheckpointConsolidated;
     this.gpu = null;
+    this.forceCpu = false;
     this.backendLabel = "cpu-f32";
     this.temperatureOverride = null;
     this.includeCode = false;
@@ -511,6 +512,10 @@ export class KinderaBrowserEngine {
       this.gpu.destroy();
       this.gpu = null;
     }
+    if (this.forceCpu) {
+      this.backendLabel = "cpu-typedarray-f32 (forced)";
+      return this.backendLabel;
+    }
     this.gpu = await Sel2MetalWebGpuAccelerator.tryCreate(this.spec, this.tensors, {
       woFlatByLayer: this.woFlatByLayer,
       onProgress,
@@ -523,6 +528,19 @@ export class KinderaBrowserEngine {
       this.backendLabel = "cpu-typedarray-f32";
     }
     return this.backendLabel;
+  }
+
+  async setForceCpu(forceCpu) {
+    this.forceCpu = Boolean(forceCpu);
+    if (this.forceCpu) {
+      if (this.gpu) {
+        this.gpu.destroy();
+        this.gpu = null;
+      }
+      this.backendLabel = "cpu-typedarray-f32 (forced)";
+      return this.backendLabel;
+    }
+    return await this.initWebGpu();
   }
 
   async hotSwapTensors(tensors, shapes, checkpointName = "custom_lily.npz", { onProgress = null } = {}) {

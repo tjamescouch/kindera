@@ -515,6 +515,7 @@ export function startBodyServer(port: number): void {
       const kinderaRoot = join(__dirname_resolved, "..");
       const candidatePaths = [
         process.env.KINDERA_DILOCO_PROGRESS_JSON || "",
+        join(kinderaRoot, "..", "hypercloned_lily_1730m_L1024", "diloco_mac_metal", "diloco_big_lily_progress.json"),
         join(kinderaRoot, "..", "hypercloned_lily_382m_L512", "diloco_dual_metal_cuda", "diloco_big_lily_progress.json"),
         join(kinderaRoot, "diloco_big_lily_progress.json"),
       ].filter(Boolean);
@@ -901,7 +902,7 @@ export function startBodyServer(port: number): void {
           }
           const base = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
           let upstream: Record<string, unknown> = { ok: true };
-          if ("temperature" in parsed || "include_code" in parsed) {
+          if ("temperature" in parsed || "include_code" in parsed || "force_cpu" in parsed) {
             try {
               const r = await fetch(`${base}/corpora/settings`, {
                 method: "POST",

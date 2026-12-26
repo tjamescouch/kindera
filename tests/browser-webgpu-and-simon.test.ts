@@ -33,6 +33,7 @@ test("Pure-browser Kindera WebGPU runtime: BPE, NPZ streaming, sel2metal WGSL sh
   const webIndexHtml = readFileSync(join(rootDir, "web", "index.html"), "utf-8");
   assert.ok(webIndexHtml.includes('id="game-cycle-btn"'));
   assert.ok(webIndexHtml.includes('id="game-cycle-rounds"'));
+  assert.ok(webIndexHtml.includes('id="compute-device-btn"'));
   assert.ok(webIndexHtml.includes("observeCycleModeProgress"));
   assert.ok(webIndexHtml.includes("toggleCycleMode"));
 
