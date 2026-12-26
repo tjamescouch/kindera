@@ -20,6 +20,7 @@ import { estimateSpeechDurationMs } from "../local-voice.js";
 import { inferAffect } from "../tools/affect-infer.js";
 import { findOutOfDictionaryTokens } from "./dictionary-guard.js";
 import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech-bridge.js";
+import { getSystemPrompt } from "./system-prompt-store.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
@@ -271,12 +272,20 @@ class ZorkGameController {
     entries: [],
   };
 
+  private preSleepCutoffIdx = 0;
+
   getState(): ZorkGameState {
     return this.state;
   }
 
+  public flushKvWindow(): number {
+    const flushed = Math.max(0, this.state.entries.length - this.preSleepCutoffIdx);
+    this.preSleepCutoffIdx = this.state.entries.length;
+    return flushed;
+  }
+
   private emitState(): void {
-    bodyStream.publishGame({ ...this.state, entries: this.state.entries.slice(-24) });
+    bodyStream.publishGame({ ...this.state, entries: this.state.entries.slice(-120) });
   }
 
   private async ensureDaemon(): Promise<DaemonResponse | null> {
@@ -391,6 +400,7 @@ class ZorkGameController {
     this.recentCommands = [];
     this.roomHistory = [boot.room];
     this.lastPenaltyNote = "";
+    this.preSleepCutoffIdx = 0;
     const narratorOpening = formatZorkForNarratorSpeech(boot.text);
     const introSpeech = "Fresh adventure! Let's see what is inside that mailbox.";
     this.state = {
@@ -507,23 +517,36 @@ class ZorkGameController {
         ? `We are playing Zork together in ${room}! The game says: '${cleanScene}'.${penaltyCaution} My hint is: '${trimmedHint}'. Our best moves are ${optionsPreview}. Tell me what we should try next!`
         : `We are exploring ${room} in our Zork adventure! '${cleanScene}'${penaltyCaution} Should we ${chosenCommand}, or try ${optionsPreview}? Tell me what you notice and want to do!`;
 
+    const liveSys = getSystemPrompt();
+    const zorkHistoryMsgs: Array<{ role: string; content: string }> = [
+      ...(liveSys ? [{ role: "system", content: liveSys }] : []),
+      { role: "user", content: "Let's play an exciting treasure adventure game together and talk through each room!" },
+      { role: "assistant", content: "Yay! I love exploring rooms, opening secret doors, and finding treasures together!" },
+    ];
+    for (const en of this.state.entries.slice(this.preSleepCutoffIdx).slice(-120)) {
+      const zTxt = String(en.zorkText || "").replace(/ZORK I:[\s\S]*?Serial number \d+\s*/i, "").replace(/\s+/g, " ").trim().slice(0, 260);
+      const lTxt = String(en.lilySpeech || "").replace(/\s+/g, " ").trim();
+      const cTxt = String(en.command || "").trim();
+      if (zTxt) {
+        zorkHistoryMsgs.push({ role: "user", content: `Room: ${en.room}. Zork says: "${zTxt}"` });
+        zorkHistoryMsgs.push({ role: "assistant", content: lTxt ? `${lTxt}${cTxt ? ` (move: ${cTxt})` : ""}` : (cTxt || "Let's look around!") });
+      }
+    }
+    zorkHistoryMsgs.push({ role: "user", content: promptForLily });
+
     let rawReply = "";
     try {
       const resp = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(5500),
+        signal: AbortSignal.timeout(24000),
         body: JSON.stringify({
           model: "bigger-lily-202m",
           stream: false,
           temperature: 0.72,
           top_p: 0.92,
           max_tokens: 44,
-          messages: [
-            { role: "user", content: "Let's play an exciting treasure adventure game together and talk through each room!" },
-            { role: "assistant", content: "Yay! I love exploring rooms, opening secret doors, and finding treasures together!" },
-            { role: "user", content: promptForLily },
-          ],
+          messages: zorkHistoryMsgs,
         }),
       });
       if (resp.ok) {
@@ -657,16 +680,21 @@ class ZorkGameController {
           }
         }
       }
-      const nonDictZork = lilySpeech ? findOutOfDictionaryTokens(lilySpeech, `${res.text} ${userHint || ""} ${command}`) : [];
-      if (nonDictZork.length > 0) {
-        const oovPen = nonDictZork.length >= 2 ? -15 : -12;
+      const isSilentZorkSpeech = !lilySpeech || !/[A-Za-z]{2,}/.test(lilySpeech);
+      const nonDictZork = (!isSilentZorkSpeech && lilySpeech) ? findOutOfDictionaryTokens(lilySpeech, `${res.text} ${userHint || ""} ${command}`) : [];
+      if (isSilentZorkSpeech && process.env.KINDERA_MUTE !== "1") {
+        penalty = Math.min(penalty, -25 - Math.max(0, res.score_delta));
+        penaltyReason = penaltyReason ? `${penaltyReason} + silent turn foul` : "silent turn foul";
+        void applyGameRewardWeightUpdate(-25, "__SILENCE__", 4.0e-4, `I will ${command} carefully!`, 0.35);
+      } else if (nonDictZork.length > 0) {
+        const oovPen = nonDictZork.length >= 2 ? -22 : -18;
         penalty = Math.min(penalty, oovPen - Math.max(0, res.score_delta));
-        const oovMsg = `out-of-dictionary word (${nonDictZork.map((w) => `'${w}'`).join(", ")})`;
+        const oovMsg = `out-of-dictionary foul (${nonDictZork.map((w) => `'${w}'`).join(", ")})`;
         penaltyReason = penaltyReason ? `${penaltyReason} + ${oovMsg}` : oovMsg;
-        void applyGameRewardWeightUpdate(oovPen, nonDictZork.join(" "), 3.5e-4, "", nonDictZork.length >= 2 ? 0.68 : 0.74);
+        void applyGameRewardWeightUpdate(oovPen, nonDictZork.join(" "), 3.8e-4, "", nonDictZork.length >= 2 ? 0.42 : 0.52);
       } else if (speechMismatchReason) {
-        // Symmetric -10 major penalty matching +10 Zork treasure/milestone benefit (no double stacking beyond -10)
-        penalty = -10 - Math.max(0, res.score_delta);
+        // Harsher -18 speech-action contradiction foul (×0.52 factor)
+        penalty = -18 - Math.max(0, res.score_delta);
         penaltyReason = penaltyReason ? `${penaltyReason} + ${speechMismatchReason}` : speechMismatchReason;
       }
 
@@ -724,8 +752,9 @@ class ZorkGameController {
       }
 
       const nextTurn = (lastEntry?.turn ?? 0) + 1;
-      if (this.state.entries.length >= 24) {
-        const evictedZork = this.state.entries.slice(0, this.state.entries.length - 23);
+      if (this.state.entries.length >= 140) {
+        const evictedZork = this.state.entries.slice(0, this.state.entries.length - 139);
+        this.preSleepCutoffIdx = Math.max(0, this.preSleepCutoffIdx - evictedZork.length);
         await this.autoSleepBeforeEviction(evictedZork, "zork_window_slide_eviction");
       }
       this.state = {
@@ -740,10 +769,10 @@ class ZorkGameController {
         thinking: false,
         inventory: newInv,
         roomObjects: res.room_objects || [],
-        visitedRooms: visited.slice(-8),
+        visitedRooms: visited.slice(-16),
         candidates: res.candidates || [],
         entries: [
-          ...this.state.entries.slice(-23),
+          ...this.state.entries.slice(-139),
           {
             turn: nextTurn,
             room: res.room,

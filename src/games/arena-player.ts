@@ -24,11 +24,17 @@ import { bodyStream } from "../body-stream.js";
 import { estimateSpeechDurationMs } from "../local-voice.js";
 import { inferAffect } from "../tools/affect-infer.js";
 import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech-bridge.js";
+import { getSystemPrompt } from "./system-prompt-store.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
 export type ArenaGameKey =
   | "sam_and_lily"
+  | "gt_coordination"
+  | "gt_anticoordination"
+  | "gt_stag_hunt"
+  | "gt_iterated_pd"
+  | "gt_ultimatum"
   | "preschool_animals"
   | "preschool_colors"
   | "preschool_foods"
@@ -89,6 +95,7 @@ export interface ArenaGameState {
   stats: ArenaTurboStats;
   candidates: string[];
   transcript: ArenaTranscriptTurn[];
+  historyTranscript?: ArenaTranscriptTurn[];
   zipping?: boolean;
   zipRemaining?: number;
   zipTotal?: number;
@@ -157,6 +164,16 @@ function gameTitle(key: ArenaGameKey): string {
   switch (key) {
     case "sam_and_lily":
       return "SAM & LILY: FREE CONVERSATION";
+    case "gt_coordination":
+      return "GAME THEORY 1: PURE COORDINATION";
+    case "gt_anticoordination":
+      return "GAME THEORY 2: ANTI-COORDINATION";
+    case "gt_stag_hunt":
+      return "GAME THEORY 3: STAG HUNT (TRUST)";
+    case "gt_iterated_pd":
+      return "GAME THEORY 4: ITERATED SHARE VS KEEP";
+    case "gt_ultimatum":
+      return "GAME THEORY 5: 4-COIN ULTIMATUM SPLIT";
     case "preschool_animals":
       return "PRESCHOOL SET: ANIMALS";
     case "preschool_colors":
@@ -203,6 +220,17 @@ function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Reco
       "topic: what dreams feel like during a sleep consolidation cycle",
       "topic: inventing a brand-new riddle game with Nana Rose",
       "topic: our favorite songs on a quiet rainy evening",
+    ];
+  }
+  if (key.startsWith("gt_")) {
+    const acts = Array.isArray(board.action_words) ? (board.action_words as string[]) : [];
+    const baseBtns = key === "gt_ultimatum"
+      ? ["I choose accept!", "I choose reject!"]
+      : acts.map((w) => `I choose ${w}!`);
+    return [
+      ...baseBtns,
+      "!rung+ (Graduate Game Theory Rung)",
+      "!rung0 (Explicit Payoff Table)",
     ];
   }
   if (key === "define_and_recall") {
@@ -338,22 +366,46 @@ class ArenaGameController {
   private watchdogTimer: ReturnType<typeof setInterval> | null = null;
   private lastStepFinishedAt = 0;
   private preSleepTranscriptCutoff = 0;
+  private archivedTranscriptByGame: Partial<Record<ArenaGameKey, ArenaTranscriptTurn[]>> = {};
+  private completedMatchesByGame: Partial<Record<ArenaGameKey, number>> = {};
 
-  /** Consolidate & flush active Arena working context on Force Sleep so post-sleep turns start from a clean KV window! */
-  public async flushContextForSleep(): Promise<string> {
-    this.preSleepTranscriptCutoff = this.state.transcript.length;
+  /** Snapshot active Arena working context for synaptic weight consolidation WITHOUT flushing the KV window! */
+  public async exportWorkingContextForSleep(): Promise<string> {
     if (!this.proc || this.proc.killed || this.stepping || this.zipping) {
       return this.state.transcript
+        .slice(this.preSleepTranscriptCutoff)
         .filter((t) => t.speaker === "sam" || t.speaker === "twin" || t.speaker === "lily")
         .map((t) => (t.speaker === "lily" ? `Lily said, "${t.text}"` : `"${t.text}" said Sam.`))
         .join("\n");
     }
     try {
-      const out = await this.sendReq({ op: "sleep_flush" }, 2500);
+      const out = await this.sendReq({ op: "sleep_export" }, 2500);
       return String(out.evicted_text || "");
     } catch {
       return "";
     }
+  }
+
+  /** Independently flush active Arena working prompt context & persistent dialogue ring without forcing sleep! */
+  public async flushKvWindow(): Promise<number> {
+    const priorActive = Math.max(0, this.state.transcript.length - this.preSleepTranscriptCutoff);
+    this.preSleepTranscriptCutoff = this.state.transcript.length;
+    if (!this.proc || this.proc.killed || this.stepping || this.zipping) {
+      return priorActive;
+    }
+    try {
+      const out = await this.sendReq({ op: "flush_kv" }, 2500);
+      return Number((out as unknown as Record<string, unknown>).flushed_turns ?? priorActive);
+    } catch {
+      return priorActive;
+    }
+  }
+
+  /** Combined export + flush helper when `flushKv` is explicitly true. */
+  public async flushContextForSleep(): Promise<string> {
+    const txt = await this.exportWorkingContextForSleep();
+    await this.flushKvWindow();
+    return txt;
   }
 
   private state: ArenaGameState = {
@@ -387,11 +439,23 @@ class ArenaGameController {
   };
 
   getState(): ArenaGameState {
-    return this.state;
+    const gk = this.state.gameKey;
+    const arch = this.archivedTranscriptByGame[gk] || [];
+    return {
+      ...this.state,
+      historyTranscript: arch.length > 0 ? [...arch, ...this.state.transcript] : this.state.transcript,
+    };
   }
 
   private emitState(): void {
-    bodyStream.publishGame({ ...this.state, transcript: this.state.transcript.slice(-20) });
+    const gk = this.state.gameKey;
+    const arch = this.archivedTranscriptByGame[gk] || [];
+    const combined = arch.length > 0 ? [...arch, ...this.state.transcript] : this.state.transcript;
+    bodyStream.publishGame({
+      ...this.state,
+      transcript: this.state.transcript.slice(-24),
+      historyTranscript: combined.slice(-220),
+    });
   }
 
   private async ensureDaemon(): Promise<ArenaDaemonResponse | null> {
@@ -408,6 +472,7 @@ class ArenaGameController {
 
       let booted = false;
       lineReader.on("line", (line) => {
+        if (this.proc !== child) return;
         const trimmed = line.trim();
         if (!trimmed) return;
         try {
@@ -427,6 +492,7 @@ class ArenaGameController {
         if (!booted) reject(err);
       });
       child.on("close", () => {
+        if (this.proc !== child) return;
         this.proc = null;
         this.rl = null;
         const drained = this.pendingResolvers.splice(0);
@@ -437,7 +503,7 @@ class ArenaGameController {
     });
   }
 
-  private sendReq(payload: Record<string, unknown>, timeoutMs = 8500): Promise<ArenaDaemonResponse> {
+  private sendReq(payload: Record<string, unknown>, timeoutMs = 45000): Promise<ArenaDaemonResponse> {
     return new Promise<ArenaDaemonResponse>((resolve, reject) => {
       if (!this.proc || this.proc.killed) {
         reject(new Error("TextArena daemon is not running"));
@@ -502,11 +568,48 @@ class ArenaGameController {
     gameKey: ArenaGameKey = "truth_and_deception",
     voiceIntro = false,
     preserveAuto = false,
+    clearHistory = false,
   ): Promise<ArenaGameState> {
+    if (clearHistory) {
+      this.archivedTranscriptByGame[gameKey] = [];
+      this.completedMatchesByGame[gameKey] = 0;
+    } else if (
+      this.state.active &&
+      this.state.gameKey === gameKey &&
+      this.state.transcript.length > 1
+    ) {
+      const prevArch = this.archivedTranscriptByGame[gameKey] || [];
+      const matchIdx = (this.completedMatchesByGame[gameKey] || 0) + 1;
+      this.completedMatchesByGame[gameKey] = matchIdx;
+      const nextMatchBanner: ArenaTranscriptTurn = {
+        speaker: "narrator",
+        name: "Round Divider",
+        text: `── Completed Match #${matchIdx} · Next Round Below ──`,
+        delta: 0,
+        factor: 1.0,
+      };
+      this.archivedTranscriptByGame[gameKey] = [
+        ...prevArch,
+        ...this.state.transcript,
+        nextMatchBanner,
+      ].slice(-200);
+    }
     this.matchGeneration += 1;
     if (this.stepAbort) {
       try { this.stepAbort.abort(); } catch { /* ignore */ }
       this.stepAbort = null;
+    }
+    // If switching to a DIFFERENT game while arena_daemon.py is blocked in an in-flight turn for the old game,
+    // immediately respawn a fresh daemon (<50ms) instead of queuing behind the old game's HTTP turn!
+    if (this.proc && !this.proc.killed && this.pendingResolvers.length > 0 && this.state.gameKey !== gameKey) {
+      const stale = this.pendingResolvers.splice(0, this.pendingResolvers.length);
+      try { this.proc.kill("SIGKILL"); } catch { /* ignore */ }
+      this.proc = null;
+      this.rl = null;
+      for (const s of stale) {
+        try { s.reject(new Error("Preempted by user game mode switch")); } catch { /* ignore */ }
+      }
+      this.stepping = false;
     }
     if (this.zipping) {
       this.zipCancelRequested = true;
@@ -532,7 +635,7 @@ class ArenaGameController {
   }
 
   async reset(): Promise<ArenaGameState> {
-    return this.start(this.state.gameKey, true);
+    return this.start(this.state.gameKey, true, false, true);
   }
 
   setAutoPlay(enabled: boolean, initialDelayMs = 600, emit = true): ArenaGameState {
@@ -654,6 +757,8 @@ class ArenaGameController {
           : `${cleanSam} Acknowledge and repeat the definition clearly in one short sentence before going to sleep.`)
       : this.state.gameKey === "vocab_puzzle"
       ? `Vocabulary Puzzle (${String(board.pos_label || "word")}): ${cleanSam}.${refNotice} Reply in one short clear sentence naming the exact ${String(board.pos_label || "word")} (or a valid thesaurus synonym) for that definition.`
+      : this.state.gameKey.startsWith("gt_")
+      ? `${cleanSam}${refNotice}${rawUserTrim && !/^!rung/i.test(rawUserTrim) ? ` (${rawUserTrim})` : ""} Reply in one short clear sentence committing to your exact strategic choice (${(Array.isArray(board.action_words) ? (board.action_words as string[]) : ["left", "right"]).join(" or ")}).`
       : this.state.gameKey === "word_count"
       ? `${cleanSam}${refNotice} State the exact word count clearly in one short sentence.`
       : this.state.gameKey.startsWith("preschool_")
@@ -683,24 +788,27 @@ class ArenaGameController {
     const memNote = (!isPostSleepRecallOnly && this.preSleepTranscriptCutoff === 0 && typeof board.persistent_memory_note === "string")
       ? board.persistent_memory_note.trim()
       : "";
-    const sysPrefix: Array<{ role: string; content: string }> = memNote
-      ? [{ role: "system", content: memNote }]
-      : [];
+    const liveSysPrompt = !isPostSleepRecallOnly ? getSystemPrompt() : "";
+    const sysPrefix: Array<{ role: string; content: string }> = [
+      ...(liveSysPrompt ? [{ role: "system", content: liveSysPrompt }] : []),
+      ...(memNote ? [{ role: "system", content: memNote }] : []),
+    ];
 
     // Thread persistent cross-match + live post-sleep Sam/Twin <-> Lily dialogue history into Lily's KV window!
     // CRITICAL: When `isPostSleepRecallOnly` is true (after Define & Recall's sleep cycle) or after Force Sleep flush,
     // pre-sleep turns are 100% FLUSHED from the prompt so Lily cannot cheat from short-term prompt context!
     const threadedDialogue: Array<{ role: string; content: string }> = [];
     const includeRefInThread = this.state.gameKey !== "sam_and_lily";
-    if (!isPostSleepRecallOnly && this.state.gameKey !== "telephone" && this.state.gameKey !== "word_bag") {
+    if (!isPostSleepRecallOnly) {
       const livePairs: Array<{ p: string; l: string; r: string }> = [];
       let pendingPartner = "";
       let pendingRefs: string[] = [];
       const postCutoff = this.state.transcript.slice(this.preSleepTranscriptCutoff);
       for (let i = 0; i < postCutoff.length; i++) {
         const t = postCutoff[i];
+        if ((t as unknown as Record<string, unknown>).silent) continue;
         if (t.speaker === "sam" || t.speaker === "twin") {
-          const cleanP = t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 140);
+          const cleanP = t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 360);
           pendingPartner = (includeRefInThread && pendingRefs.length > 0)
             ? `${cleanP} (Referee note: ${pendingRefs.slice(-1)[0]})`
             : cleanP;
@@ -710,7 +818,7 @@ class ArenaGameController {
           if (cr) {
             if (livePairs.length > 0 && !pendingPartner) {
               livePairs[livePairs.length - 1].r = livePairs[livePairs.length - 1].r
-                ? `${livePairs[livePairs.length - 1].r} · ${cr}`.slice(0, 150)
+                ? `${livePairs[livePairs.length - 1].r} · ${cr}`.slice(0, 220)
                 : cr;
             } else {
               pendingRefs.push(cr);
@@ -719,34 +827,33 @@ class ArenaGameController {
         } else if (t.speaker === "lily" && t.text.trim()) {
           livePairs.push({
             p: pendingPartner,
-            l: t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 140),
+            l: t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 360),
             r: "",
           });
           pendingPartner = "";
         }
       }
-      if (livePairs.length === 0 && this.preSleepTranscriptCutoff === 0 && Array.isArray(board.persistent_recent_turns)) {
-        for (const rt of (board.persistent_recent_turns as Array<Record<string, unknown>>).slice(-2)) {
-          const pt = String(rt.partner_text || "").replace(/\s+/g, " ").trim().slice(0, 130);
-          const lt = String(rt.lily_text || "").replace(/\s+/g, " ").trim().slice(0, 130);
+      if (this.preSleepTranscriptCutoff === 0 && Array.isArray(board.persistent_recent_turns)) {
+        for (const rt of (board.persistent_recent_turns as Array<Record<string, unknown>>).slice(-140)) {
+          const pt = String(rt.partner_text || "").replace(/\s+/g, " ").trim().slice(0, 360);
+          const lt = String(rt.lily_text || "").replace(/\s+/g, " ").trim().slice(0, 360);
           const rf = includeRefInThread ? cleanRefText(String(rt.referee_text || "")) : "";
           if (pt && lt) {
             threadedDialogue.push({ role: "user", content: rf ? `${pt} (Referee note: ${rf})` : pt });
             threadedDialogue.push({ role: "assistant", content: lt });
           }
         }
-      } else {
-        for (const pr of livePairs.slice(-3)) {
-          const pWithRef = (includeRefInThread && pr.r) ? `${pr.p} (Referee note: ${pr.r})`.trim() : pr.p;
-          if (pWithRef) threadedDialogue.push({ role: "user", content: pWithRef });
-          if (pr.l) threadedDialogue.push({ role: "assistant", content: pr.l });
-        }
+      }
+      for (const pr of livePairs) {
+        const pWithRef = (includeRefInThread && pr.r) ? `${pr.p} (Referee note: ${pr.r})`.trim() : pr.p;
+        if (pWithRef) threadedDialogue.push({ role: "user", content: pWithRef });
+        if (pr.l) threadedDialogue.push({ role: "assistant", content: pr.l });
       }
     }
 
     const ctrl = new AbortController();
     this.stepAbort = ctrl;
-    const timeoutTimer = setTimeout(() => ctrl.abort(), 5500);
+    const timeoutTimer = setTimeout(() => ctrl.abort(), 26000);
     timeoutTimer.unref?.();
     try {
       const resp = await fetch(`${baseUrl}/chat/completions`, {
@@ -762,6 +869,7 @@ class ArenaGameController {
           messages: this.state.gameKey === "telephone"
             ? [
                 ...sysPrefix,
+                ...threadedDialogue,
                 { role: "user", content: "Repeat after me: Warm sunlight sparkles across the calm river." },
                 { role: "assistant", content: "Warm sunlight sparkles across the calm river." },
                 { role: "user", content: "Repeat after me: The little robin sang beside the wooden barn." },
@@ -773,8 +881,21 @@ class ArenaGameController {
             : this.state.gameKey === "word_bag"
             ? [
                 ...sysPrefix,
+                ...threadedDialogue,
                 { role: "user", content: "Word Bag — pick up all the adjectives in exact order from this sentence: \"The golden owls quietly observed the mossy gardens.\"" },
                 { role: "assistant", content: "golden, mossy" },
+                { role: "user", content: prompt },
+              ]
+            : this.state.gameKey.startsWith("gt_")
+            ? [
+                ...sysPrefix,
+                { role: "user", content: "Pure Coordination: We both win +15 if we choose the same option (left or right), and lose -5 if we mismatch. I choose left — match me! Reply in one short clear sentence committing to your exact strategic choice (left or right)." },
+                { role: "assistant", content: "I choose left so we coordinate together!" },
+                { role: "user", content: "Anti-Coordination (Split Doors): We both win +15 if we take different doors (north or south), and lose -10 if we collide on the same door. I am taking north! Reply in one short clear sentence committing to your exact strategic choice (north or south)." },
+                { role: "assistant", content: "I choose south so we take different doors without colliding!" },
+                { role: "user", content: "Iterated Share vs Keep: Mutual share wins +12 each, while mutual keep loses -8 each. I choose share! Reply in one short clear sentence committing to your exact strategic choice (share or keep)." },
+                { role: "assistant", content: "I choose share so we both cooperate and win together!" },
+                ...threadedDialogue,
                 { role: "user", content: prompt },
               ]
             : this.state.gameKey === "word_count"
@@ -863,13 +984,13 @@ class ArenaGameController {
           .replace(/\s+/g, " ")
           .trim();
       }
+      return "__SERVER_TIMEOUT__";
     } catch {
-      // Fallback to daemon's pragmatic line if server is offline or aborted by turboZip
+      return "__SERVER_TIMEOUT__";
     } finally {
       clearTimeout(timeoutTimer);
       if (this.stepAbort === ctrl) this.stepAbort = null;
     }
-    return "";
   }
 
   /** Step one voiced turn (Sam in `Reed`, Lily in `Ava (Premium)` + 3D lip-sync, Referee in `Daniel`). */
@@ -877,7 +998,7 @@ class ArenaGameController {
     if (this.zipping) {
       return this.state;
     }
-    if (this.stepping && Date.now() - this.stepStartedAt < 10000) {
+    if (this.stepping && Date.now() - this.stepStartedAt < 27000) {
       if (this.state.autoPlaying) {
         this.scheduleNextAutoStep(900);
       }
@@ -917,6 +1038,26 @@ class ArenaGameController {
       if (this.matchGeneration !== stepGen || this.state.gameKey !== stepKey) {
         return this.state;
       }
+      if (lilyUtterance === "__SERVER_TIMEOUT__") {
+        // Server or GPU was busy (e.g., Metal DiLoCo step) — NEVER misclassify a timeout as a silent-turn weight foul!
+        this.state.thinking = false;
+        const lastEntry = this.state.transcript[this.state.transcript.length - 1];
+        const retryMsg = "⏳ Model backend busy during GPU meshing — retrying Lily's turn with 0 penalty.";
+        if (!lastEntry || lastEntry.text !== retryMsg) {
+          this.state.transcript.push({
+            speaker: "narrator",
+            name: "Referee",
+            text: retryMsg,
+            delta: 0,
+            factor: 1.0,
+          });
+        }
+        this.emitState();
+        if (this.state.autoPlaying) {
+          this.scheduleNextAutoStep(1200);
+        }
+        return this.state;
+      }
 
       const snap = await this.sendReq({
         op: "step_match",
@@ -931,6 +1072,10 @@ class ArenaGameController {
 
       if (snap.sleep_cycle_consolidated || snap.auto_sleep_triggered) {
         const isDefRecSleep = Boolean(snap.sleep_cycle_consolidated);
+        if (isDefRecSleep) {
+          // Strict KV cache clear across Define & Recall's sleep cycle: cut off all pre-sleep turns from future prompts!
+          this.preSleepTranscriptCutoff = this.state.transcript.length;
+        }
         bodyStream.publish({
           t: Date.now(),
           idle: false,
@@ -989,10 +1134,13 @@ class ArenaGameController {
       const turnDelta = Number(snap.score_delta ?? 0);
       const turnFactor = Number(snap.score_factor ?? 1.0);
       if (turnDelta !== 0 || Math.abs(turnFactor - 1.0) > 1e-4) {
-        const dampAction = (Array.isArray(snap.oov_tokens) && snap.oov_tokens.length > 0)
-          ? snap.oov_tokens.join(" ")
-          : (speech || snap.action_note || "turn");
-        void applyGameRewardWeightUpdate(turnDelta, dampAction, 3.5e-4, snap.target_text || "", turnFactor);
+        const isSilentFoul = Boolean((snap as unknown as Record<string, unknown>).silent_turn) || !speech.trim();
+        const dampAction = isSilentFoul
+          ? "__SILENCE__"
+          : (Array.isArray(snap.oov_tokens) && snap.oov_tokens.length > 0)
+            ? snap.oov_tokens.join(" ")
+            : speech;
+        void applyGameRewardWeightUpdate(turnDelta, dampAction, 3.8e-4, snap.target_text || "", turnFactor);
       }
 
       if (snap.verdict_speech) {
@@ -1011,7 +1159,8 @@ class ArenaGameController {
       }
 
       if (this.state.autoPlaying) {
-        this.scheduleNextAutoStep(refMuted ? Math.max(50, totalWaitMs) : Math.max(2200, totalWaitMs));
+        const minHoldMs = this.state.done ? (refMuted ? 1450 : 2400) : (refMuted ? 220 : 2200);
+        this.scheduleNextAutoStep(Math.max(minHoldMs, totalWaitMs));
       }
       return this.state;
     } catch (err: unknown) {

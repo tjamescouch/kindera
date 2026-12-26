@@ -14,10 +14,10 @@ import { bodyStream } from "../body-stream.js";
 import { inferAffect } from "../tools/affect-infer.js";
 import { findOutOfDictionaryTokens } from "./dictionary-guard.js";
 import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech-bridge.js";
+import { getSystemPrompt } from "./system-prompt-store.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
-const SYSTEM_PROMPT_31 = "You are Lily, you like to play.";
-const MAX_CHAT_WINDOW_CHARS = 6000;
+const MAX_CHAT_WINDOW_CHARS = 10000;
 
 interface SocialCircleSnapshot {
   friends: string[];
@@ -109,20 +109,39 @@ class DirectChatController {
   private modelLabel = "Biggest-Lily 943.41M";
   private preSleepCutoffIdx = 0;
 
-  /** Extract pre-sleep working chat turns for synaptic consolidation and flush them from future KV prompts! */
-  public flushContextForSleep(): string {
+  /** Snapshot active working chat turns for synaptic consolidation into weights WITHOUT flushing the KV window! */
+  public exportWorkingContextForSleep(): string {
     const activeSlice = this.turns.slice(this.preSleepCutoffIdx).filter((t) => t.speaker === "user" || t.speaker === "lily");
-    const evictedText = activeSlice
+    const workingText = activeSlice
       .map((t) => (t.speaker === "lily" ? `Lily said, "${t.text}"` : `"${t.text}" said James.`))
       .join("\n");
     this.turns.push({
       speaker: "system",
-      text: "🌙 Sleep Cycle Consolidated — pre-sleep working context saved into weights & flushed from active KV window.",
+      text: "🌙 Sleep Cycle Consolidated — pre-sleep working context saved into weights & disk (active KV window preserved).",
+      ts: Date.now(),
+    });
+    bodyStream.publishGame(this.getState());
+    return workingText;
+  }
+
+  /** Independently flush active working chat turns from future KV prompts without forcing sleep! */
+  public flushKvWindow(): number {
+    const activeCount = this.turns.slice(this.preSleepCutoffIdx).filter((t) => t.speaker === "user" || t.speaker === "lily").length;
+    this.turns.push({
+      speaker: "system",
+      text: "🧹 KV Window Flushed — short-term working prompt context cleared while weights remain intact.",
       ts: Date.now(),
     });
     this.preSleepCutoffIdx = this.turns.length;
     bodyStream.publishGame(this.getState());
-    return evictedText;
+    return activeCount;
+  }
+
+  /** Legacy combined helper (only used when explicitly requesting both export + KV flush). */
+  public flushContextForSleep(): string {
+    const txt = this.exportWorkingContextForSleep();
+    this.preSleepCutoffIdx = this.turns.length;
+    return txt;
   }
 
   public getState(): DirectChatState {
@@ -136,7 +155,7 @@ class DirectChatController {
       charCount,
       maxChars: MAX_CHAT_WINDOW_CHARS,
       feedbackScore: this.feedbackScore,
-      systemPrompt: SYSTEM_PROMPT_31,
+      systemPrompt: getSystemPrompt(),
       modelLabel: this.modelLabel,
       lastReply: lastLily ? lastLily.text : "",
     };
@@ -215,8 +234,9 @@ class DirectChatController {
       const socialSnap = readLiveSocialSnapshot();
       const friendsLine = `My family is Mom Clara, Dad Arthur, twin Sam, Nana Rose, Aunt Evelyn, Uncle Marcus, Cousins Maya and Leo, and Great-Uncle Tobias. Today my friends are ${socialSnap.friends.join(", ") || "Sam"}, and I am not friends with ${socialSnap.not_friends.join(", ") || "nobody"}.`;
 
+      const sysPromptNow = getSystemPrompt();
       const apiMessages: Array<{ role: string; content: string }> = [
-        { role: "system", content: SYSTEM_PROMPT_31 },
+        ...(sysPromptNow ? [{ role: "system", content: sysPromptNow }] : []),
         { role: "user", content: "Hi Lily! Remind me briefly about your family and friends today." },
         { role: "assistant", content: friendsLine },
       ];
@@ -290,21 +310,27 @@ class DirectChatController {
       }
       let repDelta: number | undefined;
       let oovNote = "";
-      const nonDictWords = findOutOfDictionaryTokens(reply, cleanUser);
-      if (nonDictWords.length > 0) {
-        const oovDelta = nonDictWords.length >= 2 ? -15 : -12;
-        const oovFactor = nonDictWords.length >= 2 ? 0.68 : 0.74;
+      const hasWords = /[A-Za-z]{2,}/.test(reply || "");
+      const nonDictWords = hasWords ? findOutOfDictionaryTokens(reply, cleanUser) : [];
+      if (!hasWords) {
+        repDelta = -25;
+        this.feedbackScore = Math.round((this.feedbackScore - 25) * 10) / 10;
+        oovNote = "⚠️ Silence foul (-25 pts / ×0.35 factor): empty or silent response penalized.";
+        void applyGameRewardWeightUpdate(-25, "__SILENCE__", 4.0e-4, "Hello! Let's talk and play together.", 0.35);
+      } else if (nonDictWords.length > 0) {
+        const oovDelta = nonDictWords.length >= 2 ? -22 : -18;
+        const oovFactor = nonDictWords.length >= 2 ? 0.42 : 0.52;
         repDelta = repDelta !== undefined ? Math.min(repDelta, oovDelta) : oovDelta;
         this.feedbackScore = Math.round((this.feedbackScore + oovDelta) * 10) / 10;
-        oovNote = `⚠️ Out-of-dictionary penalty (${oovDelta} pts / ×${oovFactor.toFixed(2)} factor): ${nonDictWords.map((w) => `'${w}'`).join(", ")} not in dictionary.`;
-        void applyGameRewardWeightUpdate(oovDelta, nonDictWords.join(" "), 3.5e-4, "", oovFactor);
+        oovNote = `⚠️ Out-of-dictionary foul (${oovDelta} pts / ×${oovFactor.toFixed(2)} factor): ${nonDictWords.map((w) => `'${w}'`).join(", ")} not in dictionary or Faker names.`;
+        void applyGameRewardWeightUpdate(oovDelta, nonDictWords.join(" "), 3.8e-4, "", oovFactor);
       }
-      if (repeatMatches > 0) {
-        const rPen = repeatMatches >= 2 ? -15 : -12;
-        const repFactor = repeatMatches >= 2 ? 0.68 : 0.74;
+      if (hasWords && repeatMatches > 0) {
+        const rPen = repeatMatches >= 2 ? -22 : -18;
+        const repFactor = repeatMatches >= 2 ? 0.42 : 0.52;
         repDelta = repDelta !== undefined ? Math.min(repDelta, rPen) : rPen;
         this.feedbackScore = Math.round((this.feedbackScore + rPen) * 10) / 10;
-        void applyGameRewardWeightUpdate(rPen, reply, 3.5e-4, "", repFactor);
+        void applyGameRewardWeightUpdate(rPen, reply, 3.8e-4, "", repFactor);
       }
 
       this.turns.push({ speaker: "lily", text: reply, ts: Date.now(), delta: repDelta });

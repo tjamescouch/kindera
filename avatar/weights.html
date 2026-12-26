@@ -579,6 +579,22 @@
   let wl = 0.0;
   let ww = 0.12;
   let wlSpanRef = 0.25; // dynamic slider reference span
+  let activePreset = "auto3"; // sticky selected preset ("auto3"|"core1"|"micro"|"full"|"pos"|"neg"|null for manual WW/WL)
+  let userPinnedPreset = false; // true once user explicitly clicks any preset button
+
+  function syncPresetButtonsUI() {
+    document.querySelectorAll("[data-preset]").forEach((btn) => {
+      btn.classList.toggle("active", activePreset !== null && btn.dataset.preset === activePreset);
+    });
+  }
+
+  function clearActivePresetForManualWindow() {
+    if (activePreset !== null || userPinnedPreset) {
+      activePreset = null;
+      userPinnedPreset = false;
+      syncPresetButtonsUI();
+    }
+  }
   let wwMinLog = Math.log(1e-7);
   let wwMaxLog = Math.log(4.0);
   let lutMode = "ct";
@@ -1223,27 +1239,30 @@
   }
 
   // --- Window Presets ------------------------------------------------------
-  function applyPreset(kind) {
+  function applyPreset(kind, fromUserClick = false) {
+    activePreset = kind || "auto3";
+    if (fromUserClick) userPinnedPreset = true;
+    syncPresetButtonsUI();
     if (!sliceMeta) return;
     const std = Math.max(1e-8, sliceMeta.std || 0.02);
     const mean = sliceMeta.mean || 0;
     const absMax = Math.max(1e-7, Math.abs(sliceMeta.min), Math.abs(sliceMeta.max));
-    if (kind === "auto3") {
+    if (activePreset === "auto3") {
       wl = Math.abs(mean) < std * 0.25 ? 0 : mean;
       ww = Math.max(1e-7, 6.0 * std);
-    } else if (kind === "core1") {
+    } else if (activePreset === "core1") {
       wl = 0;
       ww = Math.max(1e-7, 2.0 * std);
-    } else if (kind === "micro") {
+    } else if (activePreset === "micro") {
       wl = 0;
       ww = Math.max(1e-7, 0.30 * std);
-    } else if (kind === "full") {
+    } else if (activePreset === "full") {
       wl = 0;
       ww = Math.max(1e-7, 2.0 * absMax);
-    } else if (kind === "pos") {
+    } else if (activePreset === "pos") {
       wl = 1.5 * std;
       ww = Math.max(1e-7, 3.0 * std);
-    } else if (kind === "neg") {
+    } else if (activePreset === "neg") {
       wl = -1.5 * std;
       ww = Math.max(1e-7, 3.0 * std);
     }
@@ -1526,18 +1545,22 @@
 
       computeHistogram();
       if (opts.autoWindow || !Number.isFinite(ww) || ww <= 0) {
-        if (meta.std < 1e-10) {
+        if (opts.liveRefresh && activePreset === null) {
+          // User manually dialed custom WL/WW — never clobber manual windowing during live polling!
+        } else if (meta.std < 1e-10) {
           wl = 0.0;
           ww = meta.mode === "dw" ? 0.0002 : 0.05;
           wlSpanRef = ww * 2;
-        } else if (meta.is_activation && meta.name.endsWith(".attn") && meta.mode !== "dw") {
+          syncPresetButtonsUI();
+        } else if (!userPinnedPreset && meta.is_activation && meta.name.endsWith(".attn") && meta.mode !== "dw") {
           // Attention probabilities P[h,i,j] live in [0, 1] with a 1.0 BOS sink at col 0;
-          // window [0.00 .. 0.30] so off-diagonal token-to-token attention beams glow vividly!
+          // window [0.00 .. 0.30] unless the user explicitly pinned a radiology preset!
           wl = 0.14;
           ww = 0.30;
           wlSpanRef = 0.60;
+          syncPresetButtonsUI();
         } else {
-          applyPreset("auto3");
+          applyPreset(activePreset || "auto3", false);
         }
       }
       if (activePlane === "tri") {
@@ -1922,6 +1945,7 @@
       return;
     }
     if (dragMode === "window") {
+      clearActivePresetForManualWindow();
       const dx = e.clientX - dragStartX;
       const dy = e.clientY - dragStartY;
       // Exponential horizontal WW scaling + proportional vertical WL shift (classic PACS feel)
@@ -1999,6 +2023,7 @@
   // Histogram direct click/drag shifts WL
   let histDragging = false;
   function setWLFromHistEvent(e) {
+    clearActivePresetForManualWindow();
     const rect = histCv.getBoundingClientRect();
     const u = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
     wl = histMin + u * (histMax - histMin);
@@ -2011,32 +2036,38 @@
 
   // --- UI Control Bindings -------------------------------------------------
   wlSlider.addEventListener("input", () => {
+    clearActivePresetForManualWindow();
     wl = (Number(wlSlider.value) / 1000) * wlSpanRef;
     applyWindowToBitmap();
   });
   wlNum.addEventListener("change", () => {
+    clearActivePresetForManualWindow();
     wl = Number(wlNum.value) || 0;
     wlSpanRef = Math.max(wlSpanRef, Math.abs(wl) * 1.25);
     applyWindowToBitmap();
   });
   document.getElementById("btn-zero-wl").addEventListener("click", () => {
+    clearActivePresetForManualWindow();
     wl = 0;
     applyWindowToBitmap();
   });
 
   wwSlider.addEventListener("input", () => {
+    clearActivePresetForManualWindow();
     const t = Number(wwSlider.value) / 1000;
     ww = Math.exp(wwMinLog + t * (wwMaxLog - wwMinLog));
     applyWindowToBitmap();
   });
   wwNum.addEventListener("change", () => {
+    clearActivePresetForManualWindow();
     ww = Math.max(1e-9, Number(wwNum.value) || 0.05);
     applyWindowToBitmap();
   });
 
   document.querySelectorAll("[data-preset]").forEach((btn) => {
-    btn.addEventListener("click", () => applyPreset(btn.dataset.preset));
+    btn.addEventListener("click", () => applyPreset(btn.dataset.preset, true));
   });
+  syncPresetButtonsUI();
 
   document.getElementById("lut-select").addEventListener("change", (e) => {
     lutMode = e.target.value;
@@ -2194,7 +2225,11 @@
     liveFetchInFlight = true;
     try {
       const isAttnW = !!(curT && curT.is_activation && activeName.endsWith(".attn") && activeMode !== "dw");
-      await fetchActiveSlice({ resetCamera: false, autoWindow: !isAttnW && (activeMode === "dw" || !!(curT && curT.is_activation)) });
+      await fetchActiveSlice({
+        resetCamera: false,
+        autoWindow: userPinnedPreset || (!isAttnW && (activeMode === "dw" || !!(curT && curT.is_activation))),
+        liveRefresh: true,
+      });
       livePulseSeq++;
       if (hdrPulse) {
         hdrPulse.textContent = `● LIVE #${livePulseSeq}`;

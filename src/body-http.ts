@@ -25,6 +25,7 @@ import { arenaPlayer, type ArenaGameKey } from "./games/arena-player.js";
 import { chatPlayer } from "./games/chat-player.js";
 import { corpusPlayer, VALID_CORPUS_MODES, type CorpusModeKey } from "./games/corpus-player.js";
 import { fetchAndBroadcastMechInterp, resetLiveWeightsToAnchor } from "./games/mech-bridge.js";
+import { DEFAULT_SYSTEM_PROMPT, getSystemPrompt, resetSystemPrompt, setSystemPrompt } from "./games/system-prompt-store.js";
 import {
   detectMacVoice,
   resetBrowserVoiceClaimsIfNoClients,
@@ -40,6 +41,11 @@ const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const SERVER_BOOT_ID = String(Date.now());
 const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   "sam_and_lily",
+  "gt_coordination",
+  "gt_anticoordination",
+  "gt_stag_hunt",
+  "gt_iterated_pd",
+  "gt_ultimatum",
   "preschool_animals",
   "preschool_colors",
   "preschool_foods",
@@ -60,6 +66,7 @@ const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   "simple_negotiation",
 ]);
 let activeGameMode: "chat" | "zork" | ArenaGameKey | CorpusModeKey = "chat";
+bodyStream.setActiveModeFilter(activeGameMode);
 let forcedSleepActive = false;
 let forcedSleepWakeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -461,11 +468,12 @@ export function startBodyServer(port: number): void {
             VALID_CORPUS_MODES.has(mode as CorpusModeKey)
           ) {
             if (mode !== activeGameMode) {
-              // Quietly stop background auto-timers WITHOUT emitting stale Zork or old-game SSE frames!
+              // Lock SSE stream to the newly selected mode immediately so zero stale old-game packets can ever leak!
+              activeGameMode = mode as "chat" | "zork" | ArenaGameKey | CorpusModeKey;
+              bodyStream.setActiveModeFilter(activeGameMode);
               zorkPlayer.setAutoPlay(false, false);
               arenaPlayer.setAutoPlay(false, 600, false);
               corpusPlayer.stop();
-              activeGameMode = mode as "chat" | "zork" | ArenaGameKey | CorpusModeKey;
             }
           }
 
@@ -577,6 +585,60 @@ export function startBodyServer(port: number): void {
       return;
     }
 
+    if (url === "/system-prompt" && (req.method === "GET" || req.method === "POST")) {
+      if (req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: true, systemPrompt: getSystemPrompt(), defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT }));
+        return;
+      }
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 8192) req.destroy(); });
+      req.on("end", () => {
+        try {
+          const parsed = body.trim() ? JSON.parse(body) : {};
+          const updated = parsed?.reset
+            ? resetSystemPrompt()
+            : setSystemPrompt(typeof parsed?.systemPrompt === "string" ? parsed.systemPrompt : "");
+          bodyStream.publishGame(currentGameState());
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: true, systemPrompt: updated, defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT }));
+        } catch (err: unknown) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+        }
+      });
+      return;
+    }
+
+    if (url === "/context/flush" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 4096) req.destroy(); });
+      req.on("end", async () => {
+        try {
+          const flushedChatTurns = chatPlayer.flushKvWindow();
+          const flushedArenaTurns = await arenaPlayer.flushKvWindow();
+          const flushedZorkTurns = zorkPlayer.flushKvWindow();
+          const bbtBase = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+          let backendFlush: unknown = null;
+          try {
+            const upstream = await fetch(`${bbtBase}/context/flush`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ reason: "manual_flush_kv" }),
+              signal: AbortSignal.timeout(3000),
+            });
+            backendFlush = await upstream.json();
+          } catch { /* backend optional */ }
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: true, contextFlushed: true, flushedChatTurns, flushedArenaTurns, flushedZorkTurns, backendFlush }));
+        } catch (err: unknown) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+        }
+      });
+      return;
+    }
+
     if (url === "/sleep" && (req.method === "GET" || req.method === "POST")) {
       if (req.method === "GET") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -589,20 +651,21 @@ export function startBodyServer(port: number): void {
         try {
           const parsed = body.trim() ? JSON.parse(body) : {};
           const wantSleep = typeof parsed.sleep === "boolean" ? parsed.sleep : !forcedSleepActive;
+          const wantFlushKv = Boolean(parsed.flushKv);
           forcedSleepActive = wantSleep;
           if (forcedSleepWakeTimer) {
             clearTimeout(forcedSleepWakeTimer);
             forcedSleepWakeTimer = null;
           }
-          let flushedEvictedText = "";
+          let workingContextText = "";
           if (wantSleep) {
             zorkPlayer.setAutoPlay(false);
             arenaPlayer.setAutoPlay(false);
             heartbeat.configure(false);
-            // Consolidate & FLUSH active short-term context across Chat and Arena before sleeping so post-sleep prompts start clean!
-            const chatEv = chatPlayer.flushContextForSleep();
-            const arenaEv = await arenaPlayer.flushContextForSleep();
-            flushedEvictedText = [chatEv, arenaEv].filter(Boolean).join("\n").trim();
+            // Consolidate pre-sleep working context into weights & disk WITHOUT flushing KV unless explicitly requested!
+            const chatEv = wantFlushKv ? chatPlayer.flushContextForSleep() : chatPlayer.exportWorkingContextForSleep();
+            const arenaEv = wantFlushKv ? await arenaPlayer.flushContextForSleep() : await arenaPlayer.exportWorkingContextForSleep();
+            workingContextText = [chatEv, arenaEv].filter(Boolean).join("\n").trim();
             bodyStream.publish({
               t: Date.now(),
               idle: true,
@@ -657,15 +720,16 @@ export function startBodyServer(port: number): void {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 sleep: wantSleep,
-                evicted_text: wantSleep ? flushedEvictedText : "",
+                evicted_text: wantSleep ? workingContextText : "",
                 reason: "manual_force_sleep",
+                flush_kv: wantFlushKv,
               }),
               signal: AbortSignal.timeout(4000),
             });
             consolidation = await upstream.json();
           } catch { /* backend optional */ }
           res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-          res.end(JSON.stringify({ ok: true, sleeping: forcedSleepActive, contextFlushed: wantSleep, consolidation }));
+          res.end(JSON.stringify({ ok: true, sleeping: forcedSleepActive, contextFlushed: wantSleep && wantFlushKv, consolidation }));
         } catch (err: unknown) {
           res.writeHead(400, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
