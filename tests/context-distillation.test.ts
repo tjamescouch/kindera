@@ -38,6 +38,12 @@ test("Dashboard preserves large Zip counts (up to 1,000,000), allows T=0.00 gree
   assert.ok(html.includes(".rl-chip.neg.dominant"));
   assert.ok(html.includes('stripEl.classList.toggle("pos-dominant", posDominant)'));
   assert.ok(html.includes('stripEl.classList.toggle("neg-dominant", negDominant)'));
+
+  // 6. Web Audio game-show right-answer chime & wrong-answer "ERRR!" buzzer SFX wired to live turns
+  assert.ok(html.includes("function playGameShowSfx(kind)"));
+  assert.ok(html.includes("function maybePlayArenaOutcomeSfx(st, gk)"));
+  assert.ok(html.includes('playGameShowSfx("wrong")'));
+  assert.ok(html.includes('playGameShowSfx("correct")'));
 });
 
 test("DirectChatController avoids overflowing L=128 KV window with static family primer on non-family turns", () => {
