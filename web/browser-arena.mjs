@@ -124,7 +124,7 @@ export const CONCISE_WORD_BUDGETS = {
   preschool_colors: 3,
   preschool_foods: 3,
   preschool_things: 3,
-  word_count: 3,
+  word_count: 4,
   synonyms_antonyms: 4,
   vocab_puzzle: 3,
   math_puzzle: 4,

@@ -98,7 +98,7 @@ test("Pure-browser Kindera WebGPU runtime: BPE, NPZ streaming, sel2metal WGSL sh
   });
   assert.equal(arenaMod.inferBodyGestureFromUtterance("I raise my right hand!"), "raise_right_hand");
   assert.equal(arenaMod.inferBodyGestureFromUtterance("I stay still because Simon did not say!"), "hold_still");
-  assert.equal(arenaMod.computeExtraWordPenalty("repeat_first_word", "goodbye extra extra").penalty, 2);
+  assert.equal(arenaMod.computeExtraWordPenalty("repeat_first_word", "goodbye extra extra").penalty, 4);
   assert.equal(arenaMod.computeConsolationBonus("repeat_first_word", "pebble").bonus, 4);
 
   const zippedSimon = await coord.turboZipArena(25, "simon_says_body");

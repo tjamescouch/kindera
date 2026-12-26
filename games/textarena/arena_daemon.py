@@ -7173,7 +7173,7 @@ class LiveArenaSession:
             concise_budgets = {
                 "repeat_first_word": 1, "repeat_last_word": 1, "repeat_any_word": 1,
                 "preschool_animals": 3, "preschool_colors": 3, "preschool_foods": 3, "preschool_things": 3,
-                "word_count": 3, "vocab_puzzle": 3, "synonyms_antonyms": 4, "math_puzzle": 4,
+                "word_count": 4, "vocab_puzzle": 3, "synonyms_antonyms": 4, "math_puzzle": 4,
                 "word_bag": 5, "simon_says_body": 8,
                 "gt_coordination": 9, "gt_anticoordination": 9,
                 "gt_stag_hunt": 9, "gt_iterated_pd": 9, "gt_ultimatum": 9,
