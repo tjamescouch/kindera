@@ -34,7 +34,6 @@ import {
   synthesizeLocalWav,
 } from "./local-voice.js";
 import { EyeStore } from "./vision/eye.js";
-import { heartbeat } from "./heartbeat.js";
 import { Logger } from "./logger.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
@@ -288,7 +287,6 @@ export function startBodyServer(port: number): void {
       res.end(JSON.stringify({
         bootId: SERVER_BOOT_ID,
         avatarModel,
-        heartbeat: heartbeat.status(),
         localTtsAvailable: !!detectMacVoice(),
         voiceName: detectMacVoice() || null,
         refereeMuted: bodyStream.isRefereeMuted(),
@@ -661,7 +659,6 @@ export function startBodyServer(port: number): void {
           if (wantSleep) {
             zorkPlayer.setAutoPlay(false);
             arenaPlayer.setAutoPlay(false);
-            heartbeat.configure(false);
             // Consolidate pre-sleep working context into weights & disk WITHOUT flushing KV unless explicitly requested!
             const chatEv = wantFlushKv ? chatPlayer.flushContextForSleep() : chatPlayer.exportWorkingContextForSleep();
             const arenaEv = wantFlushKv ? await arenaPlayer.flushContextForSleep() : await arenaPlayer.exportWorkingContextForSleep();
@@ -733,26 +730,6 @@ export function startBodyServer(port: number): void {
         } catch (err: unknown) {
           res.writeHead(400, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
-        }
-      });
-      return;
-    }
-
-    // Heartbeat — the page's checkbox toggles periodic "." pulses into her turn
-    // loop (see src/heartbeat.ts). Default off; state lives in this process only.
-    if (url === "/heartbeat" && req.method === "POST") {
-      let body = "";
-      req.on("data", (c: Buffer) => { body += c; if (body.length > 4096) req.destroy(); });
-      req.on("end", () => {
-        try {
-          const { enabled, periodMs } = JSON.parse(body);
-          heartbeat.configure(!!enabled, typeof periodMs === "number" ? periodMs : undefined);
-          Logger.info(`[heartbeat] ${heartbeat.status().enabled ? "on" : "off"} (${heartbeat.status().periodMs / 1000}s)`);
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify(heartbeat.status()));
-        } catch {
-          res.writeHead(400, { "Content-Type": "text/plain" });
-          res.end("bad request");
         }
       });
       return;
