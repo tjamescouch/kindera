@@ -150,13 +150,16 @@ def eval_heldout_nll_and_entropy(
     *,
     w2_overrides: Dict[int, np.ndarray] | None = None,
     wo_override: np.ndarray | None = None,
-) -> Tuple[float, float]:
+    temperature: float = 1.0,
+) -> Tuple[float, float, np.ndarray]:
     total_nll = 0.0
     total_ent = 0.0
     total_tok = 0
+    inv_t = 1.0 / max(1e-4, float(temperature))
+    per_passage_nll: List[float] = []
     for ids in passages_ids:
         logits_seq, _, _ = forward_full(params, spec, ids, w2_overrides=w2_overrides, wo_override=wo_override)
-        lg = logits_seq[:-1].astype(np.float64)
+        lg = logits_seq[:-1].astype(np.float64) * inv_t
         tgts = ids[1:]
         mx = np.max(lg, axis=-1, keepdims=True)
         ex = np.exp(lg - mx)
@@ -165,10 +168,42 @@ def eval_heldout_nll_and_entropy(
         probs = ex / se
         nll = -log_probs[np.arange(tgts.shape[0]), tgts]
         ent = -np.sum(probs * log_probs, axis=-1)
+        per_passage_nll.append(float(np.mean(nll)))
         total_nll += float(np.sum(nll))
         total_ent += float(np.sum(ent))
         total_tok += int(tgts.shape[0])
-    return total_nll / max(1, total_tok), total_ent / max(1, total_tok)
+    return total_nll / max(1, total_tok), total_ent / max(1, total_tok), np.asarray(per_passage_nll, dtype=np.float64)
+
+
+def match_temperature_to_entropy(
+    params: Dict[str, np.ndarray],
+    spec: Dict[str, int],
+    passages_ids: List[np.ndarray],
+    target_entropy: float,
+) -> Tuple[float, float, np.ndarray]:
+    """Find plain logit temperature T matching `target_entropy` on unmodified weights."""
+    lo, hi = 0.5, 2.5
+    for _ in range(24):
+        mid = 0.5 * (lo + hi)
+        _, ent_m, _ = eval_heldout_nll_and_entropy(params, spec, passages_ids, temperature=mid)
+        if ent_m < target_entropy:
+            lo = mid
+        else:
+            hi = mid
+    best_t = 0.5 * (lo + hi)
+    nll_t, _, pass_t = eval_heldout_nll_and_entropy(params, spec, passages_ids, temperature=best_t)
+    return best_t, nll_t, pass_t
+
+
+def paired_bootstrap_ci95(diff_per_window: np.ndarray, n_boot: int = 2000, seed: int = 7) -> List[float]:
+    rng = np.random.default_rng(seed)
+    n = int(diff_per_window.size)
+    if n <= 1:
+        v = round(float(np.mean(diff_per_window)), 5)
+        return [v, v]
+    idx = rng.integers(0, n, size=(n_boot, n))
+    means = np.mean(diff_per_window[idx], axis=1)
+    return [round(float(np.percentile(means, 2.5)), 5), round(float(np.percentile(means, 97.5)), 5)]
 
 
 def find_concept_token_ids(bpe: StandaloneBPE, words: List[str]) -> List[Tuple[str, int]]:
@@ -382,7 +417,18 @@ def run_study_for_model(label: str, npz_path: Path, bpe: StandaloneBPE, n_null_t
         '"The old lighthouse stood on the rocky cliff so ships could find the safe harbor at night." said Sam.\n"Its bright lamp shone across the dark waves." said Lily.',
     ]
     heldout_ids = [np.asarray(bpe.encode(t)[-min(112, spec["cal_L"] - 2) :], dtype=np.int64) for t in heldout_texts]
-    base_nll, base_ent = eval_heldout_nll_and_entropy(params, spec, heldout_ids)
+    base_nll, base_ent, base_pass_nll = eval_heldout_nll_and_entropy(params, spec, heldout_ids)
+
+    hold_bin = Path("/Users/jamescouch/dev/bigbabytalk/artifacts/ts_bpe_full/hold.u16.bin")
+    locked_hold_ids: List[np.ndarray] = []
+    if hold_bin.is_file():
+        raw_u16 = np.fromfile(hold_bin, dtype=np.uint16)
+        for idx_w in range(40):
+            off = idx_w * 256
+            if off + 101 <= raw_u16.size:
+                locked_hold_ids.append(np.asarray(raw_u16[off : off + 101], dtype=np.int64))
+    eval_windows = locked_hold_ids if locked_hold_ids else heldout_ids
+    cal_base_nll, cal_base_ent, cal_base_pass = eval_heldout_nll_and_entropy(params, spec, eval_windows)
 
     concepts = {
         "castle_dragon": {
@@ -437,11 +483,11 @@ def run_study_for_model(label: str, npz_path: Path, bpe: StandaloneBPE, n_null_t
         wo_ov, wo_dnorm = build_wo_override(params, p_cd["nf_c"], p_cd["nf_b"], tau, gain)
 
         pure_ffn_sc = measure_novel_prompt_concept_logprob(params, spec, bpe, cd_prompts, cd_targets, w2_overrides=ffn_ov)
-        pure_ffn_nll, _ = eval_heldout_nll_and_entropy(params, spec, heldout_ids, w2_overrides=ffn_ov)
+        pure_ffn_nll, _, _ = eval_heldout_nll_and_entropy(params, spec, heldout_ids, w2_overrides=ffn_ov)
 
         pure_wo_sc = measure_novel_prompt_concept_logprob(params, spec, bpe, cd_prompts, cd_targets, wo_override=wo_ov)
         joint_sc = measure_novel_prompt_concept_logprob(params, spec, bpe, cd_prompts, cd_targets, w2_overrides=ffn_ov, wo_override=wo_ov)
-        joint_nll, _ = eval_heldout_nll_and_entropy(params, spec, heldout_ids, w2_overrides=ffn_ov, wo_override=wo_ov)
+        joint_nll, _, _ = eval_heldout_nll_and_entropy(params, spec, heldout_ids, w2_overrides=ffn_ov, wo_override=wo_ov)
 
         # Matched Random-Neuron Null Distribution (pure FFN-only, identical column count per layer!)
         null_dlogprobs: List[float] = []
@@ -449,7 +495,7 @@ def run_study_for_model(label: str, npz_path: Path, bpe: StandaloneBPE, n_null_t
         for _ in range(n_null_trials):
             r_ov, _, _ = build_ffn_overrides(params, p_cd["per_layer_selected"], tau, gain, rng=rng)
             r_sc = measure_novel_prompt_concept_logprob(params, spec, bpe, cd_prompts, cd_targets, w2_overrides=r_ov)
-            r_nll, _ = eval_heldout_nll_and_entropy(params, spec, heldout_ids, w2_overrides=r_ov)
+            r_nll, _, _ = eval_heldout_nll_and_entropy(params, spec, heldout_ids, w2_overrides=r_ov)
             null_dlogprobs.append(r_sc["mean_logprob"] - cd_base["mean_logprob"])
             null_dnlls.append(r_nll - base_nll)
 
@@ -535,7 +581,8 @@ def run_study_for_model(label: str, npz_path: Path, bpe: StandaloneBPE, n_null_t
             std_b = float(np.std(orig)) or 1e-6
             zero_frac_sum += float(np.mean(np.abs(fil) < 0.1 * std_b)) * 100.0
             cos_sum += float(np.dot(orig.ravel(), fil.ravel()) / max(1e-12, float(np.linalg.norm(orig) * np.linalg.norm(fil))))
-        nll_f, ent_f = eval_heldout_nll_and_entropy(params, spec, heldout_ids, w2_overrides=ov_all)
+        nll_f, ent_f, pass_f = eval_heldout_nll_and_entropy(params, spec, eval_windows, w2_overrides=ov_all)
+        t_match, nll_tmatch, pass_tmatch = match_temperature_to_entropy(params, spec, eval_windows, ent_f)
         filter_sweeps.append({
             "label": f_label,
             "filter": f_kind,
@@ -543,10 +590,31 @@ def run_study_for_model(label: str, npz_path: Path, bpe: StandaloneBPE, n_null_t
             "mean_cos_to_anchor": round(cos_sum / spec["NL"], 5),
             "near_zero_pct": round(zero_frac_sum / spec["NL"], 2),
             "heldout_nll": round(nll_f, 5),
-            "delta_nll": round(nll_f - base_nll, 5),
+            "delta_nll": round(nll_f - cal_base_nll, 5),
+            "ci95_vs_base": paired_bootstrap_ci95(pass_f - cal_base_pass)[:2],
             "mean_entropy_nats": round(ent_f, 4),
-            "delta_entropy_nats": round(ent_f - base_ent, 4),
+            "matched_temp_T": round(t_match, 4),
+            "matched_temp_nll": round(nll_tmatch, 5),
+            "filter_minus_matched_temp_nll": round(nll_f - nll_tmatch, 5),
+            "ci95_vs_matched_temp": paired_bootstrap_ci95(pass_f - pass_tmatch)[:2],
         })
+
+    genre_probes = {
+        c_key: probe_concept(params, spec, bpe, c_cfg["probe_prompt"], baseline="Once upon a time, the traveler walked quietly down the village road.", tau=tau)
+        for c_key, c_cfg in concepts.items()
+    }
+    genre_dissoc: Dict[str, Dict[str, float]] = {}
+    for src_key in concepts:
+        for mode_p, g_val in [("ablate", -1.0), ("boost", 1.0)]:
+            ov_g, _, _ = build_ffn_overrides(params, genre_probes[src_key]["per_layer_selected"], tau, g_val)
+            genre_dissoc[f"{mode_p}_{src_key}_ffn_only"] = {
+                ek: round(
+                    measure_novel_prompt_concept_logprob(params, spec, bpe, ec["novel_eval_prompts"], concept_targets[ek], w2_overrides=ov_g)["mean_logprob"]
+                    - baseline_scores[ek]["mean_logprob"],
+                    5,
+                )
+                for ek, ec in concepts.items()
+            }
 
     return {
         "model_label": label,
@@ -568,6 +636,10 @@ def run_study_for_model(label: str, npz_path: Path, bpe: StandaloneBPE, n_null_t
         },
         "causal_decomposition_castle_dragon": decomp,
         "cross_concept_double_dissociation_ffn_only_dlogprob": dissociation_matrix,
+        "cross_concept_genre_matched_baseline_ffn_only_dlogprob": genre_dissoc,
+        "calibrated_eval_tokens": int(sum(len(w) - 1 for w in eval_windows)),
+        "calibrated_baseline_nll": round(cal_base_nll, 5),
+        "calibrated_baseline_entropy": round(cal_base_ent, 4),
         "weight_filter_sweeps_all_ffn_w2": filter_sweeps,
     }
 
