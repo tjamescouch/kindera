@@ -67,7 +67,19 @@ sess.step_match(user_hint="unfair")
 u2 = sess.step_match(lily_utterance="I reject a zero coin offer!")
 assert u2["score_delta"] == 12, f"expected +12 unfair reject, got {u2}"
 
-# 6. Fast Turbo Zip across all 5 game theory modes
+# 6. Repeated silence fouls apply both ×0.35 scaling and -25 flat floor with no +10 clamp (strictly goes negative!)
+sess_sil = mod.LiveArenaSession()
+pts_seq = [100.0]
+for _ in range(3):
+    sess_sil.start_match("gt_coordination")
+    sess_sil.step_match()
+    s_foul = sess_sil.step_match(lily_utterance="")
+    assert s_foul["score_delta"] == -25 and abs(s_foul["score_factor"] - 0.35) < 1e-4
+    pts_seq.append(s_foul["stats"]["score_points"])
+assert pts_seq[1] < pts_seq[0] and pts_seq[2] < pts_seq[1] and pts_seq[3] < pts_seq[2], f"monotonic drop failed: {pts_seq}"
+assert pts_seq[3] < 0, f"expected negative score after 3 silence fouls without +10 floor, got {pts_seq}"
+
+# 7. Fast Turbo Zip across all 5 game theory modes
 for gk in ("gt_coordination", "gt_anticoordination", "gt_stag_hunt", "gt_iterated_pd", "gt_ultimatum"):
     sess.start_match(gk)
     z = sess.turbo_zip(12)

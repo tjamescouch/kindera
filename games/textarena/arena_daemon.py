@@ -1175,7 +1175,7 @@ def _neural_seeded_agent_line_8421(
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=7.5) as resp:
+        with urllib.request.urlopen(req, timeout=18.0) as resp:
             out = json.loads(resp.read().decode("utf-8"))
             raw = str(out.get("choices", [{}])[0].get("message", {}).get("content", ""))
             cleaned = _clean_single_agent_sentence(raw, max_words=max_words)
@@ -5976,6 +5976,7 @@ class LiveArenaSession:
                 "losses": 0,
                 "score_points": 100.0,
                 "net_points": 100.0,
+                "signed_points": 0.0,
                 "mult_factor": 1.0,
                 "last_factor": 1.0,
                 "penalties": 0,
@@ -6612,13 +6613,23 @@ class LiveArenaSession:
                 worst_pen = min(bleed_pen, mismatch_pen, -10)
                 delta = min(delta, worst_pen)
 
-        # Multiplicative Point Factor accounting (`100.0` base; applies to BOTH Lily AND unhelpful Sam/Twin sharing the 943.41M brain!)
+        # Hybrid Multiplicative + Signed-Delta Point Accounting (zero +10.0 clamping trap; applies to BOTH Lily AND Sam/Twin!)
         turn_factor = _delta_to_mult_factor(delta) if spk_tag in ("lily", "sam", "twin") else 1.0
         if spk_tag in ("lily", "sam", "twin") and delta != 0:
             prev_pts = float(self.turbo_stats.get("score_points", 100.0))
-            new_pts = round(max(10.0, min(1_000_000.0, prev_pts * turn_factor)), 1)
+            if delta < 0:
+                new_pts = round(
+                    min(prev_pts + float(delta), prev_pts * turn_factor) if prev_pts > 0.0 else (prev_pts + float(delta)),
+                    1,
+                )
+            else:
+                new_pts = round(
+                    min(1_000_000.0, max(prev_pts + float(delta), prev_pts * turn_factor) if prev_pts > 0.0 else (prev_pts + float(delta))),
+                    1,
+                )
             self.turbo_stats["score_points"] = new_pts
             self.turbo_stats["net_points"] = new_pts
+            self.turbo_stats["signed_points"] = round(float(self.turbo_stats.get("signed_points", 0.0)) + float(delta), 1)
             self.turbo_stats["mult_factor"] = round(new_pts / 100.0, 3)
             self.turbo_stats["last_factor"] = turn_factor
             if turn_factor < 1.0:

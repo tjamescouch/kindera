@@ -2895,9 +2895,11 @@ function renderArenaState(st) {
   zRoom.textContent = `${icon} ` + (st.room || "Arena");
   const stats = st.stats || {};
   const winPct = stats.episodes_zipped > 0 ? ((100 * stats.wins) / stats.episodes_zipped).toFixed(0) + "% win" : "0 games";
-  const curPts = Number(stats.score_points ?? stats.net_points ?? 100).toFixed(1);
-  const multF = Number(stats.mult_factor ?? (Number(curPts) / 100)).toFixed(2);
-  zScore.textContent = `★ ${curPts} pts (×${multF} · ${winPct})`;
+  const curPtsNum = Number(stats.score_points ?? stats.net_points ?? 100);
+  const curPts = curPtsNum.toFixed(1);
+  const signedNet = Number(stats.signed_points ?? (curPtsNum - 100));
+  const signedStr = signedNet >= 0 ? `+${signedNet.toFixed(0)}` : `${signedNet.toFixed(0)}`;
+  zScore.textContent = `★ ${curPts} pts (Net ${signedStr} · ${winPct})`;
   zMoves.textContent = `Zipped: ${stats.episodes_zipped ?? 0} · BPE: ${stats.saved_bpe_trajectories ?? 0}`;
 
   if (st.lastTurboSummary) {
@@ -2931,11 +2933,12 @@ function renderArenaState(st) {
     if (t.name === "Round Divider") {
       return `<div class="z-round-div">${escapeHtml(t.text)}</div>`;
     }
-    const f = typeof t.factor === "number" ? t.factor : (Number(t.delta || 0) > 0 ? 1.25 : Number(t.delta || 0) < 0 ? 0.80 : 1.0);
-    const badge = f > 1.001
-      ? `<span class="z-delta">×${f.toFixed(2)} GAIN!</span>`
-      : f < 0.999
-        ? `<span class="z-delta neg">×${f.toFixed(2)} FACTOR</span>`
+    const dNum = Number(t.delta || 0);
+    const f = typeof t.factor === "number" ? t.factor : (dNum > 0 ? 1.25 : dNum < 0 ? 0.80 : 1.0);
+    const badge = (dNum > 0 || f > 1.001)
+      ? `<span class="z-delta">${dNum > 0 ? `+${dNum} pts · ` : ""}×${f.toFixed(2)}</span>`
+      : (dNum < 0 || f < 0.999)
+        ? `<span class="z-delta neg">${dNum < 0 ? `${dNum} pts · ` : ""}×${f.toFixed(2)}</span>`
         : "";
     if (t.speaker === "lily") {
       return `<div class="z-entry"><div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div></div>`;

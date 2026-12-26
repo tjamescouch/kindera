@@ -836,7 +836,7 @@ class ArenaGameController {
 
     const ctrl = new AbortController();
     this.stepAbort = ctrl;
-    const timeoutTimer = setTimeout(() => ctrl.abort(), 14000);
+    const timeoutTimer = setTimeout(() => ctrl.abort(), 26000);
     timeoutTimer.unref?.();
     try {
       const resp = await fetch(`${baseUrl}/chat/completions`, {
@@ -965,13 +965,13 @@ class ArenaGameController {
           .replace(/\s+/g, " ")
           .trim();
       }
+      return "__SERVER_TIMEOUT__";
     } catch {
-      // Fallback to daemon's pragmatic line if server is offline or aborted by turboZip
+      return "__SERVER_TIMEOUT__";
     } finally {
       clearTimeout(timeoutTimer);
       if (this.stepAbort === ctrl) this.stepAbort = null;
     }
-    return "";
   }
 
   /** Step one voiced turn (Sam in `Reed`, Lily in `Ava (Premium)` + 3D lip-sync, Referee in `Daniel`). */
@@ -979,7 +979,7 @@ class ArenaGameController {
     if (this.zipping) {
       return this.state;
     }
-    if (this.stepping && Date.now() - this.stepStartedAt < 10000) {
+    if (this.stepping && Date.now() - this.stepStartedAt < 27000) {
       if (this.state.autoPlaying) {
         this.scheduleNextAutoStep(900);
       }
@@ -1017,6 +1017,26 @@ class ArenaGameController {
         lilyUtterance = await this.generateBiggerLilyLine(userHint);
       }
       if (this.matchGeneration !== stepGen || this.state.gameKey !== stepKey) {
+        return this.state;
+      }
+      if (lilyUtterance === "__SERVER_TIMEOUT__") {
+        // Server or GPU was busy (e.g., Metal DiLoCo step) — NEVER misclassify a timeout as a silent-turn weight foul!
+        this.state.thinking = false;
+        const lastEntry = this.state.transcript[this.state.transcript.length - 1];
+        const retryMsg = "⏳ Model backend busy during GPU meshing — retrying Lily's turn with 0 penalty.";
+        if (!lastEntry || lastEntry.text !== retryMsg) {
+          this.state.transcript.push({
+            speaker: "narrator",
+            name: "Referee",
+            text: retryMsg,
+            delta: 0,
+            factor: 1.0,
+          });
+        }
+        this.emitState();
+        if (this.state.autoPlaying) {
+          this.scheduleNextAutoStep(1200);
+        }
         return this.state;
       }
 
