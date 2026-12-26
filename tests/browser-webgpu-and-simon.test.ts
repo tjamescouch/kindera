@@ -82,10 +82,11 @@ test("Pure-browser Kindera WebGPU runtime: BPE, NPZ streaming, sel2metal WGSL sh
   assert.ok(zippedSimon.stats.episodes_zipped >= 25);
   assert.ok(lastGesture.length > 0 || coord.bodyPostureKey.length > 0);
 
-  // 6. Verify static `web/index.html` & `web/weights.html` exist with boot interceptor
+  // 6. Verify static `web/index.html` & `web/weights.html` exist with boot interceptor & Connect-the-Dots tracer
   assert.ok(existsSync(join(rootDir, "web", "index.html")));
   assert.ok(existsSync(join(rootDir, "web", "weights.html")));
   assert.ok(readFileSync(join(rootDir, "web", "index.html"), "utf-8").includes("bootKinderaInBrowser"));
+  assert.ok(readFileSync(join(rootDir, "web", "weights.html"), "utf-8").includes("buildCircuitConstellation"));
 
   // 7. Verify Python arena_daemon.py Simon Says Body + Extra-Word Penalty + Consolation Prize
   const daemonPy = join(rootDir, "games", "textarena", "arena_daemon.py");

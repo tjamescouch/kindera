@@ -83,6 +83,19 @@
     background: rgba(248,113,113,.24); color: #fecaca; border-color: var(--crimson);
     box-shadow: 0 0 10px rgba(248,113,113,.28);
   }
+  .btn.connect-active {
+    background: rgba(251,191,36,.24); color: #fef08a; border-color: var(--amber);
+    box-shadow: 0 0 10px rgba(251,191,36,.30);
+  }
+  .dot-node-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    padding: 3px 6px; border-radius: 4px; cursor: pointer; font-size: 10.2px;
+    border: 1px solid rgba(36,75,102,.45); background: rgba(4,10,16,.75);
+    margin-bottom: 3px;
+  }
+  .dot-node-item:hover {
+    border-color: var(--amber); background: rgba(251,191,36,.10);
+  }
   #viewport-wrap.brush-active {
     cursor: none;
   }
@@ -352,7 +365,8 @@
 
       <div class="ctrl-grp">
         <span class="ctrl-lbl">Edit</span>
-        <button class="btn active" data-tool="pan" style="padding:2px 7px" title="Pan viewport (P)">🖐 Pan</button>
+        <button class="btn active" data-tool="pan" style="padding:2px 7px" title="Pan viewport or click any weight cell to connect the dots (P)">🖐 Pan</button>
+        <button class="btn" data-tool="connect" style="padding:2px 7px" title="Click or scrub any weight cell to connect the dots across co-activated synapses (C)">🕸️ Connect</button>
         <button class="btn" data-tool="excite" style="padding:2px 7px" title="Paint excitatory (+Δ) stimulus onto weights or activations (E)">➕ Excite</button>
         <button class="btn" data-tool="inhibit" style="padding:2px 7px" title="Paint inhibitory (−Δ) suppression onto weights or activations (I)">➖ Inhibit</button>
       </div>
@@ -402,10 +416,11 @@
       <button class="btn" id="btn-revert-tensor" style="padding:1px 6px;font-size:10px" title="Revert active tensor back to original checkpoint weights">↺ Revert</button>
     </div>
     <div class="r-block" style="background:rgba(8,18,27,.72)">
-      <div style="display:grid;grid-template-columns:1fr 1.15fr 1.15fr;gap:5px;margin-bottom:9px">
-        <button class="btn active" data-tool="pan" style="justify-content:center">🖐 Pan</button>
-        <button class="btn" data-tool="excite" style="justify-content:center">➕ Excite</button>
-        <button class="btn" data-tool="inhibit" style="justify-content:center">➖ Inhibit</button>
+      <div style="display:grid;grid-template-columns:1fr 1.15fr 1.1fr 1.1fr;gap:4px;margin-bottom:9px">
+        <button class="btn active" data-tool="pan" style="justify-content:center;padding:4px 5px">🖐 Pan</button>
+        <button class="btn" data-tool="connect" style="justify-content:center;padding:4px 5px">🕸️ Dots</button>
+        <button class="btn" data-tool="excite" style="justify-content:center;padding:4px 5px">➕ Excite</button>
+        <button class="btn" data-tool="inhibit" style="justify-content:center;padding:4px 5px">➖ Inhibit</button>
       </div>
 
       <div class="wl-row">
@@ -432,8 +447,26 @@
         <span id="brush-edit-badge" style="font-size:10px;color:var(--muted);white-space:nowrap">‖ΔW‖₂: 0.0000</span>
       </div>
       <div style="font-size:9.8px;color:var(--muted);margin-top:5px">
-        Keys: <b>E</b> Excite · <b>I</b> Inhibit · <b>P</b> Pan · <b>Alt</b> flips ± · <b>Space</b> pans
+        Keys: <b>C</b> Connect Dots · <b>E</b> Excite · <b>I</b> Inhibit · <b>P</b> Pan · <b>Click</b> matrix cell traces circuit
       </div>
+    </div>
+
+    <div class="sec-hdr" style="color:#fde68a">
+      <span>🕸️ Connect-the-Dots · Circuit Trace</span>
+      <button class="btn" id="btn-clear-dots" style="padding:1px 6px;font-size:10px" title="Clear pinned circuit constellation (Esc)">✕ Clear</button>
+    </div>
+    <div class="r-block" style="background:rgba(12,18,26,.82)">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
+        <span style="font-size:10.5px;color:var(--muted)">Top-<b id="dots-k-lbl" style="color:#fde68a">8</b> Synapses</span>
+        <input id="dots-k-slider" type="range" min="3" max="20" step="1" value="8" style="flex:1" />
+        <label style="display:flex;align-items:center;gap:3px;font-size:10.5px;cursor:pointer;color:#bae6fd" title="Draw 2nd-hop cross-synapse & cosine-twin bridges">
+          <input type="checkbox" id="dots-2hop-chk" checked /> 2-Hop Web
+        </label>
+      </div>
+      <div id="dots-summary" style="font-size:10.5px;color:var(--muted);margin-bottom:5px">
+        Click any weight cell on the matrix to connect its strongest fan-in, fan-out, and 2-hop co-activated synapses.
+      </div>
+      <div id="dots-node-list" style="max-height:132px;overflow-y:auto"></div>
     </div>
 
     <div class="sec-hdr">
@@ -632,7 +665,10 @@
   let hoverClientY = -1;
 
   // --- Neural Brush (Excitatory / Inhibitory Live Tensor Editor) -----------
-  let brushTool = "pan"; // "pan" | "excite" | "inhibit"
+  let brushTool = "pan"; // "pan" | "connect" | "excite" | "inhibit"
+  let circuitGraph = null; // { r0, c0, val0, z0, fanOut: [], fanIn: [], crossBridges: [], twinNodes: [] }
+  let circuitTopK = 8;
+  let circuitShow2Hop = true;
   let brushRadius = 28;  // screen-normalized voxel radius (1..256)
   let brushIntensitySigma = 0.45; // multiple of tensor std (0.02..3.00)
   let brushFalloff = "smooth"; // "smooth" | "hard"
@@ -961,7 +997,16 @@
         `SAGITTAL (ZX) · Row Y=${effY} [${sagMeta ? sagMeta.rows : 24}L×${sagMeta ? sagMeta.cols : "—"}]`,
         curLayer, -1, -1
       );
-      if (brushTool !== "pan" && !spaceHeld && hoverClientX >= 0 && hoverClientY >= 0) {
+      if (triBoxes.axial && circuitGraph) {
+        drawCircuitConstellationOnBox(
+          ctCtx,
+          triBoxes.axial.dx,
+          triBoxes.axial.dy,
+          triBoxes.axial.dw / Math.max(1, triBoxes.axial.cols),
+          triBoxes.axial.dh / Math.max(1, triBoxes.axial.rows)
+        );
+      }
+      if (brushTool !== "pan" && brushTool !== "connect" && !spaceHeld && hoverClientX >= 0 && hoverClientY >= 0) {
         const rect = viewportWrap.getBoundingClientRect();
         const mx = hoverClientX - rect.left;
         const my = hoverClientY - rect.top;
@@ -1042,8 +1087,13 @@
         }
       }
 
+      // Connect-the-Dots Circuit Constellation Overlay
+      if (circuitGraph) {
+        drawCircuitConstellationOnBox(ctCtx, camPanX, camPanY, camZoom, aspectStretchY * camZoom);
+      }
+
       // Neural Brush Circular Reticle Overlay (Excitatory Emerald '+' / Inhibitory Crimson '−')
-      if (brushTool !== "pan" && !spaceHeld && hoverClientX >= 0 && hoverClientY >= 0) {
+      if (brushTool !== "pan" && brushTool !== "connect" && !spaceHeld && hoverClientX >= 0 && hoverClientY >= 0) {
         const rect = viewportWrap.getBoundingClientRect();
         const mx = hoverClientX - rect.left;
         const my = hoverClientY - rect.top;
@@ -1598,6 +1648,13 @@
       if (activePlane === "tri") {
         await fetchTriSubSlices();
       }
+      if (circuitGraph && sliceMeta) {
+        circuitGraph = buildCircuitConstellation(
+          Math.min(sliceMeta.rows - 1, circuitGraph.r0),
+          Math.min(sliceMeta.cols - 1, circuitGraph.c0)
+        );
+        renderCircuitSidebar();
+      }
       applyWindowToBitmap();
       if (activePlane !== "tri" && (opts.resetCamera || prevShapeKey !== newShapeKey)) {
         fitCamera();
@@ -1666,18 +1723,268 @@
     }
   }
 
+  // --- Connect-the-Dots Circuit Tracer (1-Hop Fan-In/Out + 2-Hop Bridges & Cosine Twins) ---
+  function buildCircuitConstellation(r0, c0) {
+    if (!sliceData || !sliceMeta) return null;
+    const rows = sliceMeta.rows, cols = sliceMeta.cols;
+    if (r0 < 0 || r0 >= rows || c0 < 0 || c0 >= cols) return null;
+    const std = Math.max(1e-9, sliceMeta.std || 0.02);
+    const mean = sliceMeta.mean || 0;
+    const val0 = sliceData[r0 * cols + c0];
+    const z0 = (val0 - mean) / std;
+    const k = Math.max(2, Math.min(20, circuitTopK));
+
+    // 1. Top-K Fan-In along Row r0 (other input channels feeding output neuron r0)
+    const rowCands = [];
+    const r0Off = r0 * cols;
+    for (let c = 0; c < cols; c++) {
+      if (c === c0) continue;
+      const v = sliceData[r0Off + c];
+      rowCands.push({ r: r0, c, v, av: Math.abs(v), kind: "fan-in" });
+    }
+    rowCands.sort((a, b) => b.av - a.av);
+    const fanIn = rowCands.slice(0, k);
+
+    // 2. Top-K Fan-Out along Col c0 (other output neurons driven by input channel c0)
+    const colCands = [];
+    for (let r = 0; r < rows; r++) {
+      if (r === r0) continue;
+      const v = sliceData[r * cols + c0];
+      colCands.push({ r, c: c0, v, av: Math.abs(v), kind: "fan-out" });
+    }
+    colCands.sort((a, b) => b.av - a.av);
+    const fanOut = colCands.slice(0, k);
+
+    // 3. 2nd-Hop Cross-Synapses (intersections (r_i, c_j) where Fan-Out rows & Fan-In cols strongly co-wire)
+    const crossCands = [];
+    const topR = fanOut.slice(0, Math.min(8, fanOut.length));
+    const topC = fanIn.slice(0, Math.min(8, fanIn.length));
+    for (const fo of topR) {
+      const ro = fo.r * cols;
+      for (const fi of topC) {
+        const v = sliceData[ro + fi.c];
+        const score = Math.abs(v) * Math.sqrt(Math.max(1e-12, fo.av * fi.av));
+        crossCands.push({
+          r: fo.r, c: fi.c, v, av: Math.abs(v), score,
+          fromR: fo.r, fromC: c0, toR: r0, toC: fi.c, kind: "2-hop-bridge",
+        });
+      }
+    }
+    crossCands.sort((a, b) => b.score - a.score);
+    const crossBridges = crossCands.slice(0, Math.min(k, 8));
+
+    // 4. Cosine-Twin Neurons (rows whose receptive field W[r,:] correlates strongest with W[r0,:])
+    const twinNodes = [];
+    if (rows > 2 && cols > 2) {
+      const colStep = Math.max(1, Math.floor(cols / 256));
+      let norm0 = 0;
+      for (let c = 0; c < cols; c += colStep) {
+        const x = sliceData[r0Off + c];
+        norm0 += x * x;
+      }
+      norm0 = Math.sqrt(norm0);
+      if (norm0 > 1e-9) {
+        const rowStep = Math.max(1, Math.floor(rows / 384));
+        const sims = [];
+        for (let r = 0; r < rows; r += rowStep) {
+          if (r === r0) continue;
+          const ro = r * cols;
+          let dot = 0, nr = 0, bestC = c0, bestAbs = -1;
+          for (let c = 0; c < cols; c += colStep) {
+            const x = sliceData[r0Off + c];
+            const y = sliceData[ro + c];
+            dot += x * y;
+            nr += y * y;
+            const prod = Math.abs(x * y);
+            if (prod > bestAbs) { bestAbs = prod; bestC = c; }
+          }
+          if (nr > 1e-12) {
+            const cos = dot / (norm0 * Math.sqrt(nr));
+            if (Math.abs(cos) > 0.08) {
+              const v = sliceData[ro + bestC];
+              sims.push({ r, c: bestC, v, av: Math.abs(v), cos, kind: "cosine-twin" });
+            }
+          }
+        }
+        sims.sort((a, b) => Math.abs(b.cos) - Math.abs(a.cos));
+        for (const tw of sims.slice(0, 4)) twinNodes.push(tw);
+      }
+    }
+
+    let maxAbs = Math.max(1e-9, Math.abs(val0));
+    for (const n of [...fanIn, ...fanOut, ...crossBridges, ...twinNodes]) {
+      if (n.av > maxAbs) maxAbs = n.av;
+    }
+    return { r0, c0, val0, z0, maxAbs, std, mean, fanIn, fanOut, crossBridges, twinNodes };
+  }
+
+  function renderCircuitSidebar() {
+    const sumEl = document.getElementById("dots-summary");
+    const listEl = document.getElementById("dots-node-list");
+    if (!sumEl || !listEl) return;
+    if (!circuitGraph || !sliceMeta) {
+      sumEl.textContent = "Click any weight cell on the matrix to connect its strongest fan-in, fan-out, and 2-hop co-activated synapses.";
+      listEl.innerHTML = "";
+      return;
+    }
+    const g = circuitGraph;
+    const st = Math.max(1, sliceMeta.stride || 1);
+    const signZ = (g.z0 >= 0 ? "+" : "") + g.z0.toFixed(2) + "σ";
+    sumEl.innerHTML =
+      `Anchor <b style="color:#fef08a">[r=${g.r0 * st}, c=${g.c0 * st}]</b> = <b style="color:${g.val0 >= 0 ? "#6ee7b7" : "#fca5a5"}">${fmtFloat(g.val0, 5)}</b> (${signZ}) · ` +
+      `<span style="color:#7dd3fc">${g.fanIn.length + g.fanOut.length} 1-hop</span>` +
+      (circuitShow2Hop ? ` · <span style="color:#c4b5fd">${g.crossBridges.length + g.twinNodes.length} 2-hop</span>` : "");
+
+    const combined = [
+      ...g.fanIn.slice(0, 4),
+      ...g.fanOut.slice(0, 4),
+      ...(circuitShow2Hop ? g.crossBridges.slice(0, 3) : []),
+      ...(circuitShow2Hop ? g.twinNodes.slice(0, 3) : []),
+    ];
+    listEl.innerHTML = "";
+    for (const nd of combined) {
+      const item = document.createElement("div");
+      item.className = "dot-node-item";
+      const z = (nd.v - g.mean) / g.std;
+      const badgeCol = nd.kind === "cosine-twin" ? "#c4b5fd" : nd.kind === "2-hop-bridge" ? "#fde68a" : (nd.v >= 0 ? "#6ee7b7" : "#fca5a5");
+      const tag = nd.kind === "fan-in" ? "IN" : nd.kind === "fan-out" ? "OUT" : nd.kind === "2-hop-bridge" ? "2-HOP" : `COS ${(nd.cos >= 0 ? "+" : "") + nd.cos.toFixed(2)}`;
+      item.innerHTML =
+        `<span style="color:${badgeCol};font-weight:700">${tag}</span>` +
+        `<span>[${nd.r * st}, ${nd.c * st}]</span>` +
+        `<span style="color:${nd.v >= 0 ? "#6ee7b7" : "#fca5a5"}">${fmtFloat(nd.v, 4)} (${(z >= 0 ? "+" : "") + z.toFixed(1)}σ)</span>`;
+      item.addEventListener("click", () => {
+        traceCircuitAt(nd.r, nd.c);
+      });
+      listEl.appendChild(item);
+    }
+  }
+
+  function traceCircuitAt(r, c) {
+    circuitGraph = buildCircuitConstellation(r, c);
+    hoverRow = r;
+    hoverCol = c;
+    renderCircuitSidebar();
+    renderViewport();
+    drawLoupeAndProfile();
+  }
+
+  function clearCircuitConstellation() {
+    circuitGraph = null;
+    renderCircuitSidebar();
+    renderViewport();
+  }
+
+  function drawCurvedSynapseArc(ctx, x1, y1, x2, y2, color, width, dashed = false, bendSign = 1) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1.5) return;
+    const mx = (x1 + x2) * 0.5, my = (y1 + y2) * 0.5;
+    const bend = Math.min(54, Math.max(8, dist * 0.16)) * bendSign;
+    const nx = (-dy / dist) * bend;
+    const ny = (dx / dist) * bend;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    if (dashed) ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(mx + nx, my + ny, x2, y2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawSynapseDot(ctx, x, y, radius, fillCol, ringCol) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = fillCol;
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = ringCol;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCircuitConstellationOnBox(ctx, originX, originY, stepX, stepY) {
+    if (!circuitGraph || !sliceMeta) return;
+    const g = circuitGraph;
+    if (g.r0 >= sliceMeta.rows || g.c0 >= sliceMeta.cols) return;
+    const xOf = (c) => originX + (c + 0.5) * stepX;
+    const yOf = (r) => originY + (r + 0.5) * stepY;
+    const ax = xOf(g.c0), ay = yOf(g.r0);
+
+    ctx.save();
+    // Subtle row & column circuit rails through anchor
+    ctx.strokeStyle = "rgba(250, 204, 21, 0.18)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 4]);
+    ctx.beginPath();
+    ctx.moveTo(originX, ay); ctx.lineTo(originX + sliceMeta.cols * stepX, ay);
+    ctx.moveTo(ax, originY); ctx.lineTo(ax, originY + sliceMeta.rows * stepY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 2nd-hop cross-synapse bridges & cosine-twin arcs (drawn underneath 1-hop)
+    if (circuitShow2Hop) {
+      for (let i = 0; i < g.crossBridges.length; i++) {
+        const br = g.crossBridges[i];
+        const bx = xOf(br.c), by = yOf(br.r);
+        const fx = xOf(br.fromC), fy = yOf(br.fromR);
+        const tx = xOf(br.toC), ty = yOf(br.toR);
+        const alpha = (0.30 + 0.45 * (br.av / g.maxAbs)).toFixed(3);
+        const col = br.v >= 0 ? `rgba(253, 224, 71, ${alpha})` : `rgba(244, 114, 182, ${alpha})`;
+        drawCurvedSynapseArc(ctx, fx, fy, bx, by, col, 1.15, true, i % 2 === 0 ? 1 : -1);
+        drawCurvedSynapseArc(ctx, bx, by, tx, ty, col, 1.15, true, i % 2 === 0 ? -1 : 1);
+        drawSynapseDot(ctx, bx, by, 3.3, br.v >= 0 ? "#fde047" : "#f472b6", "#020617");
+      }
+      for (let i = 0; i < g.twinNodes.length; i++) {
+        const tw = g.twinNodes[i];
+        const tx = xOf(tw.c), ty = yOf(tw.r);
+        const col = tw.cos >= 0 ? "rgba(196, 181, 253, 0.78)" : "rgba(251, 146, 60, 0.75)";
+        drawCurvedSynapseArc(ctx, ax, ay, tx, ty, col, 1.5, true, i % 2 === 0 ? 1.25 : -1.25);
+        drawSynapseDot(ctx, tx, ty, 4.2, "#c4b5fd", "#1e1b4b");
+      }
+    }
+
+    // 1st-hop Fan-In & Fan-Out arcs from Anchor (r0, c0)
+    const hops1 = [...g.fanIn, ...g.fanOut];
+    for (let i = 0; i < hops1.length; i++) {
+      const nd = hops1[i];
+      const nx = xOf(nd.c), ny = yOf(nd.r);
+      const strength = Math.max(0.2, Math.min(1.0, nd.av / g.maxAbs));
+      const alpha = (0.42 + 0.52 * strength).toFixed(3);
+      const col = nd.v >= 0
+        ? `rgba(52, 211, 153, ${alpha})`
+        : `rgba(248, 113, 113, ${alpha})`;
+      drawCurvedSynapseArc(ctx, ax, ay, nx, ny, col, 1.1 + 1.8 * strength, false, (i % 2 === 0 ? 1 : -1) * 0.85);
+      drawSynapseDot(ctx, nx, ny, 3.2 + 2.0 * strength, nd.v >= 0 ? "#34d399" : "#f87171", "#ecfeff");
+    }
+
+    // Anchor node halo + crisp bullseye
+    ctx.beginPath();
+    ctx.arc(ax, ay, 10.5, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(250, 204, 21, 0.22)";
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = "#fef08a";
+    ctx.stroke();
+    drawSynapseDot(ctx, ax, ay, 4.6, "#facc15", "#020617");
+    ctx.restore();
+  }
+
   function setBrushTool(mode) {
-    brushTool = (mode === "excite" || mode === "inhibit") ? mode : "pan";
+    brushTool = (mode === "excite" || mode === "inhibit" || mode === "connect") ? mode : "pan";
     document.querySelectorAll("[data-tool]").forEach((btn) => {
       const t = btn.dataset.tool;
-      btn.classList.remove("active", "excite-active", "inhibit-active");
+      btn.classList.remove("active", "excite-active", "inhibit-active", "connect-active");
       if (t === brushTool) {
         if (t === "excite") btn.classList.add("excite-active");
         else if (t === "inhibit") btn.classList.add("inhibit-active");
+        else if (t === "connect") btn.classList.add("connect-active");
         else btn.classList.add("active");
       }
     });
-    viewportWrap.classList.toggle("brush-active", brushTool !== "pan" && !spaceHeld);
+    viewportWrap.classList.toggle("brush-active", (brushTool === "excite" || brushTool === "inhibit") && !spaceHeld);
     updateBrushReadout();
     renderViewport();
   }
@@ -1925,6 +2232,14 @@
       dragMode = "pan";
       dragStartPanX = camPanX;
       dragStartPanY = camPanY;
+    } else if (e.button === 0 && brushTool === "connect") {
+      const hit = resolvePointerVoxel(e.clientX, e.clientY);
+      if (hit) {
+        dragMode = "connect";
+        traceCircuitAt(hit.r, hit.c);
+      } else {
+        clearCircuitConstellation();
+      }
     } else if (e.button === 0 && brushTool !== "pan") {
       const hit = resolvePointerVoxel(e.clientX, e.clientY);
       if (hit) {
@@ -1958,6 +2273,13 @@
     if (altHeld !== e.altKey) {
       altHeld = e.altKey;
       updateBrushReadout();
+    }
+    if (dragMode === "connect") {
+      const hit = resolvePointerVoxel(e.clientX, e.clientY);
+      if (hit && (!circuitGraph || hit.r !== circuitGraph.r0 || hit.c !== circuitGraph.c0)) {
+        traceCircuitAt(hit.r, hit.c);
+      }
+      return;
     }
     if (dragMode === "paint") {
       const hit = resolvePointerVoxel(e.clientX, e.clientY);
@@ -2014,11 +2336,19 @@
     }
   });
 
-  window.addEventListener("mouseup", async () => {
+  window.addEventListener("mouseup", async (e) => {
     const wasPainting = dragMode === "paint";
+    const wasPan = dragMode === "pan";
+    const clickDist = e ? Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) : 999;
     dragMode = null;
     lastPaintRow = -1;
     lastPaintCol = -1;
+    if (wasPan && !spaceHeld && e && e.button === 0 && clickDist < 4) {
+      const hit = resolvePointerVoxel(e.clientX, e.clientY);
+      if (hit) {
+        traceCircuitAt(hit.r, hit.c);
+      }
+    }
     if (wasPainting) {
       await flushPendingPaintToServer();
       if (activePlane === "tri") {
@@ -2447,7 +2777,20 @@
     await fetchActiveSlice({ resetCamera: false, autoWindow: false });
   });
 
-  // Keyboard shortcuts (`[` / `]` for axial Z-slices, `E`/`I`/`P` for brush, `Space` temporary pan)
+  document.getElementById("btn-clear-dots").addEventListener("click", clearCircuitConstellation);
+  const dotsKSlider = document.getElementById("dots-k-slider");
+  dotsKSlider.addEventListener("input", () => {
+    circuitTopK = Math.max(3, Math.min(20, Number(dotsKSlider.value) || 8));
+    document.getElementById("dots-k-lbl").textContent = String(circuitTopK);
+    if (circuitGraph) traceCircuitAt(circuitGraph.r0, circuitGraph.c0);
+  });
+  document.getElementById("dots-2hop-chk").addEventListener("change", (e) => {
+    circuitShow2Hop = !!e.target.checked;
+    renderCircuitSidebar();
+    renderViewport();
+  });
+
+  // Keyboard shortcuts (`[` / `]` for axial Z-slices, `C` Connect Dots, `E`/`I`/`P` for brush, `Space` temporary pan)
   window.addEventListener("keydown", (e) => {
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
     if (e.key === "Alt") {
@@ -2465,9 +2808,11 @@
       }
       return;
     }
+    if (e.key === "c" || e.key === "C") { setBrushTool("connect"); return; }
     if (e.key === "e" || e.key === "E") { setBrushTool("excite"); return; }
     if (e.key === "i" || e.key === "I") { setBrushTool("inhibit"); return; }
-    if (e.key === "p" || e.key === "P" || e.key === "Escape") { setBrushTool("pan"); return; }
+    if (e.key === "Escape") { clearCircuitConstellation(); setBrushTool("pan"); return; }
+    if (e.key === "p" || e.key === "P") { setBrushTool("pan"); return; }
     if (e.key === "-" || e.key === "_") {
       brushRadius = Math.max(1, Math.round(brushRadius * 0.8));
       brushRadSlider.value = String(brushRadius);

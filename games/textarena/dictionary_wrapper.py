@@ -42,6 +42,9 @@ BUILTIN_SUPPLEMENTAL_WORDS: Tuple[str, ...] = (
     "lighthouse", "clocktower", "campsite", "campfire", "backpack", "backpacks",
     "notebook", "notebooks", "storybook", "storybooks", "crossword", "crosswords",
     "flashcard", "flashcards", "bookmark", "bookmarks",
+    "coordinate", "coordinates", "coordinated", "coordinating", "coordination",
+    "anticoordination", "pebble", "pebbles", "harbor", "harbors", "lantern", "lanterns",
+    "compass", "compasses", "meadow", "meadows", "zephbell",
 )
 
 FAKER_CITY_SUFFIXES: Tuple[str, ...] = (

@@ -7191,7 +7191,14 @@ class LiveArenaSession:
                 low_act = (action or "").lower()
                 if self.game_key in REPEAT_WORD_GAMES:
                     right_count = (n_words == 1)
-                    right_kind = (n_words == 1 and english_dictionary.is_valid_token(w_toks[0]))
+                    has_sys_d = english_dictionary.has_system_dictionary()
+                    right_kind = (
+                        n_words == 1
+                        and (
+                            english_dictionary.is_valid_token(w_toks[0])
+                            or (not has_sys_d and w_toks[0].isalpha() and len(w_toks[0]) >= 2)
+                        )
+                    )
                 elif self.game_key == "word_bag" and self.custom_env:
                     exp_wb = self.custom_env.data.get("target_words") or []
                     picked_wb = self.custom_env.data.get("last_picked_words") or []
