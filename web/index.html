@@ -713,16 +713,16 @@
     font: 16px ui-monospace, Menlo, monospace; letter-spacing: .08em; pointer-events: none;
   }
 </style>
-<script type="module">
-import { bootKinderaInBrowser } from "./inbrowser-host.mjs";
-await bootKinderaInBrowser();
-</script>
 <script type="importmap">
 { "imports": {
   "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
   "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
   "@pixiv/three-vrm": "https://unpkg.com/@pixiv/three-vrm@3.5.4/lib/three-vrm.module.js"
 } }
+</script>
+<script type="module">
+import { bootKinderaInBrowser } from "./inbrowser-host.mjs";
+await bootKinderaInBrowser();
 </script>
 </head>
 <body>

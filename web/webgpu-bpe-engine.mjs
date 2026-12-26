@@ -1501,6 +1501,7 @@ export class KinderaBrowserEngine {
       outIds: genIds,
       outputText: reply,
       temperature: effTemp,
+      messages,
     });
     return reply;
   }
@@ -1566,21 +1567,73 @@ export class KinderaBrowserEngine {
         if (r <= 0) { bestIndex = i; break; }
       }
     }
+    const scored_options = options.map((option, idx) => ({
+      option,
+      logprob: Number(scores[idx] ?? -10),
+      tokens: this.tokenizer.encode(" " + option).length,
+      picked: idx === bestIndex,
+    }));
+    const outIds = this.tokenizer.encode(" " + (options[bestIndex] || "")).slice(0, 18);
+    this._recordContextSnapshot({
+      kind: "score_options",
+      promptStr: cueText,
+      ctxIds: cueIds,
+      outIds,
+      outputText: options[bestIndex] || "",
+      temperature,
+      messages: [{ role: "system", content: "You are Lily, you like to play." }, { role: "user", content: cueText }],
+      scored_options,
+    });
     return { bestIndex, bestOption: options[bestIndex], scores };
   }
 
-  _recordContextSnapshot({ kind, promptStr, ctxIds, outIds, outputText, temperature }) {
+  recordBootContextProbe(systemPrompt = "You are Lily, you like to play.") {
+    const promptStr = `[System: ${systemPrompt}]\n"Hello Lily, let's play!" said Sam.\n"`;
+    const ctxIds = this.tokenizer.encode(promptStr).slice(-this.calibratedContextL);
+    const outText = "I am ready to play!";
+    const outIds = this.tokenizer.encode(outText);
+    this._captureProbe(`${promptStr}${outText}"`);
+    this._recordContextSnapshot({
+      kind: "boot_probe",
+      promptStr,
+      ctxIds,
+      outIds,
+      outputText: outText,
+      temperature: 0.42,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: "Hello Lily, let's play!" },
+      ],
+    });
+  }
+
+  _recordContextSnapshot({ kind, promptStr, ctxIds, outIds, outputText, temperature, messages = [], scored_options = null }) {
     this.contextSeq += 1;
+    const promptText = String(promptStr || "");
+    const pIds = Array.from(ctxIds || []);
+    const oIds = Array.from(outIds || []);
     const snap = {
+      seq_id: this.contextSeq,
       seq: this.contextSeq,
       kind,
       model: this.canonicalModelId(),
       context_limit: this.calibratedContextL,
-      prompt_tokens: ctxIds.length,
-      output_tokens: outIds.length,
-      active_window_text: promptStr,
-      output_text: outputText,
-      temperature,
+      context_limit_tokens: this.calibratedContextL,
+      tight_kv_capacity: this.calibratedContextL,
+      max_new_tokens: 38,
+      truncated_tokens: Math.max(0, pIds.length + oIds.length - this.calibratedContextL),
+      prompt_chars: promptText.length,
+      prompt_tokens: pIds.length,
+      output_tokens: oIds.length,
+      active_window_text: promptText,
+      raw_bpe_prompt: promptText,
+      output_text: outputText || "",
+      temperature: Number((temperature ?? 0.42).toFixed ? (temperature ?? 0.42).toFixed(2) : 0.42),
+      top_p: 0.9,
+      messages: Array.isArray(messages) ? messages : [],
+      scored_options: Array.isArray(scored_options) ? scored_options : undefined,
+      prompt_bpe_tokens: pIds.map((id) => ({ id, text: this.tokenizer.decode([id]) })),
+      output_bpe_tokens: oIds.map((id) => ({ id, text: this.tokenizer.decode([id]) })),
       timestamp_ms: Date.now(),
     };
     this.contextHistory.push(snap);
@@ -1588,16 +1641,21 @@ export class KinderaBrowserEngine {
   }
 
   getContextInspector() {
-    const latest = this.contextHistory[this.contextHistory.length - 1] || null;
+    if (!this.contextHistory.length) {
+      this.recordBootContextProbe();
+    }
+    const newestFirst = [...this.contextHistory].reverse();
+    const latest = newestFirst[0] || null;
     return {
       ok: true,
       model: this.canonicalModelId(),
       backend: this.backendLabel,
       context_limit: this.calibratedContextL,
+      context_limit_tokens: this.calibratedContextL,
       spec_context_limit: this.spec.L,
       kv_cached_tokens: this.kvCachedIds.length,
       latest,
-      history: this.contextHistory.slice(-20),
+      history: newestFirst.slice(0, 20),
     };
   }
 

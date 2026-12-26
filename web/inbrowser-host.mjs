@@ -16,6 +16,7 @@
  */
 
 import { BPETokenizer } from "./bpe.mjs";
+import defaultBpeSpec from "./default-bpe.json" with { type: "json" };
 import { loadNpzTensors, exportNpzBytes } from "./npz.mjs";
 import { loadCheckpointFromIdb, saveCheckpointToIdb, savePlasticityTensorsToIdb } from "./idb-store.mjs";
 import { KinderaBrowserEngine } from "./webgpu-bpe-engine.mjs";
@@ -109,22 +110,31 @@ async function parseBodyJson(init) {
 
 // Share runtime across parent `index.html` and embedded `<iframe src="./weights.html">`!
 export async function bootKinderaInBrowser() {
-  if (window.parent && window.parent !== window && window.parent.__KINDERA_WEB_RUNTIME__) {
-    const shared = window.parent.__KINDERA_WEB_RUNTIME__;
-    window.__KINDERA_WEB_RUNTIME__ = shared;
-    window.EventSource = InBrowserEventSource;
-    window.fetch = shared.interceptFetch;
-    return shared;
+  if (window.__KINDERA_WEB_RUNTIME__) return window.__KINDERA_WEB_RUNTIME__;
+  try {
+    if (window.parent && window.parent !== window && window.parent.__KINDERA_WEB_RUNTIME__) {
+      const shared = window.parent.__KINDERA_WEB_RUNTIME__;
+      window.__KINDERA_WEB_RUNTIME__ = shared;
+      window.EventSource = shared.EventSource || InBrowserEventSource;
+      window.fetch = shared.interceptFetch;
+      return shared;
+    }
+  } catch {
+    // Cross-origin or `file://` null-origin iframe: boot local frame runtime cleanly
   }
 
   window.EventSource = InBrowserEventSource;
 
-  // 1. Load bundled 4,096-vocab BPE merges (`./default-bpe.json`)
-  let bpeSpec = { version: 1, vocab_size: 256, merges: [] };
-  try {
-    const rBpe = await nativeFetch(new URL("./default-bpe.json", window.location.href));
-    if (rBpe.ok) bpeSpec = await rBpe.json();
-  } catch { /* fallback 256-byte BPE */ }
+  // 1. Load bundled 4,096-vocab BPE merges (statically imported so even `file://` gets all 4,096 tokens!)
+  let bpeSpec = (defaultBpeSpec && Array.isArray(defaultBpeSpec.merges))
+    ? defaultBpeSpec
+    : { version: 1, vocab_size: 256, merges: [] };
+  if (!bpeSpec.merges.length && window.location.protocol !== "file:") {
+    try {
+      const rBpe = await nativeFetch(new URL("./default-bpe.json", window.location.href));
+      if (rBpe.ok) bpeSpec = await rBpe.json();
+    } catch { /* fallback 256-byte BPE */ }
+  }
   const tokenizer = new BPETokenizer(bpeSpec);
 
   // 2. Initialize Selection Calculus Engine + Game Coordinator immediately (zero-wait boot!)
@@ -132,6 +142,7 @@ export async function bootKinderaInBrowser() {
     onCheckpointConsolidated: (plastic) => savePlasticityTensorsToIdb(plastic),
   });
   await engine.initWebGpu();
+  engine.recordBootContextProbe();
 
   const coordinator = new BrowserGameCoordinator(engine, {
     onBodyEvent: (b) => broadcastSseDefault(b),
@@ -172,15 +183,22 @@ export async function bootKinderaInBrowser() {
     return info;
   }
 
-  // Probe whether `./models/kaldera.vrm` or `../avatar/models/kaldera.vrm` is reachable so static hosting works from either repo root or `web/`!
-  let resolvedVrmUrl = "./models/kaldera.vrm";
-  try {
-    const rLocal = await nativeFetch(new URL("./models/kaldera.vrm", window.location.href), { method: "HEAD" });
-    if (!rLocal.ok) {
-      const rParent = await nativeFetch(new URL("../avatar/models/kaldera.vrm", window.location.href), { method: "HEAD" });
-      if (rParent.ok) resolvedVrmUrl = "../avatar/models/kaldera.vrm";
+  // Probe `./models/kaldera.vrm`, `../avatar/models/kaldera.vrm`, `/models/kaldera.vrm`, and fall back to GitHub Raw CORS URL
+  // so her 3D VRM body ALWAYS loads (never stuck on the fallback blob) across GitHub Pages, `:5174/web/`, unbuilt checkouts, and `file://`!
+  const REMOTE_VRM_FALLBACK = "https://raw.githubusercontent.com/tjamescouch/kindera/main/avatar/models/kaldera.vrm";
+  let resolvedVrmUrl = REMOTE_VRM_FALLBACK;
+  if (window.location.protocol !== "file:") {
+    for (const cand of ["./models/kaldera.vrm", "../avatar/models/kaldera.vrm", "/models/kaldera.vrm"]) {
+      try {
+        const u = new URL(cand, window.location.href);
+        const r = await nativeFetch(u, { method: "HEAD" });
+        if (r.ok && (r.headers.get("content-type") || "").indexOf("text/html") === -1) {
+          resolvedVrmUrl = u.href;
+          break;
+        }
+      } catch { /* try next */ }
     }
-  } catch { /* keep ./models/kaldera.vrm */ }
+  }
 
   // 3. Intercept all Kindera API endpoints in-memory
   const interceptFetch = async (input, init = {}) => {
@@ -429,23 +447,59 @@ export async function bootKinderaInBrowser() {
 
   window.fetch = interceptFetch;
 
-  const runtime = { engine, coordinator, tokenizer, interceptFetch, loadNpzBlobIntoRuntime };
+  const runtime = { engine, coordinator, tokenizer, interceptFetch, EventSource: InBrowserEventSource, loadNpzBlobIntoRuntime };
   window.__KINDERA_WEB_RUNTIME__ = runtime;
 
-  // 4. Mount top-bar Pure-Browser Checkpoint Pill (`.npz` Drag-and-Drop + File Picker + `.npz` Export)!
+  const isScannerIframe = window.parent !== window || /weights\.html/i.test(window.location.pathname);
+
+  // 4. Mount top-bar Pure-Browser Checkpoint Pill + Big Red Local Memory & CPU Warning Button (top-level page only)!
   const mountCheckpointToolbar = () => {
-    if (document.getElementById("kw-ckpt-bar") || !document.body) return;
+    if (isScannerIframe || document.getElementById("kw-ckpt-bar") || !document.body) return;
+
+    const playOverlay = document.getElementById("yt-play-overlay");
+    if (playOverlay && !document.getElementById("kw-red-compute-card")) {
+      const oldBtn = document.getElementById("yt-play-btn");
+      if (oldBtn) oldBtn.style.display = "none";
+      const card = document.createElement("div");
+      card.id = "kw-red-compute-card";
+      card.style.cssText = [
+        "display:flex", "flex-direction:column", "align-items:center", "gap:12px",
+        "max-width:460px", "margin:16px", "padding:22px 24px", "border-radius:16px",
+        "background:rgba(15,6,10,0.93)", "border:2px solid #ef4444",
+        "box-shadow:0 0 42px rgba(239,68,68,0.45), 0 12px 32px rgba(0,0,0,0.78)",
+        "backdrop-filter:blur(10px)", "text-align:center",
+        "font:600 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace", "color:#fee2e2",
+      ].join(";");
+      card.innerHTML = `
+        <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#fca5a5">⚠️ Pure-Browser Neural Runtime</div>
+        <button id="kw-big-red-btn" type="button" style="cursor:pointer;width:100%;padding:15px 20px;border-radius:12px;border:2px solid #fecaca;background:linear-gradient(180deg,#ef4444 0%,#b91c1c 100%);color:#ffffff;font:800 14.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.03em;box-shadow:0 6px 24px rgba(239,68,68,0.55)">
+          🚨 LAUNCH IN-BROWSER BRAIN<br/>
+          <span style="font-size:11.5px;font-weight:700;color:#ffe4e6">Uses Local Memory (RAM) &amp; CPU / WebGPU</span>
+        </button>
+        <div style="font-size:11px;color:#fecdd3;opacity:0.92">
+          Runs Lily's transformer, online ΔW training, Sleep Consolidation, and Neural CT scanner directly inside this browser tab.
+        </div>
+      `;
+      playOverlay.appendChild(card);
+      document.getElementById("kw-big-red-btn")?.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (oldBtn) oldBtn.click();
+        else playOverlay.classList.add("dismissed");
+      });
+    }
+
     const bar = document.createElement("div");
     bar.id = "kw-ckpt-bar";
     bar.style.cssText = [
       "position:fixed", "top:8px", "left:10px", "z-index:9999",
-      "display:flex", "align-items:center", "gap:6px",
+      "display:flex", "align-items:center", "gap:6px", "flex-wrap:wrap",
       "padding:5px 10px", "border-radius:999px",
-      "background:rgba(7,16,24,0.88)", "border:1px solid rgba(45,212,191,0.45)",
+      "background:rgba(7,16,24,0.90)", "border:1px solid rgba(239,68,68,0.55)",
       "backdrop-filter:blur(8px)", "font:600 11px ui-monospace,Menlo,monospace",
       "color:#ccfbf1", "box-shadow:0 4px 18px rgba(0,0,0,0.45)",
     ].join(";");
     bar.innerHTML = `
+      <span style="padding:2px 8px;border-radius:999px;background:linear-gradient(180deg,#dc2626,#991b1b);border:1px solid #fca5a5;color:#fff;font-weight:800" title="This static web build runs neural inference and online training locally using your browser's RAM, CPU, and WebGPU">🔴 Uses Local RAM &amp; CPU</span>
       <span id="kw-ckpt-label" title="Pure-Browser Selection Calculus WebGPU Runtime (zero Python/Node servers!)">⏳ Initializing…</span>
       <label style="cursor:pointer;padding:2px 8px;border-radius:999px;background:rgba(20,184,166,0.25);border:1px solid #2dd4bf;color:#f0fdfa" title="Load or drag-and-drop any trained Lily .npz checkpoint (23M, 84M, 202M, 382M) into WebGPU + IndexedDB">
         📂 Load .npz
