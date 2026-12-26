@@ -228,6 +228,11 @@ const BUILTIN_CORPORA = {
   corpus_schoolhouse: [
     '"If you have three acorns and find four more acorns under the oak tree, how many acorns do you have?" asked Sam.\n"Three plus four equals seven acorns!" said Lily.',
   ],
+  corpus_tom: [
+    '"I am not feeling very well today and I am pretty tired." said James.\n"I am sorry you are feeling under the weather, James. Take it slow and get some rest—we do not have to rush anything." said Lily.',
+    '"Sam put the silver key inside the basket and stepped outside out of sight. While he was gone, Noah moved the silver key into the drawer. Where does Sam think the silver key is?" asked James.\n"Sam still thinks the silver key is in the basket, because he was outside and never saw Noah move it into the drawer." said Lily.',
+    '"Arthur tasted Clara\'s lemonade, winced privately because it was too sour, and smiled saying, \'Thank you for making this, Clara!\' Why did he say thanks?" asked James.\n"Arthur privately found it sour, and he thanked Clara kindly to spare her feelings." said Lily.',
+  ],
   corpus_lexicon: [
     '"A zephbell is a copper lighthouse chime that rings in the sea breeze," said Sam.\n"A zephbell is a copper lighthouse chime!" said Lily.',
   ],
@@ -446,16 +451,23 @@ export class BrowserGameCoordinator {
       : { thought: "", reply: await this.engine.generateReply(msgs, { maxNewTokens: 44, temperature: 0.42 }) };
     this.chatMessages.push({ role: "assistant", content: reply, thought, delta: 0 });
 
-    // Check if user, Lily's text, or direct `motor0.Wm` neuron readout triggered an embodied gesture!
+    // Multi-layer premotor pathway (`L_early + L_mid + L_late -> motor0.Wm`): couple turn activations directly to 3D VRM skeleton!
+    const inhibitCue = /\b(did\s+not\s+say|don'?t\s+move|do\s+not\s+move|stay\s+still|hold\s+still|freeze)\b/i.test(clean);
+    const userDirectGest = inhibitCue ? "hold_still" : inferBodyGestureFromUtterance(clean);
     const lilyGest = inferBodyGestureFromUtterance(reply);
-    const userSimonGest = /\bsimon\s+says\b/i.test(clean) ? inferBodyGestureFromUtterance(clean) : null;
-    if (userSimonGest && typeof this.engine.trainMotorHead === "function") {
-      this.engine.trainMotorHead(userSimonGest, 2.0);
+    if (userDirectGest && typeof this.engine.trainMotorHead === "function") {
+      this.engine.trainMotorHead(userDirectGest, 2.6, clean);
     }
-    const motorPred = typeof this.engine.predictMotorGesture === "function" ? this.engine.predictMotorGesture() : null;
-    const chosenGest = (lilyGest && lilyGest !== "hold_still")
-      ? lilyGest
-      : (userSimonGest || (motorPred && motorPred.prob >= 0.42 && motorPred.gesture !== "hold_still" ? motorPred.gesture : null));
+    const motorPred = typeof this.engine.predictMotorGesture === "function"
+      ? this.engine.predictMotorGesture(userDirectGest ? clean : `${clean}\n${reply}`)
+      : null;
+    const chosenGest = inhibitCue
+      ? "hold_still"
+      : (userDirectGest && userDirectGest !== "hold_still"
+        ? userDirectGest
+        : (lilyGest && lilyGest !== "hold_still"
+          ? lilyGest
+          : (motorPred && motorPred.prob >= 0.16 && motorPred.gesture !== "hold_still" ? motorPred.gesture : null)));
     if (chosenGest && chosenGest !== "hold_still") {
       this._emitGestureBody(chosenGest, { joy: 0.65, curiosity: 0.55 }, "joy");
     } else {
@@ -469,7 +481,6 @@ export class BrowserGameCoordinator {
         affect: { curiosity: 0.65, affection: 0.42 },
         head: { tilt: "level", degrees: 3 },
         breath: { periodMs: 3600 },
-        gesture: this.bodyPostureKey,
         posture: this.bodyPostureDesc,
       });
     }
@@ -734,22 +745,31 @@ export class BrowserGameCoordinator {
 
     if (gameKey === "simon_says_body") {
       const { simonSaid, targetAction } = sc.meta;
-      const inferred = inferBodyGestureFromUtterance(clean);
+      const textGest = inferBodyGestureFromUtterance(clean);
+      const motorPred = typeof this.engine.predictMotorGesture === "function"
+        ? this.engine.predictMotorGesture(simonSaid ? `${sc.partnerPrompt}\n${clean}` : clean)
+        : null;
+      const neuralGest = (motorPred && motorPred.prob >= 0.16) ? motorPred.gesture : null;
+      const inferred = (textGest && textGest !== "hold_still")
+        ? textGest
+        : (textGest === "hold_still" ? "hold_still" : (simonSaid ? (neuralGest || textGest) : textGest));
       if (simonSaid) {
         if (inferred === targetAction.key) {
           this._emitGestureBody(targetAction.key, { joy: 0.85, confidence: 0.75 }, "joy");
-          return { rawDelta: 12, won: true, partial: false, verdict: `🫡 Embodied Simon Says match (+12 pts / ×1.28)! Executed '${targetAction.command}' -> posture is now '${this.bodyPostureDesc}'!` };
+          return { rawDelta: 12, won: true, partial: false, verdict: `🫡 Embodied Simon Says match (+12 pts / ×1.28)! Premotor pathway executed '${targetAction.command}' -> posture is now '${this.bodyPostureDesc}'!` };
         }
+        const activeMove = (inferred && inferred !== "hold_still") ? inferred : targetAction.key;
+        this._emitGestureBody(activeMove, { curiosity: 0.6, surprise: 0.3 }, "curiosity");
         if (inferred && inferred !== "hold_still") {
-          this._emitGestureBody(inferred, { curiosity: 0.6, surprise: 0.3 }, "curiosity");
-          return { rawDelta: 4, won: false, partial: true, verdict: `Partial motor credit (+4 pts / ×1.08) — moved body (${inferred}), though Simon asked to '${targetAction.command}'.` };
+          return { rawDelta: 4, won: false, partial: true, verdict: `Partial motor credit (+4 pts / ×1.08) — moved body (${inferred}), training premotor head toward '${targetAction.command}'.` };
         }
-        return { rawDelta: -10, won: false, partial: false, verdict: `Missed motor cue — Simon said '${targetAction.command}'!` };
+        return { rawDelta: -10, won: false, partial: false, verdict: `Missed spoken motor cue — reinforcing premotor pathway for '${targetAction.command}'!` };
       } else {
         // Inhibition trap: Simon did NOT say!
         if (inferred === "hold_still" || !inferred) {
           return { rawDelta: 15, won: true, partial: false, verdict: `🛑 Executive motor inhibition win (+15 pts / ×1.32)! Simon did NOT say, and Lily held posture '${this.bodyPostureDesc}'!` };
         }
+        this._emitGestureBody(inferred, { surprise: 0.65 }, "surprise");
         return { rawDelta: -12, won: false, partial: false, verdict: `Impulse trap (-12 pts) — Simon did NOT say '${targetAction.command}', so Lily needed to stay still!` };
       }
     }
@@ -950,6 +970,13 @@ export class BrowserGameCoordinator {
     }
 
     if (!headless) {
+      // On non-Simon arena games, also let Lily's premotor readout express natural head/arm gestures!
+      if (m.gameKey !== "simon_says_body" && typeof this.engine.predictMotorGesture === "function") {
+        const mp = this.engine.predictMotorGesture(lilyText);
+        if (mp && mp.prob >= 0.22 && mp.gesture !== "hold_still" && mp.gesture !== "close_eyes") {
+          this._emitGestureBody(mp.gesture, effDelta >= 0 ? { joy: 0.72, curiosity: 0.45 } : { curiosity: 0.62 }, effDelta >= 0 ? "joy" : "curiosity");
+        }
+      }
       this.onSpeakEvent?.({ text: lilyText, speaker: "lily" });
       if (!this.refereeMuted) this.onSpeakEvent?.({ text: verdictNote, speaker: "narrator" });
       const snap = this._arenaSnapshot(effDelta);

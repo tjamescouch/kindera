@@ -27,6 +27,7 @@ import { chatPlayer, isGlobalCotEnabled, setGlobalCotEnabled } from "./games/cha
 import { corpusPlayer, VALID_CORPUS_MODES, type CorpusModeKey } from "./games/corpus-player.js";
 import { getAutoFlushKvOnSleep, setAutoFlushKvOnSleep } from "./games/sleep-settings.js";
 import { fetchAndBroadcastMechInterp, resetLiveWeightsToAnchor, setImpactTrackingEnabled } from "./games/mech-bridge.js";
+import { GESTURE_POSTURE_LABELS, queryOrTrainBackendMotor, type VoluntaryGestureKey } from "./games/motor-pathway.js";
 import { DEFAULT_SYSTEM_PROMPT, getSystemPrompt, resetSystemPrompt, setSystemPrompt } from "./games/system-prompt-store.js";
 import {
   detectMacVoice,
@@ -886,6 +887,44 @@ export function startBodyServer(port: number): void {
         } catch (e: unknown) {
           res.writeHead(500, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }));
+        }
+      });
+      return;
+    }
+
+    if (url === "/motor/pose" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 4096) req.destroy(); });
+      req.on("end", async () => {
+        try {
+          const parsed = body.trim() ? JSON.parse(body) : {};
+          const gesture = String(parsed.gesture || "wave_right_hand").trim() as VoluntaryGestureKey;
+          const cue = String(parsed.cue || gesture.replace(/_/g, " ")).trim();
+          const motorRes = await queryOrTrainBackendMotor({
+            cueText: cue,
+            targetGesture: gesture,
+            reward: Number(parsed.reward ?? 3.0),
+          });
+          if (gesture && gesture !== "hold_still") {
+            bodyStream.publish({
+              t: Date.now(),
+              idle: false,
+              sleeping: false,
+              dominant: "joy",
+              gaze: gesture === "close_eyes" ? "inward" : "you",
+              affect: { joy: 0.72, curiosity: 0.55 },
+              head: { tilt: gesture === "bow_head" ? "bowed" : "level", degrees: gesture === "bow_head" ? 10 : 3 },
+              breath: { periodMs: 3700 },
+              gesture,
+              posture: GESTURE_POSTURE_LABELS[gesture] || gesture.replace(/_/g, " "),
+            });
+          }
+          void fetchAndBroadcastMechInterp();
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: true, gesture, motor_readout: motorRes }));
+        } catch (e: unknown) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }));
         }
       });
       return;

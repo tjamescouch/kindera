@@ -14,6 +14,7 @@ import { bodyStream } from "../body-stream.js";
 import { inferAffect } from "../tools/affect-infer.js";
 import { findOutOfDictionaryTokens } from "./dictionary-guard.js";
 import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech-bridge.js";
+import { GESTURE_POSTURE_LABELS, inferGestureFromText, queryOrTrainBackendMotor, type VoluntaryGestureKey } from "./motor-pathway.js";
 import { getSystemPrompt } from "./system-prompt-store.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
@@ -268,20 +269,18 @@ class DirectChatController {
       let lilyThought = "";
       if (globalCotEnabled) {
         try {
-          const cotMessages = apiMessages.map((m, idx) =>
-            idx === apiMessages.length - 1 && m.role === "user"
-              ? { role: "user", content: `${m.content} (Think quietly step by step in one short sentence to find the accurate answer.)` }
-              : m
-          );
+          // Sample an uncorrupted low-temperature inner perspective draft on clean `apiMessages` for the UI thought bubble.
+          // NEVER inject out-of-distribution `(Think step by step...)` or `[Answer note: ...]` inside the user's quote,
+          // which previously placed Lily's first-person draft inside the user's utterance and inverted I/you Theory of Mind!
           const cotResp = await fetch(`${bbtBaseUrl()}/chat/completions`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               model: "bigger-lily-202m",
-              messages: cotMessages,
-              temperature: 0.32,
-              top_p: 0.88,
-              max_tokens: 26,
+              messages: apiMessages,
+              temperature: 0.16,
+              top_p: 0.84,
+              max_tokens: 28,
               stream: false,
             }),
           });
@@ -292,14 +291,7 @@ class DirectChatController {
         } catch { /* fallback to direct reply */ }
       }
 
-      // Keep the real user question as the final user turn (no fake prior assistant turn that blocks repeating the right answer!)
-      const finalMessages = lilyThought
-        ? apiMessages.map((m, idx) =>
-            idx === apiMessages.length - 1 && m.role === "user"
-              ? { role: "user", content: `${m.content} [Answer note: ${lilyThought}]` }
-              : m
-          )
-        : apiMessages;
+      const finalMessages = apiMessages;
 
       const resp = await fetch(`${bbtBaseUrl()}/chat/completions`, {
         method: "POST",
@@ -307,9 +299,9 @@ class DirectChatController {
         body: JSON.stringify({
           model: "bigger-lily-202m",
           messages: finalMessages,
-          temperature: lilyThought ? 0.38 : 0.72,
-          top_p: lilyThought ? 0.88 : 0.92,
-          max_tokens: 48,
+          temperature: 0.34,
+          top_p: 0.88,
+          max_tokens: 56,
           stream: false,
         }),
       });
@@ -398,17 +390,35 @@ class DirectChatController {
 
       const affect = await inferAffect(reply);
       const dom = dominantFromAffect(affect);
+      const userGest = inferGestureFromText(cleanUser);
+      const lilyGest = inferGestureFromText(reply);
+      const motorRes = await queryOrTrainBackendMotor({
+        cueText: userGest ? cleanUser : `${cleanUser}\n${reply}`,
+        targetGesture: userGest && userGest !== "hold_still" ? userGest : null,
+        reward: 2.6,
+      });
+      let chosenGest: VoluntaryGestureKey | null = null;
+      if (userGest === "hold_still") {
+        chosenGest = null;
+      } else if (userGest) {
+        chosenGest = userGest;
+      } else if (lilyGest && lilyGest !== "hold_still") {
+        chosenGest = lilyGest;
+      } else if (motorRes && motorRes.prob >= 0.16 && motorRes.gesture !== "hold_still") {
+        chosenGest = motorRes.gesture;
+      }
       bodyStream.publish({
         t: Date.now(),
         idle: false,
         dominant: dom,
-        gaze: "you",
+        gaze: chosenGest === "close_eyes" ? "inward" : "you",
         affect,
         head: {
-          tilt: dom === "joy" || dom === "excitement" ? "lifted" : dom === "curiosity" ? "tilted" : "level",
-          degrees: 3,
+          tilt: chosenGest === "bow_head" ? "bowed" : (dom === "joy" || dom === "excitement" ? "lifted" : dom === "curiosity" ? "tilted" : "level"),
+          degrees: chosenGest === "bow_head" ? 10 : 3,
         },
         breath: { periodMs: 4600 },
+        ...(chosenGest ? { gesture: chosenGest, posture: GESTURE_POSTURE_LABELS[chosenGest] } : {}),
       });
 
       const st = this.getState();

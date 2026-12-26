@@ -18,6 +18,7 @@ export type CorpusModeKey =
   | "corpus_plays"
   | "corpus_preschool"
   | "corpus_schoolhouse"
+  | "corpus_tom"
   | "corpus_lexicon"
   | "corpus_instruct"
   | "corpus_simplewiki"
@@ -30,6 +31,7 @@ export const VALID_CORPUS_MODES = new Set<CorpusModeKey>([
   "corpus_plays",
   "corpus_preschool",
   "corpus_schoolhouse",
+  "corpus_tom",
   "corpus_lexicon",
   "corpus_instruct",
   "corpus_simplewiki",
@@ -72,6 +74,13 @@ export const CORPUS_META: Record<
     badge: "12+ Subjects + Games + Faker",
     provenance:
       "Math, Spatial, Science, History, English, ToM, Clue, Stack, Courtroom, Charades, Telephone, Word Bag, Synonyms & Counting",
+  },
+  corpus_tom: {
+    title: "THEORY OF MIND & NATURAL EMPATHY CORPUS",
+    icon: "🧠",
+    badge: "Perspective, False Belief & Empathy",
+    provenance:
+      "First- & second-order false belief, hidden motives, indirect requests, dyadic I/you tracking, and natural empathetic dialogue",
   },
   corpus_lexicon: {
     title: "DICTIONARY & THESAURUS CORPUS",
@@ -391,6 +400,7 @@ class TimedCorpusController {
           corpus_plays: "What would you say next to a friend arriving at the harbor?",
           corpus_preschool: "Name an animal and a color you know!",
           corpus_schoolhouse: "How many words are in 'Warm lanterns glowed beside the harbor'?",
+          corpus_tom: "Sam put his key in the basket and left; Noah moved it to the drawer. Where does Sam think his key is?",
           corpus_lexicon: "What is a synonym and an antonym for 'brave'?",
           corpus_instruct: "Explain in one clear sentence why lanterns are useful at night.",
           corpus_simplewiki: "Share one clear fact about rivers or oceans.",
