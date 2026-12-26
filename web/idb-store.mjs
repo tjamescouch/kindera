@@ -61,17 +61,36 @@ export async function idbGet(storeName, key) {
 }
 
 export async function saveCheckpointToIdb(meta, tensors, shapes) {
-  // Store each tensor individually so multi-hundred-MB checkpoints never hit structured-clone object caps!
   const keys = Object.keys(tensors);
-  for (const k of keys) {
-    await idbSet(STORE_TENSORS, `tensor::${k}`, tensors[k]);
+  if (!hasIndexedDB()) {
+    for (const k of keys) memoryFallback.set(`${STORE_TENSORS}::tensor::${k}`, tensors[k]);
+    memoryFallback.set(`${STORE_KV}::active_checkpoint_meta`, { ...meta, keys, shapes, savedAt: Date.now() });
+    return true;
   }
-  await idbSet(STORE_KV, "active_checkpoint_meta", {
-    ...meta,
-    keys,
-    shapes,
-    savedAt: Date.now(),
-  });
+  // Reuse ONE IndexedDB connection and yield between tensors so multi-hundred-MB background persistence never stalls the UI!
+  const db = await openDb();
+  try {
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_TENSORS, "readwrite");
+        tx.objectStore(STORE_TENSORS).put(tensors[k], `tensor::${k}`);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+      if (typeof window !== "undefined" && (i & 1) === 1) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_KV, "readwrite");
+      tx.objectStore(STORE_KV).put({ ...meta, keys, shapes, savedAt: Date.now() }, "active_checkpoint_meta");
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
   return true;
 }
 
