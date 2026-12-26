@@ -1669,10 +1669,12 @@ export class KinderaBrowserEngine {
     }
 
     let reply = pieces.join("").trim();
-    if (this.isBootstrap && (!reply || !/[A-Za-z]{2,}/.test(reply))) {
-      // Helpful spoken fallback ONLY when running on the untrained random-init bootstrap mini-brain before an .npz is loaded!
+    if (this.isBootstrap) {
       const lastU = String((messages || []).filter((m) => m.role === "user").pop()?.content || "");
-      reply = this._bootstrapFriendlyReply(lastU);
+      if (lastU.toLowerCase().includes("simon says") || !reply || !/[A-Za-z]{3,}\s+[A-Za-z]{2,}/.test(reply)) {
+        // Helpful spoken fallback ONLY when running on the untrained random-init bootstrap mini-brain before an .npz is loaded!
+        reply = this._bootstrapFriendlyReply(lastU);
+      }
     }
 
     this.lastGenIds = genIds;
@@ -2845,6 +2847,506 @@ export class KinderaBrowserEngine {
       inputTokens,
       nextLayerEdges: nextLayerEdges.slice(0, 6),
       outputTokens,
+    };
+  }
+
+  /**
+   * Run an exact causal trace for `rawText` and collect per-layer post-ReLU FFN neuron activations,
+   * per-head attention focus, normalized final residual vector `nf`, and output `logits`.
+   */
+  _traceConceptForward(rawText) {
+    const { DM, DH, NL, NH, DK, V, L } = this.spec;
+    const HD = NH * DK;
+    const clean = sanitizeText(rawText || "").replace(/"/g, "'").trim() || "Hello";
+    const prefix = '"';
+    const suffix = '" said Sam.\n"';
+    const fullPrompt = `${prefix}${clean}${suffix}`;
+    const prefixLen = this.tokenizer.encode(prefix).length;
+    const suffixLen = this.tokenizer.encode(suffix).length;
+    const allIds = this.tokenizer.encode(fullPrompt);
+    const maxSeq = Math.min(96, Math.max(16, this.calibratedContextL - 2), L - 2);
+    const ids = allIds.slice(-maxSeq);
+    const T = Math.max(1, ids.length);
+    const trimDrop = Math.max(0, allIds.length - ids.length);
+    const spanStart = Math.max(0, Math.min(T - 1, prefixLen - trimDrop));
+    const spanEnd = Math.max(spanStart + 1, Math.min(T, T - Math.max(0, suffixLen - 1)));
+
+    const Em = this.tensors["embed0.Em"];
+    const P = this.tensors["posenc0.P"];
+    const Hmat = new Float32Array(T * DM);
+    for (let t = 0; t < T; t++) {
+      const tid = ids[t] % V;
+      const pPos = t % L;
+      for (let d = 0; d < DM; d++) Hmat[t * DM + d] = Em[tid * DM + d] + P[pPos * DM + d];
+    }
+
+    const invSqrtDk = 1.0 / Math.sqrt(DK);
+    const ffnPeakMeanByLayer = [];
+    const ffnPeakPosByLayer = [];
+    const headPeakByLayer = [];
+
+    for (let b = 0; b < NL; b++) {
+      const Wq = this.tensors[`attn${b}.Wq`];
+      const Wk = this.tensors[`attn${b}.Wk`];
+      const Wv = this.tensors[`attn${b}.Wv`];
+      const Q = new Float32Array(T * HD);
+      const K = new Float32Array(T * HD);
+      const Vv = new Float32Array(T * HD);
+      for (let t = 0; t < T; t++) {
+        const n1 = layerNormF32(Hmat, t * DM, DM);
+        Q.set(matVecF32(Wq, n1, HD, DM), t * HD);
+        K.set(matVecF32(Wk, n1, HD, DM), t * HD);
+        Vv.set(matVecF32(Wv, n1, HD, DM), t * HD);
+      }
+
+      const headsInfo = [];
+      for (let t = 0; t < T; t++) {
+        const ctx = new Float32Array(HD);
+        for (let hIdx = 0; hIdx < NH; hIdx++) {
+          let mx = -1e30;
+          const scArr = new Float32Array(t + 1);
+          const qOff = t * HD + hIdx * DK;
+          for (let j = 0; j <= t; j++) {
+            const kOff = j * HD + hIdx * DK;
+            let dot = 0.0;
+            for (let d = 0; d < DK; d++) dot += Q[qOff + d] * K[kOff + d];
+            const sc = dot * invSqrtDk;
+            scArr[j] = sc;
+            if (sc > mx) mx = sc;
+          }
+          let sumE = 0.0;
+          for (let j = 0; j <= t; j++) {
+            scArr[j] = Math.exp(scArr[j] - mx);
+            sumE += scArr[j];
+          }
+          let bestP = -1, bestJ = 0;
+          for (let j = 0; j <= t; j++) {
+            const p = scArr[j] / sumE;
+            const vOff = j * HD + hIdx * DK;
+            for (let d = 0; d < DK; d++) ctx[hIdx * DK + d] += p * Vv[vOff + d];
+            if (t === T - 1 && j >= spanStart && j < spanEnd && p > bestP) {
+              bestP = p;
+              bestJ = j;
+            }
+          }
+          if (t === T - 1) {
+            headsInfo.push({ head: hIdx, focus: Math.max(0, bestP), targetPos: bestJ });
+          }
+        }
+        const woOut = matVecF32(this.woFlatByLayer[b], ctx, DM, HD);
+        for (let d = 0; d < DM; d++) Hmat[t * DM + d] += woOut[d];
+      }
+      headPeakByLayer.push(headsInfo);
+
+      const W1 = this.tensors[`ffn${b}.W1`];
+      const b1 = this.tensors[`ffn${b}.b1`];
+      const W2 = this.tensors[`ffn${b}.W2`];
+      const b2 = this.tensors[`ffn${b}.b2`];
+      const maxAct = new Float32Array(DH);
+      const sumAct = new Float32Array(DH);
+      const peakPos = new Int16Array(DH);
+      let spanCount = 0;
+
+      for (let t = 0; t < T; t++) {
+        const n2 = layerNormF32(Hmat, t * DM, DM);
+        const fAct = matVecF32(W1, n2, DH, DM);
+        const inSpan = (t >= spanStart && t < spanEnd) || t === T - 1;
+        if (inSpan) spanCount++;
+        for (let i = 0; i < DH; i++) {
+          const vA = fAct[i] + b1[i];
+          const rl = vA > 0.0 ? vA : 0.0;
+          fAct[i] = rl;
+          if (inSpan && rl > 0.0) {
+            sumAct[i] += rl;
+            if (rl > maxAct[i]) {
+              maxAct[i] = rl;
+              peakPos[i] = t;
+            }
+          }
+        }
+        const fDown = matVecF32(W2, fAct, DM, DH);
+        for (let d = 0; d < DM; d++) Hmat[t * DM + d] += fDown[d] + b2[d];
+      }
+
+      const denom = Math.max(1, spanCount);
+      const combined = new Float32Array(DH);
+      for (let i = 0; i < DH; i++) {
+        combined[i] = 0.65 * maxAct[i] + 0.35 * (sumAct[i] / denom);
+      }
+      ffnPeakMeanByLayer.push(combined);
+      ffnPeakPosByLayer.push(peakPos);
+    }
+
+    const nf = layerNormF32(Hmat, (T - 1) * DM, DM);
+    const logits = matVecF32(this.tensors["out0.Wo"], nf, V, DM);
+    const tokenPieces = Array.from(ids, (tid, pos) => ({
+      pos,
+      id: tid,
+      text: this.tokenizer.decode([tid]).replace(/\n/g, "↵"),
+      inConceptSpan: pos >= spanStart && pos < spanEnd,
+    }));
+
+    return {
+      cleanPrompt: clean,
+      fullPrompt,
+      ids,
+      tokenPieces,
+      spanStart,
+      spanEnd,
+      ffnPeakMeanByLayer,
+      ffnPeakPosByLayer,
+      headPeakByLayer,
+      nf,
+      logits,
+    };
+  }
+
+  /**
+   * Decode top readable BPE words promoted by an FFN neuron's write column `ffn{b}.W2[:, neuron]` via Logit Lens (`out0.Wo @ w2_col`).
+   */
+  _logitLensWordsForFfnNeuron(layerIdx, neuronIdx, topK = 4) {
+    const { DM, DH, V } = this.spec;
+    const W2 = this.tensors[`ffn${layerIdx}.W2`];
+    const Wo = this.tensors["out0.Wo"];
+    if (!W2 || !Wo || neuronIdx < 0 || neuronIdx >= DH) return [];
+    const col = new Float32Array(DM);
+    let sq = 0.0;
+    for (let d = 0; d < DM; d++) {
+      const v = W2[d * DH + neuronIdx];
+      col[d] = v;
+      sq += v * v;
+    }
+    const norm = Math.sqrt(sq);
+    if (norm < 1e-9) return [];
+    const inv = 1.0 / norm;
+    for (let d = 0; d < DM; d++) col[d] *= inv;
+    const proj = matVecF32(Wo, col, V, DM);
+    const best = [];
+    for (let v = 0; v < V; v++) {
+      const sc = proj[v];
+      if (best.length < topK * 5 || sc > best[best.length - 1].sc) {
+        const rawDecoded = this.tokenizer.decode([v]).replace(/\n/g, " ");
+        const isWordStart = rawDecoded.startsWith(" ") || /^[A-Z][A-Za-z]{1,}$/.test(rawDecoded);
+        const rawTok = rawDecoded.trim();
+        if (!isWordStart || !/^[A-Za-z]{2,}$/.test(rawTok)) continue;
+        best.push({ token: rawTok, sc });
+        best.sort((a, b) => b.sc - a.sc);
+        if (best.length > topK * 4) best.length = topK * 4;
+      }
+    }
+    const seen = new Set();
+    const words = [];
+    for (const item of best) {
+      const key = item.token.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      words.push(item.token);
+      if (words.length >= topK) break;
+    }
+    return words;
+  }
+
+  /**
+   * Thresholded Concept Activation Probe: measures which specific FFN neurons, attention heads,
+   * and residual Logit-Lens directions light up above `z >= thresholdSigma` for a sentence/concept!
+   */
+  probeConceptActivations({
+    prompt = "The golden dragon guarded a glowing lantern by the sea.",
+    baselinePrompt = "The thing was there today.",
+    thresholdSigma = 2.5,
+    contrastive = true,
+    maxPerLayer = 24,
+  } = {}) {
+    const { DM, DH, NL, V } = this.spec;
+    const tau = Math.max(0.8, Math.min(5.0, Number(thresholdSigma) || 2.5));
+    const perLayerCap = Math.max(4, Math.min(96, Math.round(Number(maxPerLayer) || 24)));
+    const traceC = this._traceConceptForward(prompt);
+    const traceB = contrastive ? this._traceConceptForward(baselinePrompt || "The thing was there today.") : null;
+
+    // Update live CT activation buffers (`act*.ffn`, `act*.resid`, `act*.attn`, `act.logits`) to this concept sentence!
+    this._captureProbe(traceC.fullPrompt);
+
+    let activeNeuronCount = 0;
+    let peakLayer = 0;
+    let peakLayerCount = -1;
+    const layers = [];
+    const globalCandidates = [];
+
+    for (let b = 0; b < NL; b++) {
+      const actC = traceC.ffnPeakMeanByLayer[b];
+      const actB = traceB ? traceB.ffnPeakMeanByLayer[b] : null;
+      const peakPos = traceC.ffnPeakPosByLayer[b];
+      const sig = new Float32Array(DH);
+      let sum = 0.0, sq = 0.0;
+      for (let i = 0; i < DH; i++) {
+        const d = actB ? Math.max(0.0, actC[i] - actB[i]) : actC[i];
+        sig[i] = d;
+        sum += d;
+        sq += d * d;
+      }
+      const mean = sum / Math.max(1, DH);
+      const std = Math.sqrt(Math.max(1e-12, sq / Math.max(1, DH) - mean * mean));
+      const lit = [];
+      let maxZ = 0.0;
+      for (let i = 0; i < DH; i++) {
+        if (sig[i] <= 0.0) continue;
+        const z = (sig[i] - mean) / std;
+        if (z > maxZ) maxZ = z;
+        if (z >= tau) {
+          activeNeuronCount++;
+          const pTok = traceC.tokenPieces[peakPos[i]]?.text?.trim() || "";
+          const entry = {
+            layer: b,
+            neuron: i,
+            act: Number(actC[i].toFixed(5)),
+            diff: Number(sig[i].toFixed(5)),
+            z: Number(z.toFixed(2)),
+            peakToken: pTok,
+          };
+          lit.push(entry);
+          globalCandidates.push(entry);
+        }
+      }
+      lit.sort((x, y) => y.z - x.z);
+      if (lit.length > peakLayerCount) {
+        peakLayerCount = lit.length;
+        peakLayer = b;
+      }
+      const heads = [...(traceC.headPeakByLayer[b] || [])]
+        .sort((x, y) => y.focus - x.focus)
+        .slice(0, 4)
+        .map((h) => ({
+          head: h.head,
+          focus: Number(h.focus.toFixed(4)),
+          targetPos: h.targetPos,
+          targetToken: traceC.tokenPieces[h.targetPos]?.text || "",
+        }));
+      layers.push({
+        layer: b,
+        activeCount: lit.length,
+        activePct: Number(((100 * lit.length) / Math.max(1, DH)).toFixed(2)),
+        maxZ: Number(maxZ.toFixed(2)),
+        activeNeurons: lit.slice(0, perLayerCap),
+        topHeads: heads,
+      });
+    }
+
+    globalCandidates.sort((x, y) => y.z - x.z);
+    const topNeurons = globalCandidates.slice(0, 14).map((n) => ({
+      ...n,
+      promotedWords: this._logitLensWordsForFfnNeuron(n.layer, n.neuron, 4),
+    }));
+
+    // Concept output readout & differential promoted vocabulary
+    let mxL = -1e30;
+    for (let v = 0; v < V; v++) if (traceC.logits[v] > mxL) mxL = traceC.logits[v];
+    let sumExp = 0.0;
+    const probs = new Float32Array(V);
+    for (let v = 0; v < V; v++) {
+      probs[v] = Math.exp(traceC.logits[v] - mxL);
+      sumExp += probs[v];
+    }
+    const rankedVocab = [];
+    for (let v = 0; v < V; v++) {
+      const rawDecoded = this.tokenizer.decode([v]).replace(/\n/g, " ");
+      const isWordStart = rawDecoded.startsWith(" ") || /^[A-Z][A-Za-z]{1,}$/.test(rawDecoded);
+      const txt = rawDecoded.trim();
+      if (!isWordStart || !/^[A-Za-z]{2,}$/.test(txt)) continue;
+      const dLogit = traceB ? (traceC.logits[v] - traceB.logits[v]) : traceC.logits[v];
+      // Weight differential promotion by plausibility relative to max logit so ultra-negative tail shards (-9 -> -3) don't mask real active words!
+      const relPlausibility = traceC.logits[v] - mxL;
+      const rankScore = dLogit + 0.60 * relPlausibility;
+      const supScore = -dLogit + 0.45 * ((traceB ? traceB.logits[v] : traceC.logits[v]) - mxL);
+      rankedVocab.push({
+        tokenId: v,
+        token: txt,
+        logit: Number(traceC.logits[v].toFixed(4)),
+        deltaLogit: Number(dLogit.toFixed(4)),
+        rankScore,
+        supScore,
+        prob: Number((probs[v] / Math.max(1e-12, sumExp)).toFixed(5)),
+      });
+    }
+    rankedVocab.sort((a, b) => b.rankScore - a.rankScore);
+    const seenTok = new Set();
+    const promotedTokens = [];
+    for (const item of rankedVocab) {
+      const low = item.token.toLowerCase();
+      if (seenTok.has(low)) continue;
+      seenTok.add(low);
+      const { rankScore: _rs, supScore: _ss, ...cleanItem } = item;
+      promotedTokens.push(cleanItem);
+      if (promotedTokens.length >= 22) break;
+    }
+    const bySup = [...rankedVocab].sort((a, b) => b.supScore - a.supScore);
+    const seenSup = new Set();
+    const suppressedTokens = [];
+    for (const item of bySup) {
+      const low = item.token.toLowerCase();
+      if (seenSup.has(low) || seenTok.has(low) || item.deltaLogit >= 0) continue;
+      seenSup.add(low);
+      const { rankScore: _rs, supScore: _ss, ...cleanItem } = item;
+      suppressedTokens.push(cleanItem);
+      if (suppressedTokens.length >= 14) break;
+    }
+
+    return {
+      ok: true,
+      prompt: traceC.cleanPrompt,
+      baselinePrompt: contrastive ? (baselinePrompt || "The thing was there today.") : "",
+      thresholdSigma: tau,
+      contrastive: Boolean(contrastive),
+      totalLayers: NL,
+      dModel: DM,
+      dFfn: DH,
+      totalFfnNeurons: NL * DH,
+      activeNeuronCount,
+      activePct: Number(((100 * activeNeuronCount) / Math.max(1, NL * DH)).toFixed(3)),
+      peakLayer,
+      tokens: traceC.tokenPieces,
+      layers,
+      topNeurons,
+      promotedTokens,
+      suppressedTokens,
+      _internalTrace: { nfC: traceC.nf, nfB: traceB ? traceB.nf : null },
+    };
+  }
+
+  /**
+   * Surgical Concept Tensor Modification: boosts (`gain > 0`) or suppresses/ablates (`gain < 0`, `-1.0` = full zero-ablation)
+   * ONLY the sparse thresholded FFN feature columns `ffn{b}.W2[:, neuron]` (`z >= thresholdSigma`) and residual concept direction!
+   */
+  steerConceptCircuit({
+    prompt = "The golden dragon guarded a glowing lantern by the sea.",
+    baselinePrompt = "The thing was there today.",
+    thresholdSigma = 2.5,
+    gain = 0.65,
+    contrastive = true,
+    maxNeuronsPerLayer = 32,
+  } = {}) {
+    const { DM, DH, V } = this.spec;
+    const g = Math.max(-1.0, Math.min(2.0, Number(gain ?? 0.65)));
+    const capN = Math.max(1, Math.min(256, Math.round(Number(maxNeuronsPerLayer) || 32)));
+    const before = this.probeConceptActivations({
+      prompt,
+      baselinePrompt,
+      thresholdSigma,
+      contrastive,
+      maxPerLayer: Math.max(capN, 24),
+    });
+
+    const modifiedTensors = [];
+    let modifiedNeuronsCount = 0;
+
+    for (const layerObj of before.layers) {
+      const chosen = (layerObj.activeNeurons || []).slice(0, capN);
+      if (!chosen.length) continue;
+      const tKey = `ffn${layerObj.layer}.W2`;
+      const W2 = this.tensors[tKey];
+      if (!W2) continue;
+      if (!this.editAnchors.has(tKey)) {
+        const baseAnc = tKey === this.w2Key ? this.anchorW2 : W2;
+        this.editAnchors.set(tKey, baseAnc.slice());
+      }
+      for (const n of chosen) {
+        const colIdx = n.neuron;
+        const excess = Math.min(2.0, (n.z - before.thresholdSigma) / Math.max(0.5, before.thresholdSigma) + 0.40);
+        const mult = g <= -0.98
+          ? 0.0
+          : (g < 0 ? Math.max(0.0, 1.0 + g * Math.min(1.0, 0.75 * excess)) : (1.0 + g * 0.55 * excess));
+        for (let d = 0; d < DM; d++) {
+          W2[d * DH + colIdx] *= mult;
+        }
+        modifiedNeuronsCount++;
+      }
+      this.staticTensorStats.delete(tKey);
+      modifiedTensors.push(tKey);
+    }
+
+    // Couple normalized concept direction `u = (nfC - nfB) / ||nfC - nfB||` into `out0.Wo` top concept-aligned vocabulary rows
+    const nfC = before._internalTrace?.nfC;
+    const nfB = before._internalTrace?.nfB;
+    const Wo = this.tensors["out0.Wo"];
+    if (Wo && nfC) {
+      const dir = new Float32Array(DM);
+      let dSq = 0.0;
+      for (let d = 0; d < DM; d++) {
+        const v = nfB ? (nfC[d] - nfB[d]) : nfC[d];
+        dir[d] = v;
+        dSq += v * v;
+      }
+      if (dSq > 1e-10) {
+        if (!this.editAnchors.has("out0.Wo")) {
+          this.editAnchors.set("out0.Wo", this.anchorWo.slice());
+        }
+        const inv = 1.0 / Math.sqrt(dSq);
+        for (let d = 0; d < DM; d++) dir[d] *= inv;
+        const dots = new Float32Array(V);
+        let pSq = 0.0;
+        for (let v = 0; v < V; v++) {
+          let s = 0.0;
+          const off = v * DM;
+          for (let d = 0; d < DM; d++) s += Wo[off + d] * dir[d];
+          dots[v] = s;
+          pSq += s * s;
+        }
+        const stdP = Math.sqrt(pSq / Math.max(1, V)) || 1e-6;
+        const cut = Math.min(before.thresholdSigma, 2.2) * stdP;
+        for (let v = 0; v < V; v++) {
+          if (dots[v] >= cut) {
+            const off = v * DM;
+            const alpha = g * 0.28 * dots[v];
+            for (let d = 0; d < DM; d++) Wo[off + d] += alpha * dir[d];
+          }
+        }
+        this.staticTensorStats.delete("out0.Wo");
+        if (!modifiedTensors.includes("out0.Wo")) modifiedTensors.push("out0.Wo");
+      }
+    }
+
+    let totalDeltaSq = 0.0;
+    for (const k of modifiedTensors) {
+      const arr = this.tensors[k];
+      const anc = this.editAnchors.get(k);
+      if (!arr || !anc) continue;
+      for (let i = 0; i < arr.length; i++) {
+        const dv = arr[i] - anc[i];
+        totalDeltaSq += dv * dv;
+      }
+    }
+
+    if (this.gpu && modifiedTensors.length) {
+      this.gpu.syncTensorKeys(this.tensors, this.woFlatByLayer, modifiedTensors);
+    }
+    this.kvCachedIds = [];
+    this.updateCount += 1;
+    this.lastReward = g;
+    this.lastActionText = `Concept ${g >= 0 ? "Boost" : (g <= -0.98 ? "Ablate" : "Dampen")} (${g >= 0 ? "+" : ""}${g.toFixed(2)}) "${before.prompt.slice(0, 32)}"`;
+
+    const after = this.probeConceptActivations({
+      prompt,
+      baselinePrompt,
+      thresholdSigma,
+      contrastive,
+      maxPerLayer: 24,
+    });
+    delete before._internalTrace;
+    delete after._internalTrace;
+
+    return {
+      ok: true,
+      prompt: before.prompt,
+      gain: g,
+      thresholdSigma: before.thresholdSigma,
+      modifiedTensors,
+      modifiedNeuronsCount,
+      totalFfnNeurons: before.totalFfnNeurons,
+      touchedPct: Number(((100 * modifiedNeuronsCount) / Math.max(1, before.totalFfnNeurons)).toFixed(3)),
+      deltaNorm: Number(Math.sqrt(totalDeltaSq).toFixed(5)),
+      updateCount: this.updateCount,
+      beforeTopTokens: before.promotedTokens.slice(0, 6),
+      afterTopTokens: after.promotedTokens.slice(0, 6),
+      probe: after,
     };
   }
 

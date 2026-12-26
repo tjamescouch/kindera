@@ -55,8 +55,8 @@ const safeInlineJs = inlineBundleCode
   : "";
 
 const BOOT_SNIPPET = safeInlineJs
-  ? `<script type="module">\n${safeInlineJs}\nawait bootKinderaInBrowser();\n</script>`
-  : `<script type="module">\nimport { bootKinderaInBrowser } from "./inbrowser-host.mjs";\nawait bootKinderaInBrowser();\n</script>`;
+  ? `<script type="module">\n${safeInlineJs}\nwindow.__KINDERA_BOOT_PROMISE__ = bootKinderaInBrowser();\nawait window.__KINDERA_BOOT_PROMISE__;\n</script>`
+  : `<script type="module">\nimport { bootKinderaInBrowser } from "./inbrowser-host.mjs";\nwindow.__KINDERA_BOOT_PROMISE__ = bootKinderaInBrowser();\nawait window.__KINDERA_BOOT_PROMISE__;\n</script>`;
 
 function transformHtmlForStaticWeb(rawHtml, isIndex) {
   let out = rawHtml;

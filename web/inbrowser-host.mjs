@@ -168,7 +168,15 @@ export function assessBrowserMemory(env = {}) {
 }
 
 // Share runtime across parent `index.html` and embedded `<iframe src="./weights.html">`!
-export async function bootKinderaInBrowser() {
+export function bootKinderaInBrowser() {
+  if (window.__KINDERA_WEB_RUNTIME__) return Promise.resolve(window.__KINDERA_WEB_RUNTIME__);
+  if (window.__KINDERA_BOOT_PROMISE__) return window.__KINDERA_BOOT_PROMISE__;
+  const p = _bootKinderaInBrowserImpl();
+  window.__KINDERA_BOOT_PROMISE__ = p;
+  return p;
+}
+
+async function _bootKinderaInBrowserImpl() {
   if (window.__KINDERA_WEB_RUNTIME__) return window.__KINDERA_WEB_RUNTIME__;
   try {
     if (window.parent && window.parent !== window && window.parent.__KINDERA_WEB_RUNTIME__) {
@@ -212,22 +220,35 @@ export async function bootKinderaInBrowser() {
 
   const updateHudPill = (statusMsg = null) => {
     const el = document.getElementById("kw-ckpt-label");
-    if (!el) return;
+    const bootEl = document.getElementById("kw-84m-boot-status");
     if (statusMsg) {
-      el.textContent = statusMsg;
-      el.style.color = "#fde68a";
+      if (el) {
+        el.textContent = statusMsg;
+        el.style.color = "#fde68a";
+      }
+      if (bootEl) bootEl.textContent = statusMsg;
       return;
     }
+    if (!el && !bootEl) return;
     const h = engine.health();
     const mStr = (h.parameters / 1e6).toFixed(2);
     const gpuTag = h.backend.startsWith("sel2metal") ? "⚡sel2metal-WebGPU" : (h.backend.startsWith("webgpu") ? "⚡WebGPU" : "CPU-f32");
     if (h.is_bootstrap) {
-      el.textContent = `${h.persona} · ${mStr}M · ${gpuTag}`;
-      el.style.color = "#ccfbf1";
+      if (el) {
+        el.textContent = `${h.persona} · ${mStr}M · ${gpuTag}`;
+        el.style.color = "#ccfbf1";
+      }
     } else {
       const shortFile = String(h.checkpoint_path || "loaded.npz").split("/").pop();
-      el.textContent = `✓ ${shortFile} · ${mStr}M (${h.layers}L×${h.d_model}d) · ${gpuTag}`;
-      el.style.color = "#6ee7b7";
+      const activeText = `✓ ${shortFile} · ${mStr}M (${h.layers}L×${h.d_model}d) · ${gpuTag}`;
+      if (el) {
+        el.textContent = activeText;
+        el.style.color = "#6ee7b7";
+      }
+      if (bootEl) {
+        bootEl.textContent = activeText;
+        bootEl.style.color = "#6ee7b7";
+      }
     }
   };
 
@@ -259,11 +280,11 @@ export async function bootKinderaInBrowser() {
   engine.contextHistory = [];
   engine.recordBootContextProbe(coordinator.systemPrompt);
 
-  async function loadNpzBlobIntoRuntime(fileOrBlob, filename = "lily_checkpoint.npz", persistIdb = true) {
+  async function loadNpzBlobIntoRuntime(fileOrBlob, filename = "lily_checkpoint.npz", persistIdb = true, { skipMemoryConfirm = false } = {}) {
     const memCheck = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
     const sizeBytes = Number(fileOrBlob?.size || fileOrBlob?.byteLength || 0);
-    const neededGb = (sizeBytes * 1.6) / (1024 ** 3);
-    if (typeof window !== "undefined" && typeof window.confirm === "function") {
+    const neededGb = (sizeBytes * 2.2) / (1024 ** 3);
+    if (!skipMemoryConfirm && typeof window !== "undefined" && typeof window.confirm === "function") {
       if (memCheck.lowMemory || (memCheck.heapFreeGb !== null && neededGb > memCheck.heapFreeGb)) {
         const proceed = window.confirm(
           `LOW MEMORY WARNING: ${memCheck.summary}.\n\n` +
@@ -370,6 +391,32 @@ export async function bootKinderaInBrowser() {
       const c = Number(parsed.searchParams.get("c") ?? 0);
       const minSigma = Number(parsed.searchParams.get("sigma") ?? 2.0);
       return jsonResponse(engine.extractSparseSubnetwork({ name, r, c, minSigma }));
+    }
+    if (route === "/weights/concept_probe") {
+      const body = method === "POST" ? await parseBodyJson(init) : {};
+      const res = engine.probeConceptActivations({
+        prompt: body.prompt ?? parsed.searchParams.get("prompt") ?? "The golden dragon guarded a glowing lantern by the sea.",
+        baselinePrompt: body.baseline_prompt ?? body.baselinePrompt ?? parsed.searchParams.get("baseline") ?? "The thing was there today.",
+        thresholdSigma: Number(body.threshold_sigma ?? body.thresholdSigma ?? parsed.searchParams.get("sigma") ?? 2.5),
+        contrastive: (body.contrastive ?? parsed.searchParams.get("contrastive")) !== false && parsed.searchParams.get("contrastive") !== "0",
+        maxPerLayer: Number(body.max_per_layer ?? body.maxPerLayer ?? 24),
+      });
+      delete res._internalTrace;
+      broadcastSseNamed("mech", engine.getMechInterp());
+      return jsonResponse(res);
+    }
+    if (route === "/weights/concept_steer" && method === "POST") {
+      const body = await parseBodyJson(init);
+      const res = engine.steerConceptCircuit({
+        prompt: body.prompt || "The golden dragon guarded a glowing lantern by the sea.",
+        baselinePrompt: body.baseline_prompt ?? body.baselinePrompt ?? "The thing was there today.",
+        thresholdSigma: Number(body.threshold_sigma ?? body.thresholdSigma ?? 2.5),
+        gain: Number(body.gain ?? 0.65),
+        contrastive: body.contrastive !== false,
+        maxNeuronsPerLayer: Number(body.max_neurons_per_layer ?? body.maxNeuronsPerLayer ?? 32),
+      });
+      broadcastSseNamed("mech", engine.getMechInterp());
+      return jsonResponse(res);
     }
     if (route === "/weights/slice") {
       try {
@@ -636,6 +683,127 @@ export async function bootKinderaInBrowser() {
 
   const isScannerIframe = window.parent !== window || /weights\.html/i.test(window.location.pathname);
 
+  const HF_GOLDEN_84M_URL = "https://huggingface.co/tjamescouch/kindera-lily-84m/resolve/main/golden_lily_84m_v1.npz";
+  const HF_GOLDEN_84M_BYTES = 337178138;
+  const searchParams = new URLSearchParams(window.location.search);
+  const want84mDeepLink = /^(84m|golden|hf|kindera-lily-84m|1|true)$/i.test(
+    (searchParams.get("model") || searchParams.get("hf") || "").trim(),
+  );
+  let hfDownloading = false;
+
+  async function streamHuggingFace84M({ forceRedownload = false } = {}) {
+    if (hfDownloading) return null;
+    const hfBtn = document.getElementById("kw-load-hf-84m");
+    if (!forceRedownload && !engine.isBootstrap && engine.paramCount >= 80_000_000 && engine.paramCount <= 90_000_000) {
+      if (hfBtn) hfBtn.textContent = "✓ 84M Active";
+      updateHudPill();
+      return { parameters: engine.paramCount, cached: true };
+    }
+
+    // 1. Pre-Download Procedural Memory Guard BEFORE fetching a single byte from Hugging Face!
+    const memCheck = assessBrowserMemory({
+      gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0,
+    });
+    const neededGb = (HF_GOLDEN_84M_BYTES * 2.4) / (1024 ** 3);
+    if (typeof window !== "undefined" && typeof window.confirm === "function") {
+      if (memCheck.lowMemory || (memCheck.heapFreeGb !== null && neededGb > memCheck.heapFreeGb)) {
+        const proceed = window.confirm(
+          `⚠️ PRE-DOWNLOAD MEMORY GUARD: ${memCheck.summary}.\n\n` +
+          `Downloading and unpacking Golden Lily 84.29M (337 MB) requires ~${neededGb.toFixed(2)} GB of working browser RAM (8 GB+ device memory recommended). ` +
+          `Cancel now to download 0 MB and stay safely on the 1.87M scratch model.\n\n` +
+          `Download 337 MB anyway?`,
+        );
+        if (!proceed) {
+          updateHudPill();
+          return null;
+        }
+      }
+    }
+
+    hfDownloading = true;
+    const origTxt = "🤗 Load 84M";
+    if (hfBtn) {
+      hfBtn.disabled = true;
+      hfBtn.style.opacity = "0.78";
+    }
+    try {
+      // 2. Check local IndexedDB cache first so repeat visits activate 84.29M in ~1s with 0 MB re-downloaded!
+      if (!forceRedownload) {
+        const cached = await loadCheckpointFromIdb(({ loaded, total }) => {
+          if (loaded % 12 === 0 || loaded === total) {
+            updateHudPill(`⏳ Restoring cached 84M (${loaded}/${total})…`);
+          }
+        }).catch(() => null);
+        if (
+          cached?.tensors?.["embed0.Em"] &&
+          (cached.meta?.checkpointName === "golden_lily_84m_v1.npz" ||
+            (Number(cached.meta?.parameters || 0) >= 80_000_000 && Number(cached.meta?.parameters || 0) <= 90_000_000))
+        ) {
+          const info = await engine.hotSwapTensors(
+            cached.tensors,
+            cached.shapes,
+            cached.meta?.checkpointName || "golden_lily_84m_v1.npz",
+          );
+          updateHudPill();
+          broadcastSseNamed("mech", engine.getMechInterp());
+          broadcastSseNamed("game", coordinator.getState());
+          if (hfBtn) hfBtn.textContent = "✓ 84M Active";
+          return info;
+        }
+      }
+
+      // 3. Stream from Hugging Face CDN with live progress and zero duplicate memory retention
+      updateHudPill("⏳ Connecting to Hugging Face (84.29M)…");
+      if (hfBtn) hfBtn.textContent = "⏳ 0%";
+      const resp = await nativeFetch(HF_GOLDEN_84M_URL, { mode: "cors", credentials: "omit" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching Hugging Face checkpoint`);
+      const totalBytes = Number(resp.headers.get("content-length") || HF_GOLDEN_84M_BYTES);
+      let blob;
+      if (resp.body && typeof resp.body.getReader === "function") {
+        const reader = resp.body.getReader();
+        const chunks = [];
+        let received = 0;
+        let lastUiMs = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.byteLength;
+          const now = performance.now();
+          if (now - lastUiMs > 90) {
+            lastUiMs = now;
+            const pct = totalBytes > 0 ? Math.min(100, Math.round((received / totalBytes) * 100)) : 0;
+            const mb = (received / (1024 * 1024)).toFixed(0);
+            const totMb = (totalBytes / (1024 * 1024)).toFixed(0);
+            updateHudPill(`⏳ Streaming 84M (HF): ${pct}% (${mb}/${totMb} MB)…`);
+            if (hfBtn) hfBtn.textContent = `⏳ ${pct}%`;
+          }
+        }
+        blob = new Blob(chunks, { type: "application/octet-stream" });
+        chunks.length = 0; // Release chunk array references immediately before Worker unpack!
+      } else {
+        blob = await resp.blob();
+      }
+      if (hfBtn) hfBtn.textContent = "⏳ Unpacking…";
+      const loaded = await loadNpzBlobIntoRuntime(blob, "golden_lily_84m_v1.npz", true, { skipMemoryConfirm: true });
+      if (hfBtn) hfBtn.textContent = loaded ? "✓ 84M Active" : origTxt;
+      return loaded;
+    } catch (err) {
+      console.error("HF 84M download failed:", err);
+      updateHudPill(`⚠️ HF load failed: ${err?.message || err}`);
+      if (hfBtn) hfBtn.textContent = origTxt;
+      return null;
+    } finally {
+      hfDownloading = false;
+      if (hfBtn) {
+        hfBtn.disabled = false;
+        hfBtn.style.opacity = "1";
+      }
+    }
+  }
+
+  runtime.streamHuggingFace84M = streamHuggingFace84M;
+
   // 4. Mount top-bar Pure-Browser Checkpoint Pill + Procedural Memory-Aware Start Card (top-level page only)!
   const mountCheckpointToolbar = () => {
     if (isScannerIframe || document.getElementById("kw-ckpt-bar") || !document.body) return;
@@ -650,6 +818,11 @@ export async function bootKinderaInBrowser() {
       if (oldBtn) oldBtn.style.display = "none";
       const card = document.createElement("div");
       card.id = "kw-compute-card";
+
+      const dismissStartOverlay = () => {
+        if (oldBtn) oldBtn.click();
+        else playOverlay.classList.add("hidden", "dismissed");
+      };
 
       if (memStatus.lowMemory) {
         // LOUD warning ONLY when procedural check detects < 8 GB RAM or constrained browser heap!
@@ -667,28 +840,44 @@ export async function bootKinderaInBrowser() {
           </div>
           <div style="font-size:12px;color:#fde68a;background:rgba(120,53,15,0.45);border:1px solid rgba(251,191,36,0.45);padding:8px 12px;border-radius:8px;width:100%">
             <b>Detected:</b> ${memStatus.summary}<br/>
-            Do not use this if you do not have sufficient memory (8 GB+ RAM recommended). Running local weights may freeze or crash your browser tab.
+            ${want84mDeepLink
+              ? "Auto-downloading the <b>337 MB (84.29M)</b> Hugging Face checkpoint was <b>blocked</b> to prevent running out of memory on this device. Do not use this if you do not have sufficient memory (8 GB+ RAM recommended)."
+              : "Do not use this if you do not have sufficient memory (8 GB+ RAM recommended)."}
           </div>
           <button id="kw-start-btn" type="button" style="cursor:pointer;width:100%;padding:11px 18px;border-radius:10px;border:1px solid rgba(251,191,36,0.65);background:rgba(146,64,14,0.65);color:#fef3c7;font:700 12.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace">
-            Continue Anyway (Low-Memory Device)
+            ▶ Continue Safely with 1.87M Lightweight Model (0 MB)
           </button>
+          ${want84mDeepLink ? `
+          <button id="kw-start-84m-override" type="button" style="cursor:pointer;width:100%;padding:7px 14px;border-radius:8px;border:1px solid rgba(248,113,113,0.45);background:rgba(69,10,10,0.55);color:#fecaca;font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace">
+            Attempt 84.29M Download Anyway (337 MB · May Crash Low-RAM Tab)
+          </button>` : ""}
         `;
       } else {
-        // Calm, native dark-teal Kindera card when >= 8 GB memory is available (zero alarming virus-popup look!)
+        // Calm, native dark-teal Kindera card when >= 8 GB memory is available!
         card.style.cssText = [
           "display:flex", "flex-direction:column", "align-items:center", "gap:11px",
-          "max-width:430px", "margin:16px", "padding:20px 24px", "border-radius:14px",
+          "max-width:445px", "margin:16px", "padding:20px 24px", "border-radius:14px",
           "background:rgba(7,16,24,0.90)", "border:1px solid rgba(45,212,191,0.38)",
           "box-shadow:0 14px 36px rgba(0,0,0,0.65)",
           "backdrop-filter:blur(10px)", "text-align:center",
           "font:500 12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace", "color:#cbd5e1",
         ].join(";");
-        card.innerHTML = `
+        card.innerHTML = want84mDeepLink ? `
+          <div id="kw-84m-boot-status" style="font-size:12px;font-weight:700;color:#fde68a;background:rgba(15,23,42,0.75);border:1px solid rgba(251,191,36,0.45);padding:8px 12px;border-radius:8px;width:100%">
+            ⏳ Auto-streaming Golden Lily 84.29M (337 MB) from Hugging Face…
+          </div>
+          <button id="kw-start-84m-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(251,191,36,0.78);background:linear-gradient(180deg,rgba(180,83,9,0.52) 0%,rgba(15,118,110,0.42) 100%);color:#fef3c7;font:700 13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.01em">
+            ▶ Enter Kindera (84.29M Hugging Face Model)
+          </button>
+          <div style="font-size:10.5px;color:#5eead4;opacity:0.9">
+            Memory check passed (${memStatus.summary} ✓) — loading directly into WebGPU &amp; IndexedDB.
+          </div>
+        ` : `
           <button id="kw-start-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(45,212,191,0.62);background:linear-gradient(180deg,rgba(13,148,136,0.42) 0%,rgba(15,118,110,0.32) 100%);color:#ecfeff;font:700 13.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em">
             ▶ Start Kindera in Browser
           </button>
           <div style="font-size:11px;color:#94a3b8">
-            Runs locally in browser memory &amp; WebGPU. Do not use this if you do not have sufficient memory (8 GB+ RAM recommended).
+            Runs locally in browser memory &amp; WebGPU. Click <b>🤗 Load 84M</b> anytime to stream trained 84.29M weights (8 GB+ RAM recommended).
           </div>
           <div style="font-size:10.2px;color:#5eead4;opacity:0.85">
             Memory check: ${memStatus.summary} ✓
@@ -697,10 +886,29 @@ export async function bootKinderaInBrowser() {
       }
 
       playOverlay.appendChild(card);
+      // Prevent clicking the backdrop around the card on `?model=84m` from bypassing the 84M start button!
+      if (want84mDeepLink && !memStatus.lowMemory) {
+        playOverlay.addEventListener("click", (ev) => {
+          if (ev.target === playOverlay) {
+            ev.stopPropagation();
+            dismissStartOverlay();
+            void streamHuggingFace84M();
+          }
+        }, { capture: true });
+      }
       document.getElementById("kw-start-btn")?.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        if (oldBtn) oldBtn.click();
-        else playOverlay.classList.add("dismissed");
+        dismissStartOverlay();
+      });
+      document.getElementById("kw-start-84m-btn")?.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        dismissStartOverlay();
+        void streamHuggingFace84M();
+      });
+      document.getElementById("kw-start-84m-override")?.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        dismissStartOverlay();
+        void streamHuggingFace84M();
       });
     }
 
@@ -751,61 +959,13 @@ export async function bootKinderaInBrowser() {
       }
     });
 
-    const HF_GOLDEN_84M_URL = "https://huggingface.co/tjamescouch/kindera-lily-84m/resolve/main/golden_lily_84m_v1.npz";
-    let hfDownloading = false;
     const hfBtn = document.getElementById("kw-load-hf-84m");
-    hfBtn?.addEventListener("click", async () => {
-      if (hfDownloading) return;
-      hfDownloading = true;
-      const origTxt = hfBtn.textContent;
-      hfBtn.disabled = true;
-      hfBtn.style.opacity = "0.75";
-      try {
-        updateHudPill("⏳ Connecting to Hugging Face (84.29M)…");
-        const resp = await nativeFetch(HF_GOLDEN_84M_URL, { mode: "cors", credentials: "omit" });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching Hugging Face checkpoint`);
-        const totalBytes = Number(resp.headers.get("content-length") || 337178138);
-        let blob;
-        if (resp.body && typeof resp.body.getReader === "function") {
-          const reader = resp.body.getReader();
-          const chunks = [];
-          let received = 0;
-          let lastUiMs = 0;
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            chunks.push(value);
-            received += value.byteLength;
-            const now = performance.now();
-            if (now - lastUiMs > 90) {
-              lastUiMs = now;
-              const pct = totalBytes > 0 ? Math.min(100, Math.round((received / totalBytes) * 100)) : 0;
-              const mb = (received / (1024 * 1024)).toFixed(0);
-              const totMb = (totalBytes / (1024 * 1024)).toFixed(0);
-              updateHudPill(`⏳ Streaming 84M (HF): ${pct}% (${mb}/${totMb} MB)…`);
-              hfBtn.textContent = `⏳ ${pct}%`;
-            }
-          }
-          blob = new Blob(chunks, { type: "application/octet-stream" });
-        } else {
-          blob = await resp.blob();
-        }
-        hfBtn.textContent = "⏳ Unpacking…";
-        const loaded = await loadNpzBlobIntoRuntime(blob, "golden_lily_84m_v1.npz", true);
-        if (loaded) {
-          hfBtn.textContent = "✓ 84M Active";
-        } else {
-          hfBtn.textContent = origTxt;
-        }
-      } catch (err) {
-        console.error("HF 84M download failed:", err);
-        updateHudPill(`⚠️ HF load failed: ${err?.message || err}`);
-        hfBtn.textContent = origTxt;
-      } finally {
-        hfDownloading = false;
-        hfBtn.disabled = false;
-        hfBtn.style.opacity = "1";
+    hfBtn?.addEventListener("click", (ev) => {
+      const playOv = document.getElementById("yt-play-overlay");
+      if (playOv && !playOv.classList.contains("hidden")) {
+        document.getElementById("yt-play-btn")?.click();
       }
+      void streamHuggingFace84M({ forceRedownload: Boolean(ev.shiftKey) });
     });
 
     const inp = document.getElementById("kw-ckpt-input");
@@ -843,7 +1003,7 @@ export async function bootKinderaInBrowser() {
     mountCheckpointToolbar();
   }
 
-  // 5. Auto-restore cached IndexedDB checkpoint OR auto-fetch `?npz=<url>` / `./checkpoints/default.npz`!
+  // 5. Auto-restore cached IndexedDB checkpoint OR auto-stream `?model=84m` (on >= 8 GB RAM) / `?npz=<url>`!
   void (async () => {
     try {
       const urlParam = new URLSearchParams(window.location.search).get("npz");
@@ -856,12 +1016,26 @@ export async function bootKinderaInBrowser() {
           return;
         }
       }
+      if (want84mDeepLink) {
+        const bootMem = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
+        if (!bootMem.lowMemory) {
+          await streamHuggingFace84M();
+          return;
+        }
+        // On < 8 GB / mobile devices, halt auto-download before 1 byte is fetched so the tab never OOMs!
+        updateHudPill("⚠️ 84M auto-download paused (<8 GB RAM)");
+        return;
+      }
       const cached = await loadCheckpointFromIdb(({ loaded, total }) => {
         if (loaded % 10 === 0 || loaded === total) updateHudPill(`⏳ Restoring IndexedDB (${loaded}/${total})…`);
       });
       if (cached && cached.tensors && cached.tensors["embed0.Em"]) {
         await engine.hotSwapTensors(cached.tensors, cached.shapes, cached.meta.checkpointName || "cached_lily.npz");
         updateHudPill();
+        if (engine.paramCount >= 80_000_000 && engine.paramCount <= 90_000_000) {
+          const btn84 = document.getElementById("kw-load-hf-84m");
+          if (btn84) btn84.textContent = "✓ 84M Active";
+        }
         broadcastSseNamed("mech", engine.getMechInterp());
         broadcastSseNamed("game", coordinator.getState());
         return;

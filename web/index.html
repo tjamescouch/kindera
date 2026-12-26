@@ -773,7 +773,8 @@
 </script>
 <script type="module">
 import { bootKinderaInBrowser } from "./inbrowser-host.mjs";
-await bootKinderaInBrowser();
+window.__KINDERA_BOOT_PROMISE__ = bootKinderaInBrowser();
+await window.__KINDERA_BOOT_PROMISE__;
 </script>
 </head>
 <body>
@@ -1956,7 +1957,8 @@ function makePrimitiveFace() {
   };
 }
 const primitiveFace = makePrimitiveFace();
-primitiveFace.setVisible(true); // on from the start — zero-latency default
+primitiveFace.setVisible(false); // keep hidden while VRM human avatar loads; only reveal if VRM is explicitly disabled or all VRM URLs fail
+primitiveLights.visible = false;
 
 // --- optional VRM mesh (drop-in, see avatar/MESH_INTERFACE.md) -------------
 // Loaded async and only if /config reports one configured; `vrm`/`headBone` stay
@@ -2123,127 +2125,168 @@ addEventListener("pointermove", (e) => {
 const gltfLoader = new GLTFLoader();
 gltfLoader.register((parser) => new VRMLoaderPlugin(parser));
 
-fetch("/config").then((r) => r.json()).then(({ avatarModel }) => {
-  if (!avatarModel) return;
-  cachedAvatarModelUrl = avatarModel;
-  vrmConfigured = true;
-  gltfLoader.load(
-    avatarModel,
-    (gltf) => {
-      const v = gltf.userData.vrm;
-      VRMUtils.removeUnnecessaryVertices(gltf.scene);
-      VRMUtils.combineSkeletons(gltf.scene);
-      v.scene.traverse((o) => { o.frustumCulled = false; });
-      upgradeVrmMaterials(v);
-      scene.environment = studioEnvTexture;
-      primitiveLights.visible = false;
-      scene.add(v.scene);
-      vrm = v;
-      primitiveFace.setVisible(false);
+let mainVrmLoading = false;
+let mainVrmLightsMounted = false;
 
-      const mainRig = configureVrmHumanoidRig(vrm, false);
-      headBone = mainRig.head;
-      neckBone = mainRig.neck;
-      chestBone = mainRig.chest;
-      spineBone = mainRig.spine;
-      hipsBone = mainRig.hips;
-      if (hipsBone) hipsBaseY = hipsBone.position.y;
-      bodyBones = mainRig;
+function mountLoadedMainVrm(gltf) {
+  const v = gltf.userData.vrm;
+  VRMUtils.removeUnnecessaryVertices(gltf.scene);
+  VRMUtils.combineSkeletons(gltf.scene);
+  v.scene.traverse((o) => { o.frustumCulled = false; });
+  upgradeVrmMaterials(v);
+  scene.environment = studioEnvTexture;
+  primitiveLights.visible = false;
+  primitiveFace.setVisible(false);
+  scene.add(v.scene);
+  vrm = v;
 
-      if (headBone) {
-        const headPos = new THREE.Vector3();
-        headBone.getWorldPosition(headPos);
-        // 85mm portrait prime lens (25.5 deg vertical FOV) for flattering proportions without wide-angle distortion
-        camera.fov = 25.5;
-        camera.updateProjectionMatrix();
-        camera.position.set(0, headPos.y - 0.115, headPos.z + FACING * 1.62);
-        orbitControls.target.set(0, headPos.y - 0.125, headPos.z);
-        orbitControls.update();
-        defaultCamPos.copy(camera.position);
-        defaultCamTarget.copy(orbitControls.target);
-        gazeBase.set(0, headPos.y, headPos.z + FACING * 1.35);
-        gazeTargetObj.position.copy(gazeBase);
-        twinGazeTargetObj.position.copy(gazeBase);
+  const mainRig = configureVrmHumanoidRig(vrm, false);
+  headBone = mainRig.head;
+  neckBone = mainRig.neck;
+  chestBone = mainRig.chest;
+  spineBone = mainRig.spine;
+  hipsBone = mainRig.hips;
+  if (hipsBone) hipsBaseY = hipsBone.position.y;
+  bodyBones = mainRig;
 
-        const hemi = new THREE.HemisphereLight(0xf6f2ee, 0x18222c, 0.48);
-        scene.add(hemi);
+  if (headBone) {
+    const headPos = new THREE.Vector3();
+    headBone.getWorldPosition(headPos);
+    // 85mm portrait prime lens (25.5 deg vertical FOV) for flattering proportions without wide-angle distortion
+    camera.fov = 25.5;
+    camera.updateProjectionMatrix();
+    camera.position.set(0, headPos.y - 0.115, headPos.z + FACING * 1.62);
+    orbitControls.target.set(0, headPos.y - 0.125, headPos.z);
+    orbitControls.update();
+    defaultCamPos.copy(camera.position);
+    defaultCamTarget.copy(orbitControls.target);
+    gazeBase.set(0, headPos.y, headPos.z + FACING * 1.35);
+    gazeTargetObj.position.copy(gazeBase);
+    twinGazeTargetObj.position.copy(gazeBase);
 
-        const meshKey = new THREE.DirectionalLight(0xfff4ea, 1.92);
-        meshKey.position.set(0.82, headPos.y + 0.56, headPos.z + FACING * 1.48);
-        meshKey.target.position.set(0, headPos.y - 0.14, headPos.z);
-        meshKey.castShadow = true;
-        meshKey.shadow.mapSize.set(2048, 2048);
-        meshKey.shadow.camera.near = 0.3;
-        meshKey.shadow.camera.far = 4.2;
-        meshKey.shadow.camera.left = -0.55;
-        meshKey.shadow.camera.right = 0.55;
-        meshKey.shadow.camera.top = 0.55;
-        meshKey.shadow.camera.bottom = -0.65;
-        meshKey.shadow.bias = -0.0003;
-        meshKey.shadow.normalBias = 0.007;
-        meshKey.shadow.radius = 3.2;
-        scene.add(meshKey, meshKey.target);
+    if (!mainVrmLightsMounted) {
+      mainVrmLightsMounted = true;
+      const hemi = new THREE.HemisphereLight(0xf6f2ee, 0x18222c, 0.48);
+      scene.add(hemi);
 
-        const meshFill = new THREE.DirectionalLight(0xd4e8ff, 0.58);
-        meshFill.position.set(-1.05, headPos.y + 0.10, headPos.z + FACING * 1.25);
-        meshFill.target.position.set(0, headPos.y - 0.16, headPos.z);
-        scene.add(meshFill, meshFill.target);
+      const meshKey = new THREE.DirectionalLight(0xfff4ea, 1.92);
+      meshKey.position.set(0.82, headPos.y + 0.56, headPos.z + FACING * 1.48);
+      meshKey.target.position.set(0, headPos.y - 0.14, headPos.z);
+      meshKey.castShadow = true;
+      meshKey.shadow.mapSize.set(2048, 2048);
+      meshKey.shadow.camera.near = 0.3;
+      meshKey.shadow.camera.far = 4.2;
+      meshKey.shadow.camera.left = -0.55;
+      meshKey.shadow.camera.right = 0.55;
+      meshKey.shadow.camera.top = 0.55;
+      meshKey.shadow.camera.bottom = -0.65;
+      meshKey.shadow.bias = -0.0003;
+      meshKey.shadow.normalBias = 0.007;
+      meshKey.shadow.radius = 3.2;
+      scene.add(meshKey, meshKey.target);
 
-        const hairRim = new THREE.DirectionalLight(0xeef4ff, 1.25);
-        hairRim.position.set(-0.38, headPos.y + 0.58, headPos.z - FACING * 1.25);
-        hairRim.target.position.set(0, headPos.y - 0.06, headPos.z);
-        scene.add(hairRim, hairRim.target);
+      const meshFill = new THREE.DirectionalLight(0xd4e8ff, 0.58);
+      meshFill.position.set(-1.05, headPos.y + 0.10, headPos.z + FACING * 1.25);
+      meshFill.target.position.set(0, headPos.y - 0.16, headPos.z);
+      scene.add(meshFill, meshFill.target);
 
-        const tealEdge = new THREE.DirectionalLight(0x7ee8dc, 0.52);
-        tealEdge.position.set(0.92, headPos.y + 0.18, headPos.z - FACING * 1.10);
-        tealEdge.target.position.set(0, headPos.y - 0.12, headPos.z);
-        scene.add(tealEdge, tealEdge.target);
+      const hairRim = new THREE.DirectionalLight(0xeef4ff, 1.25);
+      hairRim.position.set(-0.38, headPos.y + 0.58, headPos.z - FACING * 1.25);
+      hairRim.target.position.set(0, headPos.y - 0.06, headPos.z);
+      scene.add(hairRim, hairRim.target);
 
-        const chinBounce = new THREE.PointLight(0xffeadb, 0.32, 2.8);
-        chinBounce.position.set(0, headPos.y - 0.52, headPos.z + FACING * 0.72);
-        scene.add(chinBounce);
+      const tealEdge = new THREE.DirectionalLight(0x7ee8dc, 0.52);
+      tealEdge.position.set(0.92, headPos.y + 0.18, headPos.z - FACING * 1.10);
+      tealEdge.target.position.set(0, headPos.y - 0.12, headPos.z);
+      scene.add(tealEdge, tealEdge.target);
+
+      const chinBounce = new THREE.PointLight(0xffeadb, 0.32, 2.8);
+      chinBounce.position.set(0, headPos.y - 0.52, headPos.z + FACING * 0.72);
+      scene.add(chinBounce);
+    }
+  }
+  if (vrm.lookAt) vrm.lookAt.target = gazeTargetObj;
+  if (twinOnStage) ensureTwinVrmLoaded();
+  const hudEl = document.getElementById("hud-state");
+  if (hudEl && /loading 3D mesh/i.test(hudEl.textContent || "")) hudEl.textContent = "ready";
+}
+
+function loadGltfPromise(url) {
+  return new Promise((resolve, reject) => {
+    gltfLoader.load(
+      url,
+      (gltf) => resolve(gltf),
+      (xhr) => {
+        if (xhr && xhr.total > 0 && !vrm) {
+          const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
+          const hudEl = document.getElementById("hud-state");
+          if (hudEl) hudEl.textContent = `loading 3D mesh ${pct}%…`;
+        }
+      },
+      (err) => reject(err),
+    );
+  });
+}
+
+async function ensureMainVrmLoaded() {
+  if (vrm || mainVrmLoading) return;
+  mainVrmLoading = true;
+  try {
+    // Wait for pure-browser WebGPU host (if present) so `window.fetch` is 100% hooked before `/config`!
+    if (window.__KINDERA_BOOT_PROMISE__) {
+      try { await window.__KINDERA_BOOT_PROMISE__; } catch {}
+    }
+    let cfg = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const r = await fetch("/config", { cache: "no-store" });
+        if (r.ok && (r.headers.get("content-type") || "").includes("json")) {
+          cfg = await r.json();
+          break;
+        }
+      } catch {}
+      if (attempt < 3) await new Promise((res) => setTimeout(res, 250 * (attempt + 1)));
+    }
+
+    // Only show primitive geometric face if user explicitly disabled VRM (`avatarModel: null` from server)!
+    if (cfg && "avatarModel" in cfg && cfg.avatarModel === null) {
+      primitiveLights.visible = true;
+      primitiveFace.setVisible(true);
+      return;
+    }
+
+    const ghFallback = "https://raw.githubusercontent.com/tjamescouch/kindera/main/avatar/models/kaldera.vrm";
+    const candidates = [...new Set([
+      cfg?.avatarModel,
+      "./models/kaldera.vrm",
+      "/models/kaldera.vrm",
+      "../avatar/models/kaldera.vrm",
+      ghFallback,
+    ].filter(Boolean))];
+
+    vrmConfigured = true;
+    for (const candidateUrl of candidates) {
+      try {
+        const gltf = await loadGltfPromise(candidateUrl);
+        if (gltf?.userData?.vrm) {
+          cachedAvatarModelUrl = candidateUrl;
+          mountLoadedMainVrm(gltf);
+          return;
+        }
+      } catch (err) {
+        console.warn(`VRM candidate ${candidateUrl} failed, trying next:`, err);
       }
-      if (vrm.lookAt) vrm.lookAt.target = gazeTargetObj;
-      if (twinOnStage) ensureTwinVrmLoaded();
-      const hudEl = document.getElementById("hud-state");
-      if (hudEl && /loading 3D mesh/i.test(hudEl.textContent || "")) hudEl.textContent = "ready";
-    },
-    (xhr) => {
-      if (xhr && xhr.total > 0 && !vrm) {
-        const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
-        const hudEl = document.getElementById("hud-state");
-        if (hudEl) hudEl.textContent = `loading 3D mesh ${pct}%…`;
-      }
-    },
-    (err) => {
-      const ghFallback = "https://raw.githubusercontent.com/tjamescouch/kindera/main/avatar/models/kaldera.vrm";
-      if (avatarModel !== ghFallback) {
-        console.warn("Primary VRM path failed, retrying CORS fallback:", err);
-        cachedAvatarModelUrl = ghFallback;
-        gltfLoader.load(ghFallback, (gltf) => {
-          const v = gltf.userData.vrm;
-          VRMUtils.removeUnnecessaryVertices(gltf.scene);
-          VRMUtils.combineSkeletons(gltf.scene);
-          v.scene.traverse((o) => { o.frustumCulled = false; });
-          upgradeVrmMaterials(v);
-          scene.environment = studioEnvTexture;
-          primitiveLights.visible = false;
-          scene.add(v.scene);
-          vrm = v;
-          primitiveFace.setVisible(false);
-          const mainRig = configureVrmHumanoidRig(vrm, false);
-          headBone = mainRig.head; neckBone = mainRig.neck; chestBone = mainRig.chest;
-          spineBone = mainRig.spine; hipsBone = mainRig.hips;
-          if (hipsBone) hipsBaseY = hipsBone.position.y;
-          bodyBones = mainRig;
-          if (vrm.lookAt) vrm.lookAt.target = gazeTargetObj;
-        }, undefined, (err2) => console.error("VRM fallback also failed:", err2));
-      } else {
-        console.error("VRM load failed, staying on the built-in face:", err);
-      }
-    },
-  );
-}).catch((err) => console.error("Config fetch failed, staying on the built-in face:", err));
+    }
+
+    console.error("All VRM candidates failed; revealing built-in fallback face.");
+    primitiveLights.visible = true;
+    primitiveFace.setVisible(true);
+  } finally {
+    mainVrmLoading = false;
+  }
+}
+
+void ensureMainVrmLoaded();
 
 // --- state (smoothed toward targets from body.json) ----------------------
 const cur = { pitch: 0, roll: 0, breath: 4000, jitter: 0 };
