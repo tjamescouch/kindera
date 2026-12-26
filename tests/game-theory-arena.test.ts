@@ -9,15 +9,30 @@ const daemonPy = join(__dirname_resolved, "..", "games", "textarena", "arena_dae
 
 test("five foundational game theory modes score clean 2-choice actions and run fast turbo_zip", () => {
   const pyScript = `
-import importlib.util, os, sys
+import importlib.util, os, sys, tempfile
 os.environ["KINDERA_MUTE"] = "1"
+elo_tf = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
+elo_tf.close()
+os.environ["KINDERA_SKILL_ELO_PATH"] = elo_tf.name
 spec = importlib.util.spec_from_file_location("arena_daemon", ${JSON.stringify(daemonPy)})
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
 sess = mod.LiveArenaSession()
 
-# 1. Pure Coordination: matching Sam's choice wins +15, mismatch loses -5, hedged 'left or right' loses -12
+# 0. At default Beginner Elo (800 < 950), mismatch incurs 0 penalty while wins earn full +15!
+sess.start_match("gt_coordination")
+sess.step_match()
+sam_b = sess.custom_env.data["sam_choice"]
+other_b = [w for w in sess.custom_env.data["action_words"] if w != sam_b][0]
+mb = sess.step_match(lily_utterance=f"My beginner scaffolded choice is {other_b}!")
+assert mb["score_delta"] == 0 and mb["score_factor"] == 1.0, f"expected 0 penalty below 950 Elo, got {mb}"
+
+# Set Mastery Elo (1300 >= 1250) to verify full strict penalties
+for gk_m in ("gt_coordination", "gt_anticoordination", "gt_stag_hunt", "gt_iterated_pd", "gt_ultimatum"):
+    mod.set_game_skill_elo(gk_m, 1300)
+
+# 1. Pure Coordination: matching Sam's choice wins +15, mismatch loses -5 at Mastery Elo
 st = sess.start_match("gt_coordination")
 assert st["board"]["action_words"] == ["left", "right"] or len(st["board"]["action_words"]) == 2
 s1 = sess.step_match()  # Sam moves
@@ -32,7 +47,7 @@ sess.step_match()
 sam_c2 = sess.custom_env.data["sam_choice"]
 other_c2 = [w for w in sess.custom_env.data["action_words"] if w != sam_c2][0]
 m1 = sess.step_match(lily_utterance=f"I choose {other_c2} today.")
-assert m1["score_delta"] == -5, f"expected -5 mismatch, got {m1}"
+assert m1["score_delta"] == -5, f"expected -5 mismatch at Mastery Elo, got {m1}"
 
 # 2. Anti-Coordination: opposite choice wins +15, same-door collision loses -10
 sess.start_match("gt_anticoordination")

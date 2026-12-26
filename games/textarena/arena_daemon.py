@@ -54,6 +54,7 @@ WORD_COUNT_LADDER_PATH = HERE / "word_count_ladder.json"
 REPEAT_WORD_LADDER_PATH = HERE / "repeat_word_ladder.json"
 PRESCHOOL_SET_LADDER_PATH = HERE / "preschool_set_ladder.json"
 GAME_THEORY_LADDER_PATH = HERE / "game_theory_ladder.json"
+SKILL_ELO_LADDER_PATH = HERE / "skill_elo_ladder.json"
 SAM_LILY_STATE_PATH = HERE / "sam_lily_persistent_state.json"
 
 REPEAT_WORD_GAMES = (
@@ -2677,6 +2678,113 @@ def save_preschool_set_ladder(state: Dict[str, Any], *, force_disk: bool = False
     tmp.replace(PRESCHOOL_SET_LADDER_PATH)
 
 
+_TURBO_SKILL_ELO_CACHE: Dict[str, Any] | None = None
+SKILL_ELO_DEFAULT = 800
+SKILL_ELO_NO_PENALTY_THRESHOLD = 950
+SKILL_ELO_INTERMEDIATE_THRESHOLD = 1100
+SKILL_ELO_MASTERY_THRESHOLD = 1250
+
+
+def _skill_elo_path() -> Path:
+    env_p = os.environ.get("KINDERA_SKILL_ELO_PATH", "").strip()
+    return Path(env_p) if env_p else SKILL_ELO_LADDER_PATH
+
+
+def load_skill_elo_ladder() -> Dict[str, Any]:
+    global _TURBO_SKILL_ELO_CACHE
+    if _TURBO_SKILL_ELO_CACHE is not None:
+        return _TURBO_SKILL_ELO_CACHE
+    p = _skill_elo_path()
+    if p.exists():
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and isinstance(raw.get("by_game"), dict):
+                return raw
+        except Exception:
+            pass
+    return {"by_game": {}}
+
+
+def save_skill_elo_ladder(state: Dict[str, Any], *, force_disk: bool = False) -> None:
+    global _TURBO_SKILL_ELO_CACHE
+    if _TURBO_SKILL_ELO_CACHE is not None and not force_disk:
+        _TURBO_SKILL_ELO_CACHE = state
+        return
+    p = _skill_elo_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    tmp.replace(p)
+
+
+def get_game_skill_elo(game_key: str) -> int:
+    st = load_skill_elo_ladder()
+    entry = (st.get("by_game") or {}).get(game_key)
+    if isinstance(entry, dict) and "elo" in entry:
+        return max(700, min(2000, int(entry["elo"])))
+    return SKILL_ELO_DEFAULT
+
+
+def set_game_skill_elo(game_key: str, new_elo: int) -> int:
+    clamped = max(700, min(2000, int(new_elo)))
+    st = load_skill_elo_ladder()
+    by_g = st.setdefault("by_game", {})
+    entry = by_g.setdefault(game_key, {"elo": clamped, "peak_elo": clamped, "wins": 0, "losses": 0})
+    entry["elo"] = clamped
+    entry["peak_elo"] = max(int(entry.get("peak_elo", clamped)), clamped)
+    save_skill_elo_ladder(st)
+    return clamped
+
+
+def skill_elo_penalty_scale(elo: int) -> float:
+    """Progressive penalty schedule: 0% below 950 Elo, 25% at 950–1099, 60% at 1100–1249, 100% at 1250+."""
+    if elo < SKILL_ELO_NO_PENALTY_THRESHOLD:
+        return 0.0
+    if elo < SKILL_ELO_INTERMEDIATE_THRESHOLD:
+        return 0.25
+    if elo < SKILL_ELO_MASTERY_THRESHOLD:
+        return 0.60
+    return 1.00
+
+
+def skill_elo_tier_label(elo: int) -> str:
+    if elo < SKILL_ELO_NO_PENALTY_THRESHOLD:
+        return f"🌱 Beginner ({elo} Elo · 0% penalties until 950)"
+    if elo < SKILL_ELO_INTERMEDIATE_THRESHOLD:
+        return f"🌿 Developing ({elo} Elo · 25% penalties)"
+    if elo < SKILL_ELO_MASTERY_THRESHOLD:
+        return f"⚡ Intermediate ({elo} Elo · 60% penalties)"
+    return f"🏆 Mastery ({elo} Elo · 100% strict penalties)"
+
+
+def skill_elo_effective_rung(elo: int, ladder_rung: int = 0) -> int:
+    """Gate task complexity by current Skill Elo so failing games stay on short concrete prompts until mastered."""
+    if elo < SKILL_ELO_NO_PENALTY_THRESHOLD:
+        return 0
+    if elo < SKILL_ELO_INTERMEDIATE_THRESHOLD:
+        return max(1, min(int(ladder_rung), 1))
+    if elo < SKILL_ELO_MASTERY_THRESHOLD:
+        return max(2, min(int(ladder_rung), 2))
+    return max(3, int(ladder_rung))
+
+
+def update_game_skill_elo(game_key: str, *, won: bool, is_headless: bool = False) -> int:
+    st = load_skill_elo_ladder()
+    by_g = st.setdefault("by_game", {})
+    cur = get_game_skill_elo(game_key)
+    entry = by_g.setdefault(game_key, {"elo": cur, "peak_elo": cur, "wins": 0, "losses": 0})
+    step = (4 if won else -3) if is_headless else (22 if won else -12)
+    nxt = max(700, min(2000, cur + step))
+    entry["elo"] = nxt
+    entry["peak_elo"] = max(int(entry.get("peak_elo", nxt)), nxt)
+    if won:
+        entry["wins"] = int(entry.get("wins", 0)) + 1
+    else:
+        entry["losses"] = int(entry.get("losses", 0)) + 1
+    save_skill_elo_ladder(st)
+    return nxt
+
+
 def _count_words_in_sentence(sentence: str) -> List[str]:
     return [w for w in re.findall(r"[A-Za-z0-9']+", sentence or "") if w.strip("'")]
 
@@ -2689,11 +2797,11 @@ def _generate_repeat_word_challenge(game_key: str, rng: random.Random, rung: int
         sent = custom_sentence.strip()
     elif rung == 0:
         sent = rng.choice((
-            f"Goodbye {rng.choice(adjs)} {rng.choice(concrete)}.",
-            f"Hello {rng.choice(adjs)} {rng.choice(nouns)}.",
-            f"{rng.choice(adjs).capitalize()} {rng.choice(nouns)} {rng.choice(verbs)}.",
-            f"{rng.choice(nouns).capitalize()} {rng.choice(verbs)} {rng.choice(advs)}.",
-            f"Warm {rng.choice(nouns)} waved goodbye.",
+            f"Goodbye {rng.choice(concrete)}.",
+            f"Sam sees {rng.choice(concrete)}.",
+            f"Warm {rng.choice(nouns)} shine.",
+            f"Hello {rng.choice(adjs)} {rng.choice(concrete)}.",
+            f"Two {rng.choice(nouns)} {rng.choice(verbs)}.",
         ))
     elif rung == 1:
         sent = rng.choice((
@@ -3092,31 +3200,33 @@ class CustomMenagerieEnv:
             return
         if self.game_key == "vocab_puzzle":
             lad = load_vocab_puzzle_ladder()
-            rung = int(lad.get("hint_rung", 0))
+            cur_elo = get_game_skill_elo(self.game_key)
+            rung = skill_elo_effective_rung(cur_elo, int(lad.get("hint_rung", 0)))
             chal = _generate_vocab_puzzle_challenge(self.rng, rung)
             self.data = {
                 **chal,
                 "custom_override": False,
                 "hint_rung": rung,
                 "peak_rung": int(lad.get("peak_rung", rung)),
-                "last_brain_source": "📖 Lexicographer (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Reverse Dictionary)",
+                "last_brain_source": "📖 Lexicographer (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (Reverse Dictionary)",
                 "last_speaker_tag": "sam",
-                "last_speaker_name": "Sam (943M)",
+                "last_speaker_name": "Sam",
                 "fast_headless": False,
             }
             return
         if self.game_key == "define_and_recall":
             lad = load_define_recall_ladder()
-            rung = int(lad.get("hint_rung", 0))
+            cur_elo = get_game_skill_elo(self.game_key)
+            rung = skill_elo_effective_rung(cur_elo, int(lad.get("hint_rung", 0)))
             chal = _generate_define_recall_challenge(self.rng, rung)
             self.data = {
                 **chal,
                 "custom_override": False,
                 "hint_rung": rung,
                 "peak_rung": int(lad.get("peak_rung", rung)),
-                "last_brain_source": "🧠 Memory Teacher (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Sleep Recall)",
+                "last_brain_source": "🧠 Memory Teacher (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (Sleep Recall)",
                 "last_speaker_tag": "sam",
-                "last_speaker_name": "Sam (943M)",
+                "last_speaker_name": "Sam",
                 "fast_headless": False,
             }
             return
@@ -3124,31 +3234,33 @@ class CustomMenagerieEnv:
             lad = load_game_theory_ladder()
             by_g = lad.setdefault("by_game", {})
             g_entry = by_g.setdefault(self.game_key, {"hint_rung": 0, "peak_rung": 0, "games_played": 0, "wins": 0})
-            rung = int(g_entry.get("hint_rung", 0))
+            cur_elo = get_game_skill_elo(self.game_key)
+            rung = skill_elo_effective_rung(cur_elo, int(g_entry.get("hint_rung", 0)))
             chal = _generate_game_theory_challenge(self.game_key, self.rng, rung)
             self.data = {
                 **chal,
                 "custom_override": False,
                 "hint_rung": rung,
                 "peak_rung": int(g_entry.get("peak_rung", rung)),
-                "last_brain_source": "🎲 Game Theory Partner (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Strategic Partner)",
+                "last_brain_source": "🎲 Game Theory Partner (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (Strategic Partner)",
                 "last_speaker_tag": "sam",
-                "last_speaker_name": "Sam (943M)",
+                "last_speaker_name": "Sam",
                 "fast_headless": False,
             }
             return
         if self.game_key.startswith("preschool_"):
             lad = load_preschool_set_ladder()
-            rung = int(lad.get("hint_rung", 0))
+            cur_elo = get_game_skill_elo(self.game_key)
+            rung = skill_elo_effective_rung(cur_elo, int(lad.get("hint_rung", 0)))
             chal = _generate_preschool_set_challenge(self.game_key, self.rng, rung)
             self.data = {
                 **chal,
                 "custom_override": False,
                 "hint_rung": rung,
                 "peak_rung": int(lad.get("peak_rung", rung)),
-                "last_brain_source": "🧸 Preschool Teacher (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Set Partner)",
+                "last_brain_source": "🧸 Preschool Teacher (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (Set Partner)",
                 "last_speaker_tag": "sam",
-                "last_speaker_name": "Sam (943M)",
+                "last_speaker_name": "Sam",
                 "fast_headless": False,
             }
             return
@@ -3156,31 +3268,33 @@ class CustomMenagerieEnv:
             lad = load_repeat_word_ladder()
             by_g = lad.setdefault("by_game", {})
             g_entry = by_g.setdefault(self.game_key, {"hint_rung": 0, "peak_rung": 0, "wins": 0, "games_played": 0})
-            rung = int(g_entry.get("hint_rung", 0))
+            cur_elo = get_game_skill_elo(self.game_key)
+            rung = skill_elo_effective_rung(cur_elo, int(g_entry.get("hint_rung", 0)))
             chal = _generate_repeat_word_challenge(self.game_key, self.rng, rung)
             self.data = {
                 **chal,
                 "custom_override": False,
                 "hint_rung": rung,
                 "peak_rung": int(g_entry.get("peak_rung", rung)),
-                "last_brain_source": "🔤 Word Coach (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Word Partner)",
+                "last_brain_source": "🔤 Word Coach (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (Word Partner)",
                 "last_speaker_tag": "sam",
-                "last_speaker_name": "Sam (943M)",
+                "last_speaker_name": "Sam",
                 "fast_headless": False,
             }
             return
         if self.game_key == "word_count":
             lad = load_word_count_ladder()
-            rung = int(lad.get("hint_rung", 0))
+            cur_elo = get_game_skill_elo(self.game_key)
+            rung = skill_elo_effective_rung(cur_elo, int(lad.get("hint_rung", 0)))
             chal = _generate_word_count_challenge(self.rng, rung)
             self.data = {
                 **chal,
                 "custom_override": False,
                 "hint_rung": rung,
                 "peak_rung": int(lad.get("peak_rung", rung)),
-                "last_brain_source": "🔢 Counting Coach (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Seeded Counter)",
+                "last_brain_source": "🔢 Counting Coach (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (Seeded Counter)",
                 "last_speaker_tag": "sam",
-                "last_speaker_name": "Sam (943M)",
+                "last_speaker_name": "Sam",
                 "fast_headless": False,
             }
             return
@@ -6193,13 +6307,15 @@ def _delta_to_mult_factor(delta: int) -> float:
 
 
 class LiveArenaSession:
-    def __init__(self) -> None:
+    def __init__(self, *, progressive_elo: bool = True) -> None:
+        self.progressive_elo = bool(progressive_elo)
         self.game_key = "charades_nav"
         self.env: Any = None
         self.custom_env: CustomMenagerieEnv | None = None
         self.turn_idx = 0
         self.done = False
         self.episode_net_delta = 0
+        self.episode_raw_net_delta = 0
         self.episode_factor = 1.0
         self.transcript: List[Dict[str, Any]] = []
         self.stats_by_game: Dict[str, Dict[str, Any]] = {}
@@ -6212,6 +6328,7 @@ class LiveArenaSession:
     @property
     def turbo_stats(self) -> Dict[str, Any]:
         st = self.stats_by_game.get(self.game_key)
+        cur_elo = get_game_skill_elo(self.game_key)
         if st is None:
             st = {
                 "episodes_zipped": 0,
@@ -6225,8 +6342,15 @@ class LiveArenaSession:
                 "penalties": 0,
                 "saved_bpe_trajectories": 0,
                 "last_batch_games_per_sec": 0.0,
+                "skill_elo": cur_elo,
+                "skill_tier": skill_elo_tier_label(cur_elo),
+                "penalty_scale": skill_elo_penalty_scale(cur_elo) if self.progressive_elo else 1.0,
             }
             self.stats_by_game[self.game_key] = st
+        else:
+            st["skill_elo"] = cur_elo
+            st["skill_tier"] = skill_elo_tier_label(cur_elo)
+            st["penalty_scale"] = skill_elo_penalty_scale(cur_elo) if self.progressive_elo else 1.0
         return st
 
     def _is_custom(self) -> bool:
@@ -6327,6 +6451,7 @@ class LiveArenaSession:
         self.turn_idx = 0
         self.done = False
         self.episode_net_delta = 0
+        self.episode_raw_net_delta = 0
         self.episode_factor = 1.0
         self.transcript = []
 
@@ -6516,6 +6641,11 @@ class LiveArenaSession:
         return f"{clean_pref} {' '.join(tags)}".strip() if tags else clean_pref
 
     def step_match(self, lily_utterance: str = "", user_hint: str = "") -> Dict[str, Any]:
+        if user_hint and user_hint.strip().lower().startswith("!elo"):
+            m_elo = re.match(r"^!elo\s*[:=]?\s*(\d+)", user_hint.strip(), flags=re.I)
+            if m_elo:
+                set_game_skill_elo(self.game_key, int(m_elo.group(1)))
+                user_hint = ""
         if self.done:
             return self.start_match(self.game_key)
 
@@ -6863,8 +6993,43 @@ class LiveArenaSession:
                 worst_pen = min(bleed_pen, mismatch_pen, -10)
                 delta = min(delta, worst_pen)
 
+        # Progressive Skill-Elo Penalty Gate:
+        #   - Elo < 950  (Beginner):     0% penalties (delta < 0 -> 0 pts / ×1.00; positive teacher target preserved!)
+        #   - 950..1099  (Developing):  25% penalties
+        #   - 1100..1249 (Intermediate): 60% penalties
+        #   - >= 1250    (Mastery):     100% strict signed & multiplicative penalties
+        raw_delta = int(delta)
+        raw_turn_factor = _delta_to_mult_factor(raw_delta) if spk_tag in ("lily", "sam", "twin") else 1.0
+        cur_skill_elo = get_game_skill_elo(self.game_key)
+        pen_scale = skill_elo_penalty_scale(cur_skill_elo) if self.progressive_elo else 1.0
+        if spk_tag in ("lily", "sam", "twin") and raw_delta != 0:
+            self.episode_raw_net_delta += raw_delta
+
+        if spk_tag in ("lily", "sam", "twin") and delta < 0 and pen_scale < 1.0:
+            if pen_scale <= 0.0:
+                delta = 0
+                turn_factor = 1.0
+                bleed_note = ""
+                mismatch_note = ""
+                oov_bad_tokens = []
+                if verdict_note:
+                    cleaned_vn = re.sub(r"\([^)]*pts[^)]*\)", "(0 pts)", verdict_note)
+                    verdict_note = (
+                        f"🌱 Beginner scaffolding ({cur_skill_elo} Elo < {SKILL_ELO_NO_PENALTY_THRESHOLD} · 0 penalty / ×1.00): "
+                        f"{cleaned_vn}"
+                    )
+                else:
+                    action_note = f"🌱 Beginner scaffolding ({cur_skill_elo} Elo < {SKILL_ELO_NO_PENALTY_THRESHOLD} · 0 penalty / ×1.00)"
+            else:
+                delta = min(-1, int(round(float(raw_delta) * pen_scale)))
+                turn_factor = round(1.0 - pen_scale * (1.0 - raw_turn_factor), 4)
+                pct_lbl = int(round(pen_scale * 100))
+                if verdict_note:
+                    verdict_note = f"[{cur_skill_elo} Elo · {pct_lbl}% progressive penalty: {delta} pts / ×{turn_factor:.2f}] {verdict_note}"
+        else:
+            turn_factor = raw_turn_factor
+
         # Hybrid Multiplicative + Signed-Delta Point Accounting (zero +10.0 clamping trap; applies to BOTH Lily AND Sam/Twin!)
-        turn_factor = _delta_to_mult_factor(delta) if spk_tag in ("lily", "sam", "twin") else 1.0
         if spk_tag in ("lily", "sam", "twin") and delta != 0:
             prev_pts = float(self.turbo_stats.get("score_points", 100.0))
             if delta < 0:
@@ -6923,11 +7088,17 @@ class LiveArenaSession:
 
         if self.done:
             self.turbo_stats["episodes_zipped"] += 1
-            if self.episode_factor > 1.0001:
+            raw_ep_won = self.episode_raw_net_delta > 0 or self.episode_factor > 1.0001
+            raw_ep_lost = self.episode_raw_net_delta < 0 or self.episode_factor < 0.9999
+            if raw_ep_won:
                 self.turbo_stats["wins"] += 1
-            elif self.episode_factor < 0.9999:
+            elif raw_ep_lost:
                 self.turbo_stats["losses"] += 1
-            record_sam_lily_episode(self.game_key, self.episode_factor, action if spk_tag == "lily" else "")
+            new_skill_elo = update_game_skill_elo(self.game_key, won=raw_ep_won, is_headless=is_headless)
+            self.turbo_stats["skill_elo"] = new_skill_elo
+            self.turbo_stats["skill_tier"] = skill_elo_tier_label(new_skill_elo)
+            self.turbo_stats["penalty_scale"] = skill_elo_penalty_scale(new_skill_elo) if self.progressive_elo else 1.0
+            record_sam_lily_episode(self.game_key, self.episode_factor if self.episode_factor != 1.0 else (1.15 if raw_ep_won else 0.95), action if spk_tag == "lily" else "")
 
         if action:
             self.transcript.append({"speaker": spk_tag, "name": spk_name, "text": action, "delta": delta, "factor": turn_factor})
@@ -6986,7 +7157,7 @@ class LiveArenaSession:
             snap_out["silent_turn"] = True
         if self.custom_env and self.custom_env.data.pop("just_triggered_sleep_cycle", False):
             snap_out["sleep_cycle_consolidated"] = True
-        if delta < 0:
+        if raw_delta < 0:
             if spk_tag in ("sam", "twin") and sam_corr_target:
                 snap_out["target_text"] = sam_corr_target
             elif self.game_key == "whisper_chess" and self.custom_env and self.custom_env.data.get("last_best_move_english"):
@@ -7360,7 +7531,7 @@ class LiveArenaSession:
         best_board: Dict[str, Any] = {}
         winning_sleep_snippets: List[str] = []
 
-        global _TURBO_CHESS_LADDER_CACHE, _TURBO_CHARADES_LADDER_CACHE, _TURBO_TELEPHONE_LADDER_CACHE, _TURBO_WORD_BAG_LADDER_CACHE, _TURBO_SYN_ANT_LADDER_CACHE, _TURBO_VOCAB_PUZZLE_LADDER_CACHE, _TURBO_DEFINE_RECALL_LADDER_CACHE, _TURBO_MATH_PUZZLE_LADDER_CACHE, _TURBO_WORD_COUNT_LADDER_CACHE, _TURBO_REPEAT_WORD_LADDER_CACHE, _TURBO_PRESCHOOL_LADDER_CACHE, _TURBO_GAME_THEORY_LADDER_CACHE, _TURBO_SOCIAL_STATE_CACHE, _TURBO_DYADIC_STATE_CACHE
+        global _TURBO_CHESS_LADDER_CACHE, _TURBO_CHARADES_LADDER_CACHE, _TURBO_TELEPHONE_LADDER_CACHE, _TURBO_WORD_BAG_LADDER_CACHE, _TURBO_SYN_ANT_LADDER_CACHE, _TURBO_VOCAB_PUZZLE_LADDER_CACHE, _TURBO_DEFINE_RECALL_LADDER_CACHE, _TURBO_MATH_PUZZLE_LADDER_CACHE, _TURBO_WORD_COUNT_LADDER_CACHE, _TURBO_REPEAT_WORD_LADDER_CACHE, _TURBO_PRESCHOOL_LADDER_CACHE, _TURBO_GAME_THEORY_LADDER_CACHE, _TURBO_SKILL_ELO_CACHE, _TURBO_SOCIAL_STATE_CACHE, _TURBO_DYADIC_STATE_CACHE
         _TURBO_CHESS_LADDER_CACHE = dict(load_chess_ladder())
         _TURBO_CHARADES_LADDER_CACHE = dict(load_charades_ladder())
         _TURBO_TELEPHONE_LADDER_CACHE = dict(load_telephone_ladder())
@@ -7373,6 +7544,7 @@ class LiveArenaSession:
         _TURBO_REPEAT_WORD_LADDER_CACHE = dict(load_repeat_word_ladder())
         _TURBO_PRESCHOOL_LADDER_CACHE = dict(load_preschool_set_ladder())
         _TURBO_GAME_THEORY_LADDER_CACHE = dict(load_game_theory_ladder())
+        _TURBO_SKILL_ELO_CACHE = dict(load_skill_elo_ladder())
         _TURBO_SOCIAL_STATE_CACHE = dict(load_or_init_social_state())
         _TURBO_DYADIC_STATE_CACHE = dict(load_sam_lily_state())
         self._fast_headless_active = True
@@ -7441,6 +7613,7 @@ class LiveArenaSession:
             rw_final = dict(_TURBO_REPEAT_WORD_LADDER_CACHE)
             pre_final = dict(_TURBO_PRESCHOOL_LADDER_CACHE)
             gt_final = dict(_TURBO_GAME_THEORY_LADDER_CACHE)
+            skill_elo_final = dict(_TURBO_SKILL_ELO_CACHE)
             social_final = dict(_TURBO_SOCIAL_STATE_CACHE)
             dyadic_final = dict(_TURBO_DYADIC_STATE_CACHE)
             _TURBO_CHESS_LADDER_CACHE = None
@@ -7455,6 +7628,7 @@ class LiveArenaSession:
             _TURBO_REPEAT_WORD_LADDER_CACHE = None
             _TURBO_PRESCHOOL_LADDER_CACHE = None
             _TURBO_GAME_THEORY_LADDER_CACHE = None
+            _TURBO_SKILL_ELO_CACHE = None
             _TURBO_SOCIAL_STATE_CACHE = None
             _TURBO_DYADIC_STATE_CACHE = None
             pending_zip_ev = list(dyadic_final.pop("_pending_zip_evicted", []) or [])
@@ -7470,6 +7644,7 @@ class LiveArenaSession:
             save_repeat_word_ladder(rw_final, force_disk=True)
             save_preschool_set_ladder(pre_final, force_disk=True)
             save_game_theory_ladder(gt_final, force_disk=True)
+            save_skill_elo_ladder(skill_elo_final, force_disk=True)
             save_social_state(social_final, force_disk=True)
             if winning_sleep_snippets and os.environ.get("KINDERA_MUTE") != "1":
                 try:
@@ -7579,6 +7754,10 @@ class LiveArenaSession:
         dy = load_sam_lily_state()
         is_post_sleep_dr = bool(self.game_key == "define_and_recall" and self.custom_env and self.custom_env.data.get("post_sleep_recall_only", False))
         same_g_turns = [] if is_post_sleep_dr else list(dy.get("dialogue_ring") or [])[-140:]
+        cur_elo = get_game_skill_elo(self.game_key)
+        board_obj["skill_elo"] = cur_elo
+        board_obj["skill_tier"] = skill_elo_tier_label(cur_elo)
+        board_obj["penalty_scale"] = skill_elo_penalty_scale(cur_elo) if self.progressive_elo else 1.0
         board_obj["persistent_turns_together"] = int(dy.get("turns_together", 0))
         board_obj["auto_sleep_consolidations"] = int(dy.get("auto_sleep_consolidations", 0))
         board_obj["persistent_memory_note"] = build_dyadic_memory_note(self.game_key)
