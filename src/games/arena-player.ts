@@ -63,6 +63,7 @@ export interface ArenaTranscriptTurn {
   speaker: "lily" | "twin" | "sam" | "narrator";
   name: string;
   text: string;
+  thought?: string;
   delta: number;
   factor?: number;
 }

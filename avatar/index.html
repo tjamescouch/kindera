@@ -941,6 +941,13 @@
           <button class="z-btn" id="ctx-sys-reset-btn" type="button" style="padding:5px 10px;font-size:11.5px">↺ Default</button>
         </div>
       </div>
+      <div class="ctx-sec" id="ctx-cot-sec">
+        <div class="ctx-sec-hdr">
+          <span>💭 · LIVE THOUGHT STREAM (ACROSS CHAT, ARENA &amp; ZORK)</span>
+          <span id="ctx-cot-meta" style="color:#c4b5fd;font-weight:400">💭 ON</span>
+        </div>
+        <div id="ctx-cot-list" class="ctx-msg-list"></div>
+      </div>
       <div class="ctx-sec">
         <div class="ctx-sec-hdr">
           <span>1 · EXACT KV-CACHE PROMPT IN LILY'S BRAIN (VERBATIM)</span>
@@ -3275,6 +3282,55 @@ function renderContextPayload(payload) {
     });
   }
 
+  // Dedicated Live Thought Stream across Chat, Arena & Zork inside Context view!
+  const cotListEl = document.getElementById("ctx-cot-list");
+  const cotMetaEl = document.getElementById("ctx-cot-meta");
+  if (cotListEl) {
+    const sess0 = payload.session || {};
+    const thoughtPairs = [];
+    if (Array.isArray(sess0.turns)) {
+      for (const t of sess0.turns) {
+        if (t.thought) thoughtPairs.push({ mode: "chat", thought: t.thought, text: t.text || "" });
+      }
+    }
+    if (Array.isArray(sess0.transcript)) {
+      for (const t of sess0.transcript) {
+        if (t.thought) thoughtPairs.push({ mode: sess0.gameKey || "arena", thought: t.thought, text: t.text || "" });
+      }
+    }
+    if (Array.isArray(sess0.entries)) {
+      for (const en of sess0.entries) {
+        if (en.thought) thoughtPairs.push({ mode: "zork", thought: en.thought, text: en.lilySpeech || en.command || "" });
+      }
+    }
+    // Also surface any Stage-1 CoT calls from raw KV history if session turns haven't flushed yet
+    if (!thoughtPairs.length) {
+      for (let i = hist.length - 1; i >= 0; i--) {
+        const h = hist[i];
+        if (isCotStage1Call(h) && h.output_text) {
+          const nextH = i > 0 ? hist[i - 1] : null;
+          thoughtPairs.push({
+            mode: payload.activeGameMode || "kv",
+            thought: h.output_text,
+            text: (nextH && !isCotStage1Call(nextH)) ? (nextH.output_text || "") : "",
+          });
+        }
+      }
+    }
+    const recentThoughts = thoughtPairs.slice(-6).reverse();
+    if (cotMetaEl) {
+      cotMetaEl.textContent = `${cotEnabled ? "💭 ON" : "💭 OFF"} · ${thoughtPairs.length} thought${thoughtPairs.length === 1 ? "" : "s"} in ${payload.activeGameMode || currentMode}`;
+    }
+    cotListEl.innerHTML = recentThoughts.length
+      ? recentThoughts.map((tp) =>
+          `<div class="ctx-msg" style="border-left-color:#a78bfa;background:rgba(36,24,68,.46);color:#ede9fe">` +
+          `<div style="font-style:italic;color:#ddd6fe;margin-bottom:3px"><span style="font-style:normal">💭</span> ${escapeHtml(tp.thought)}</div>` +
+          (tp.text ? `<div style="color:#a7f3d0;font-size:11.5px">👧🔊 "${escapeHtml(tp.text)}"</div>` : "") +
+          `</div>`
+        ).join("")
+      : `<div class="ctx-msg" style="opacity:.7">No thoughts recorded in this session yet — step any game (Chat, Arena, or Zork) with 💭 enabled to stream thoughts here.</div>`;
+  }
+
   if (!activeCall) {
     document.getElementById("ctx-raw-window").textContent = "(No model forward pass recorded yet.)";
     return;
@@ -5151,8 +5207,11 @@ function renderGameState(st) {
     }
   }
   const zorkHtml = entries.map((en) => {
-    const lilyHtml = en.lilySpeech
-      ? `<div class="z-lily">🔊 <b>Lily:</b> "${escapeHtml(en.lilySpeech)}"</div>`
+    const zCotHtml = en.thought
+      ? `<div class="z-cot" style="margin:0 0 4px 0;padding:5px 9px;border-left:2px solid rgba(167,139,250,.72);background:rgba(36,24,68,.46);border-radius:4px;font-size:11.3px;line-height:1.42;color:#ddd6fe;font-style:italic"><span style="font-style:normal;opacity:.9">💭</span> ${escapeHtml(en.thought)}</div>`
+      : "";
+    const lilyHtml = (en.lilySpeech || zCotHtml)
+      ? `${zCotHtml}${en.lilySpeech ? `<div class="z-lily">🔊 <b>Lily:</b> "${escapeHtml(en.lilySpeech)}"</div>` : ""}`
       : "";
     const deltaHtml = (en.scoreDelta > 0 ? `<span class="z-delta">+${en.scoreDelta} PTS!</span>` : "")
       + (en.penaltyDelta < 0 ? `<span class="z-delta neg">${en.penaltyDelta} PT (${escapeHtml(en.penaltyReason || "bad play")})</span>` : "");
