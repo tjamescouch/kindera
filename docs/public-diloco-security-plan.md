@@ -69,9 +69,56 @@ To stop both blunt gradient destruction and subtle backdoor injection, outer con
 
 ---
 
-## 4. Phased Rollout Checklist
+## 4. Topology 1 vs. Topology 2 — Architecture Comparison (Pick One to Implement)
 
-- **Phase 1 (Local Isolation — Active Now):** `1.73B` Bigger Lily Metal DiLoCo runs completely air-gapped from public sockets (`online_inbox` disabled, UI DiLoCo URL blank by default).
-- **Phase 2 (Hub Hardening in `kindera`):** Fix `effQuorum` floor (`>= 3`), wire `expectedLengths` + per-tensor `L2`/`L_inf` clipping + server-side `evalCanaryLoss` into `PublicDiLoCoWsHub.closeRound()`, and replace JSON Base64 frames with signed Ed25519 binary frames.
-- **Phase 3 (Private mTLS Dual-Node Relay):** Connect trusted remote CUDA workers (`colab` / secondary GPU box) to the Mac Studio hub over outbound WireGuard/mTLS with `SHA-256` round pinning.
-- **Phase 4 (Invite-Only Public Browser/GPU Swarm):** Turn on Ed25519 invite tokens, 10% redundant shard spot-checks, ASN Sybil quotas, and capped `α_pub = 0.15` mixing behind a stateless TLS 1.3 edge relay.
+### Topology 1: Public Untrusted Byzantine Swarm ("SETI@Home" Open Mesh)
+Designed for **anonymous or semi-trusted community WebGPU / GPU peers** joining through a stateless `wss://` TLS 1.3 edge relay.
+- **Assignment Rule:** Peers are grouped into **randomly reshuffled 4+ peer buckets** assigned to the *same* active layer slice each round so Multi-Krum (`< 1/3` Byzantine) and 25% coordinate trimmed-mean have quorum on every unfrozen slice.
+- **Sync Cadence:** Moderate horizons (`H = 250–500` steps) with `10%` overlapping micro-batch spot-checks (Proof-of-Learning) and server-side `evalCanaryLoss` gating before merging at capped `α_pub <= 0.15`.
+
+### Topology 2: Trusted-Mesh Long-Horizon Disjoint Slice Leases (Private WireGuard / mTLS)
+Designed for **100% trusted nodes** (your own Mac Studio, secondary Macs/PCs, Colab A100s, or trusted collaborators over Tailscale / WireGuard / mTLS) where **poisoning defenses are unnecessary** and **maximum useful FLOPs per watt and minimum network chatter** are the sole goals.
+
+```
+  [Immutable Base Slabs W_base on SSD (FlexClone CoW Reference)]
+         |                     |                     |
+   Node 0 (Mac M3)       Node 1 (CUDA Box)     Node 2 (Trusted Peer)
+   Lease: Layers {0,3,6} Lease: Layers {1,4,7} Lease: Layers {2,5,8}
+   Run H = 1,000 steps   Run H = 1,000 steps   Run H = 1,000 steps
+   (~25–40 min solo)     (~25–40 min solo)     (~25–40 min solo)
+         \                     |                     /
+          +---> Rare Epoch Merge: Swap ONLY Owned Slice Deltas <--- +
+                (Zero Multi-Krum, Zero Quorum Replication, Rotate Stride +1)
+```
+
+1. **Zero Replication Tax (`1` Node Owns `1` Disjoint Strided Lease):**
+   - Instead of 4 peers redundantly computing the same layer to outvote poisoners, `K` trusted nodes partition the network into **disjoint strided ("checkerboard") layer leases**—for example, with `K = 3` nodes across `15` layers: Node 0 unfreezes `{0, 3, 6, 9, 12}` (or ripples 1 layer at a time within its lease), Node 1 owns `{1, 4, 7, 10, 13}`, and Node 2 owns `{2, 5, 8, 11, 14}`.
+   - **100% of every GPU's FLOPs advance distinct parameters** (`K×` true structural throughput instead of `K/4×`).
+2. **Very Long Autonomous Horizons (`H = 500` to `2,000` Steps — 20 to 60 Minutes Between Syncs):**
+   - Nodes stay completely resident on Metal/CUDA without hub interrupts or archive round-trips for `20–60` minutes at a time.
+   - Communication overhead drops below **`< 1%` of wall-clock time**, even over asymmetric home internet or high-latency WAN links.
+3. **FlexClone Copy-on-Write + Sparse Slice Patching (`15×`–`100×` Less Wire Data):**
+   - Every node shares the immutable `SHA-256`-pinned `W_base` slabs on SSD. At sync time, Node `i` transmits **only the delta for its leased slice(s)** (never the frozen `1 - 1/K` of the model!), optionally Top-K / column-sparsified with local error feedback (`~15–120 MB` once every 40 minutes instead of `3.4 GB` every 3 minutes).
+4. **Damped Outer Stitch + Lease Rotation:**
+   - Because adjacent layers evolved under separate leases (`Node 0` moved Layer `3` while `Node 1` moved Layer `4` against frozen Layer `3`), the outer stitch applies a conservative Nesterov/convex step (`η = 0.5 .. 0.7`, or holds 1 buffer layer frozen between active leases so active layers are never immediately adjacent!), runs a single fast held-out sanity check against divergence, and **rotates leases (`stride + 1` or deterministic shuffle)** for the next long epoch.
+
+### Side-by-Side Tradeoff Matrix
+
+| Dimension | **Topology 1: Untrusted Byzantine Swarm** | **Topology 2: Trusted Long-Horizon Slice Mesh** |
+| :--- | :--- | :--- |
+| **Trust Assumption** | Zero-trust public peers (Sybil & poison resistant) | Mutual-trust private mesh (WireGuard / Tailscale / mTLS) |
+| **Useful Compute Efficiency** | **`~22%`** (`>= 4×` bucket replication + `10%` spot-check tax) | **`~98%+`** (`1` node per disjoint slice, zero spot-check tax) |
+| **Sync Interval (`H`)** | Medium (`H = 250–500`, tighter drift leash) | **Long (`H = 500–2,000`, `20–60+` min autonomous runs)** |
+| **Per-Node RAM (`7B` model)** | `~2.0–3.0 GB` (`1` active slice in RAM, rest frozen on SSD) | **`~2.0–3.0 GB`** (`1` active rippled slice in RAM, rest on SSD) |
+| **Wire Payload per Sync (`1.73B`)** | `~120–220 MB` per peer (4 peers upload per slice) | **`~15–120 MB` per peer once per `30–60` min** |
+| **Co-Adaptation Risk** | Low (global/bucket consensus at shorter `H`) | **Moderate if adjacent layers move too far at `H = 2,000`** (mitigated by non-adjacent strided leases + `η <= 0.65` damping) |
+| **Straggler / Dropout Handling** | Quorum closes as soon as `4` of `N` peers respond | Asynchronous lease expiry: if a friend's box drops offline, its frozen layers simply stay at `W_base` until next lease rotation! |
+| **Implementation Complexity** | High (Ed25519 invites, ASN limits, Multi-Krum, canaries) | **Low & clean** (Tailscale/mTLS + `.slab` lease manifest + damped merge) |
+
+---
+
+## 5. Phased Decision Gate
+
+Choose **one** topology before writing network transport code:
+- **Pick Topology 2** if the compute pool is your own machines, cloud/Colab GPUs you control, and trusted collaborators—it is dramatically simpler, wastes zero FLOPs on `4×` anti-poison replication, survives dropped nodes gracefully (unreturned leases simply remain validly frozen at `W_base`!), and maximizes progress per GPU-hour.
+- **Pick Topology 1** only if you explicitly want open-door volunteer browser/GPU participation from strangers on the public web.
