@@ -46,11 +46,13 @@ CHARADES_LADDER_PATH = HERE / "charades_nav_ladder.json"
 TELEPHONE_LADDER_PATH = HERE / "telephone_ladder.json"
 WORD_BAG_LADDER_PATH = HERE / "word_bag_ladder.json"
 MATH_PUZZLE_LADDER_PATH = HERE / "math_puzzle_ladder.json"
+SYN_ANT_LADDER_PATH = HERE / "synonyms_antonyms_ladder.json"
 SAM_LILY_STATE_PATH = HERE / "sam_lily_persistent_state.json"
 
 VALID_GAMES = (
     "telephone",
     "word_bag",
+    "synonyms_antonyms",
     "math_puzzle",
     "whisper_chess",
     "family_social",
@@ -1176,6 +1178,192 @@ def _parse_lily_word_bag_answer(utterance: str, sentence: str, pos_plural: str) 
 
 
 # ---------------------------------------------------------------------------
+# Animal 6B: Progressive Synonyms & Antonyms (`synonyms_antonyms`)
+# ---------------------------------------------------------------------------
+
+_TURBO_SYN_ANT_LADDER_CACHE: Dict[str, Any] | None = None
+
+SYN_ANT_RUNG_LABELS: Dict[int, str] = {
+    0: "Rung 0/4 · Core Synonym or Antonym + 4 Choices (Sam)",
+    1: "Rung 1/4 · Richer Verbs & Adjectives + 4 Choices (Sam)",
+    2: "Rung 2/4 · Contextual Sentence Clue (25% 3D Twin)",
+    3: "Rung 3/4 · Open-Vocabulary Synonym / Antonym (70% 3D Twin)",
+    4: "Rung 4/4 · 3D Twin Dual Synonym + Antonym Master (100% 943M)",
+}
+
+# (headword, synonyms_tuple, antonyms_tuple, context_phrase, tier)
+_SYN_ANT_BANK: Tuple[Tuple[str, Tuple[str, ...], Tuple[str, ...], str, int], ...] = (
+    ("happy", ("joyful", "glad", "cheerful", "delighted", "merry"), ("sad", "gloomy", "unhappy", "sorrowful", "miserable"), "a happy smile in the sunny garden", 0),
+    ("brave", ("bold", "courageous", "fearless", "daring", "heroic"), ("timid", "afraid", "cowardly", "fearful", "shy"), "a brave sailor facing the storm", 0),
+    ("bright", ("shining", "glowing", "radiant", "luminous", "brilliant"), ("dark", "dim", "gloomy", "dull", "shadowy"), "a bright lantern on the pier", 0),
+    ("quick", ("fast", "swift", "rapid", "speedy", "brisk"), ("slow", "sluggish", "gradual", "unhurried"), "a quick sparrow darting past the roof", 0),
+    ("quiet", ("silent", "calm", "hushed", "peaceful", "still"), ("loud", "noisy", "booming", "rowdy"), "a quiet library at dusk", 0),
+    ("warm", ("cozy", "toasty", "mild", "pleasant", "heated"), ("cold", "chilly", "freezing", "icy", "cool"), "a warm blanket beside the hearth", 0),
+    ("tiny", ("small", "little", "miniature", "petite", "minute"), ("huge", "giant", "enormous", "vast", "large", "massive"), "a tiny ladybug on a leaf", 0),
+    ("clean", ("spotless", "tidy", "pure", "neat", "fresh"), ("dirty", "messy", "muddy", "filthy", "grimy"), "a clean teacup on the shelf", 0),
+    ("gentle", ("soft", "kind", "tender", "mild", "calm"), ("harsh", "rough", "fierce", "cruel", "stern"), "a gentle breeze across the pond", 0),
+    ("safe", ("secure", "protected", "guarded", "harmless"), ("dangerous", "unsafe", "risky", "hazardous", "perilous"), "a safe harbor during high tide", 0),
+    ("ancient", ("old", "aged", "historic", "antique"), ("modern", "new", "young", "recent", "fresh"), "an ancient stone bridge in the forest", 1),
+    ("begin", ("start", "commence", "launch", "open"), ("finish", "end", "stop", "conclude", "halt"), "when we begin our morning concert", 1),
+    ("gather", ("collect", "assemble", "accumulate", "group"), ("scatter", "spread", "disperse", "separate"), "squirrels gather acorns before winter", 1),
+    ("build", ("construct", "create", "make", "raise", "craft"), ("destroy", "wreck", "demolish", "break", "ruin"), "carpenters build a cedar treehouse", 1),
+    ("polite", ("courteous", "respectful", "gracious", "mannerly", "kind"), ("rude", "impolite", "disrespectful", "blunt"), "a polite greeting to our neighbor", 1),
+    ("sturdy", ("strong", "solid", "tough", "durable", "firm"), ("fragile", "weak", "delicate", "brittle", "flimsy"), "a sturdy oak beam overhead", 1),
+    ("wise", ("clever", "smart", "sensible", "thoughtful", "sage"), ("foolish", "silly", "unwise", "reckless"), "a wise owl watching patiently", 1),
+    ("generous", ("giving", "helpful", "sharing", "charitable", "kind"), ("selfish", "greedy", "stingy", "miserly"), "sharing a generous basket of apples", 1),
+    ("calm", ("peaceful", "serene", "still", "tranquil", "steady"), ("stormy", "wild", "anxious", "turbulent", "restless"), "calm water reflecting starlight", 1),
+    ("honest", ("truthful", "sincere", "fair", "genuine", "frank"), ("dishonest", "false", "deceitful", "untruthful"), "an honest answer in court", 1),
+    ("eager", ("excited", "keen", "ready", "enthusiastic"), ("reluctant", "unwilling", "hesitant", "indifferent"), "an eager student opening a puzzle book", 1),
+    ("victory", ("win", "triumph", "success", "conquest"), ("defeat", "loss", "failure"), "celebrating a chess victory together", 1),
+    ("friend", ("ally", "companion", "pal", "partner", "mate"), ("enemy", "rival", "foe", "opponent"), "a trusted friend beside you", 1),
+    ("climb", ("ascend", "rise", "scale", "mount"), ("descend", "fall", "drop", "sink"), "climbers climb the belltower stairs", 1),
+)
+
+
+def load_syn_ant_ladder() -> Dict[str, Any]:
+    if _TURBO_SYN_ANT_LADDER_CACHE is not None:
+        return _TURBO_SYN_ANT_LADDER_CACHE
+    if SYN_ANT_LADDER_PATH.exists():
+        try:
+            raw = json.loads(SYN_ANT_LADDER_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and "hint_rung" in raw:
+                return raw
+        except Exception:
+            pass
+    init = {"hint_rung": 0, "peak_rung": 0, "games_played": 0, "wins": 0}
+    save_syn_ant_ladder(init)
+    return init
+
+
+def save_syn_ant_ladder(state: Dict[str, Any], *, force_disk: bool = False) -> None:
+    global _TURBO_SYN_ANT_LADDER_CACHE
+    state["hint_rung"] = max(0, min(4, int(state.get("hint_rung", 0))))
+    state["peak_rung"] = max(int(state.get("peak_rung", 0)), state["hint_rung"])
+    if _TURBO_SYN_ANT_LADDER_CACHE is not None and not force_disk:
+        _TURBO_SYN_ANT_LADDER_CACHE.update(state)
+        return
+    tmp = SYN_ANT_LADDER_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    tmp.replace(SYN_ANT_LADDER_PATH)
+
+
+def _wordnet_syns_ants(word: str) -> Tuple[List[str], List[str]]:
+    w_low = re.sub(r"[^a-z]", "", (word or "").lower())
+    syns: List[str] = []
+    ants: List[str] = []
+    for hw, s_tup, a_tup, _, _ in _SYN_ANT_BANK:
+        if hw == w_low:
+            syns.extend(s_tup)
+            ants.extend(a_tup)
+        elif w_low in s_tup:
+            syns.append(hw)
+            syns.extend(x for x in s_tup if x != w_low)
+            ants.extend(a_tup)
+        elif w_low in a_tup:
+            ants.append(hw)
+            ants.extend(x for x in s_tup)
+            syns.extend(x for x in a_tup if x != w_low)
+    try:
+        from nltk.corpus import wordnet as _wn
+        for ss in _wn.synsets(w_low)[:5]:
+            for lem in ss.lemmas():
+                nm = lem.name().lower().replace("_", " ")
+                if " " not in nm and nm.isalpha() and nm != w_low and nm not in syns:
+                    syns.append(nm)
+                for ant in lem.antonyms():
+                    anm = ant.name().lower().replace("_", " ")
+                    if " " not in anm and anm.isalpha() and anm != w_low and anm not in ants:
+                        ants.append(anm)
+    except Exception:
+        pass
+    return (syns, ants)
+
+
+def _generate_syn_ant_challenge(rng: random.Random, rung: int) -> Dict[str, Any]:
+    pool = [e for e in _SYN_ANT_BANK if e[4] == 0] if rung == 0 else list(_SYN_ANT_BANK)
+    hw, s_tup, a_tup, ctx_phrase, _ = rng.choice(pool)
+    relation = "both" if (rung >= 4 and rng.random() < 0.45) else rng.choice(("synonym", "antonym"))
+    primary_syn = s_tup[0]
+    primary_ant = a_tup[0]
+    other_words = [e[0] for e in _SYN_ANT_BANK if e[0] != hw and e[0] not in s_tup and e[0] not in a_tup]
+    decoys = rng.sample(other_words, 2)
+
+    if relation == "synonym":
+        choices = [primary_syn, primary_ant, decoys[0], decoys[1]]
+        rng.shuffle(choices)
+        if rung <= 1:
+            q_txt = f"What is a synonym (same meaning) for '{hw}'? Choices: {', '.join(choices)}."
+        elif rung == 2:
+            q_txt = f"In '{ctx_phrase}', give a synonym (same meaning) for '{hw}' (such as from {', '.join(choices)})."
+        else:
+            q_txt = f"Give a clear synonym (a word with the same meaning) for '{hw}'."
+    elif relation == "antonym":
+        choices = [primary_ant, primary_syn, decoys[0], decoys[1]]
+        rng.shuffle(choices)
+        if rung <= 1:
+            q_txt = f"What is an antonym (opposite meaning) for '{hw}'? Choices: {', '.join(choices)}."
+        elif rung == 2:
+            q_txt = f"In '{ctx_phrase}', give an antonym (opposite meaning) for '{hw}' (such as from {', '.join(choices)})."
+        else:
+            q_txt = f"Give a clear antonym (a word with the opposite meaning) for '{hw}'."
+    else:
+        choices = [primary_syn, primary_ant, decoys[0], decoys[1]]
+        rng.shuffle(choices)
+        q_txt = f"Dual challenge: name BOTH a synonym (same meaning) AND an antonym (opposite meaning) for '{hw}'!"
+
+    return {
+        "headword": hw,
+        "relation": relation,
+        "valid_synonyms": list(s_tup),
+        "valid_antonyms": list(a_tup),
+        "primary_synonym": primary_syn,
+        "primary_antonym": primary_ant,
+        "choices": choices if rung <= 2 else [],
+        "zip_choices": choices,
+        "context_phrase": ctx_phrase,
+        "question_text": q_txt,
+    }
+
+
+def _resolve_custom_syn_ant_input(raw_hint: str, rng: random.Random) -> Dict[str, Any] | None:
+    s = (raw_hint or "").strip()
+    m = re.match(r"^(synonyms?|antonyms?|both|opposite|same)\s*[:,-]\s*([A-Za-z]+)\b", s, flags=re.I)
+    if not m:
+        return None
+    kind_raw, word_raw = m.group(1).lower(), m.group(2).lower()
+    rel = "both" if kind_raw == "both" else ("antonym" if kind_raw.startswith(("ant", "opp")) else "synonym")
+    syns, ants = _wordnet_syns_ants(word_raw)
+    if rel == "synonym" and not syns:
+        return None
+    if rel == "antonym" and not ants:
+        return None
+    if rel == "both" and (not syns or not ants):
+        return None
+    ps = syns[0] if syns else "similar"
+    pa = ants[0] if ants else "opposite"
+    decs = rng.sample([e[0] for e in _SYN_ANT_BANK if e[0] != word_raw], 2)
+    ch = [ps, pa, decs[0], decs[1]]
+    rng.shuffle(ch)
+    q_txt = (
+        f"Dual challenge: name BOTH a synonym AND an antonym for '{word_raw}'!"
+        if rel == "both"
+        else f"Give a {rel} ({'same' if rel == 'synonym' else 'opposite'} meaning) for '{word_raw}'."
+    )
+    return {
+        "headword": word_raw,
+        "relation": rel,
+        "valid_synonyms": syns,
+        "valid_antonyms": ants,
+        "primary_synonym": ps,
+        "primary_antonym": pa,
+        "choices": [],
+        "zip_choices": ch,
+        "context_phrase": f"the word '{word_raw}'",
+        "question_text": q_txt,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Animal 7: Progressive Math Equations & Symbolic Puzzle Solver (`math_puzzle`)
 # ---------------------------------------------------------------------------
 
@@ -1454,7 +1642,7 @@ class CustomMenagerieEnv:
         self.game_key = game_key
         self.rng = rng
         self.turn = 0
-        self.max_turns = 2 if game_key in ("charades_nav", "telephone", "word_bag", "math_puzzle") else (8 if game_key == "whisper_chess" else 4)
+        self.max_turns = 2 if game_key in ("charades_nav", "telephone", "word_bag", "synonyms_antonyms", "math_puzzle") else (8 if game_key == "whisper_chess" else 4)
         self.current_player_id = 0
         self.done = False
         self.reward_lily = 0
@@ -1500,6 +1688,21 @@ class CustomMenagerieEnv:
                 "hint_rung": rung,
                 "peak_rung": int(lad.get("peak_rung", rung)),
                 "last_brain_source": "🎓 943M Seeded Caller (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Seeded Caller)",
+                "last_speaker_tag": "sam",
+                "last_speaker_name": "Sam (943M)",
+                "fast_headless": False,
+            }
+            return
+        if self.game_key == "synonyms_antonyms":
+            lad = load_syn_ant_ladder()
+            rung = int(lad.get("hint_rung", 0))
+            chal = _generate_syn_ant_challenge(self.rng, rung)
+            self.data = {
+                **chal,
+                "custom_override": False,
+                "hint_rung": rung,
+                "peak_rung": int(lad.get("peak_rung", rung)),
+                "last_brain_source": "🎓 Lexical Coach (Sam)" if rung < 4 else "👯‍♀️ Lily's Twin (943M Lexical Master)",
                 "last_speaker_tag": "sam",
                 "last_speaker_name": "Sam (943M)",
                 "fast_headless": False,
@@ -1642,6 +1845,14 @@ class CustomMenagerieEnv:
                 f"Pick up all the {d['target_pos_plural'].upper()} in exact left-to-right sentence order "
                 "(+10 pts exact order · +5/-5 partial/out-of-order · -10 pts lost if wrong parts of speech)!"
             )
+        if self.game_key == "synonyms_antonyms":
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            return (
+                f"Synonyms & Antonyms ({SYN_ANT_RUNG_LABELS[rung]})! "
+                f"Active word: '{d['headword']}' ({d['relation']}) — or type 'synonym: brave' / 'antonym: ancient' below — "
+                "graded with multiplicative point factors (×1.25 valid lexical match · ×0.80 opposite-trap or miss)!"
+            )
         if self.game_key == "math_puzzle":
             d = self.data
             rung = int(d.get("hint_rung", 0))
@@ -1738,6 +1949,34 @@ class CustomMenagerieEnv:
                 "row2_val": f"{rung_lbl} · Caller: {d.get('last_brain_source', 'Sam')}",
                 "row3_label": "⚖️ Symmetric Scoring:",
                 "row3_val": "+10 pts exact POS & order · +5 pts partial in-order · -5 pts scrambled order · -10 pts lost wrong POS",
+                "current_turn": self.turn,
+                "max_turns": self.max_turns,
+            }
+        if self.game_key == "synonyms_antonyms":
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            rung_lbl = SYN_ANT_RUNG_LABELS.get(rung, SYN_ANT_RUNG_LABELS[0])
+            hw = str(d.get("headword", ""))
+            rel = str(d.get("relation", "synonym"))
+            ch = d.get("choices") or []
+            ch_str = f" · Choices: {', '.join(ch)}" if ch else " · Open Vocabulary"
+            return {
+                "mode": f"Synonyms & Antonyms · {rung_lbl}",
+                "roles": f"Lexical Partner: {d.get('last_brain_source', 'Sam')} -> Lily (943M Vocabulary)",
+                "headword": hw,
+                "relation": rel,
+                "choices": ch,
+                "question_text": str(d.get("question_text", "")),
+                "hint_rung": rung,
+                "peak_rung": d.get("peak_rung", rung),
+                "hint_rung_label": rung_lbl,
+                "brain_source": d.get("last_brain_source", "🎓 Lexical Coach (Sam)"),
+                "row1_label": "🔄 Target Word:",
+                "row1_val": f"'{hw}' -> Give {rel.upper()}{ch_str}",
+                "row2_label": "🎓 Lexical Ladder:",
+                "row2_val": f"{rung_lbl} · Caller: {d.get('last_brain_source', 'Sam')}",
+                "row3_label": "⚖️ Multiplicative Factors:",
+                "row3_val": "×1.25 valid synonym/antonym · ×0.91 half of dual pair · ×0.80 opposite-trap or miss",
                 "current_turn": self.turn,
                 "max_turns": self.max_turns,
             }
@@ -1942,6 +2181,44 @@ class CustomMenagerieEnv:
                 d["last_brain_source"] = f"🎓 943M Seeded Caller (Sam · Rung {rung}/4)"
                 d["last_action_note"] = f"Sam generated sentence from seed [{', '.join(d.get('seed_words') or [])}]."
             return f"Word Bag — pick up all the {pos_p} in exact order from this sentence: \"{sent}\""
+        if self.game_key == "synonyms_antonyms":
+            d = self.data
+            rung = int(d.get("hint_rung", 0))
+            hw = str(d.get("headword", "happy"))
+            rel = str(d.get("relation", "synonym"))
+            base_q = str(d.get("question_text", f"Give a {rel} for '{hw}'."))
+            use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            if use_twin:
+                d["last_speaker_tag"] = "twin"
+                d["last_speaker_name"] = "Lily's Twin (943M)"
+                d["last_brain_source"] = f"👯‍♀️ Lily's Twin (943M Lexical Partner · Rung {rung}/4)"
+            else:
+                d["last_speaker_tag"] = "sam"
+                d["last_speaker_name"] = "Sam (943M)"
+                d["last_brain_source"] = f"🎓 943M Lexical Partner (Sam · Rung {rung}/4)"
+            if not d.get("custom_override", False) and not is_fast:
+                phrased = _neural_seeded_agent_line_8421(
+                    f"Ask Lily clearly in one short sentence keeping the exact word '{hw}' and task '{rel}': {base_q}",
+                    examples=(
+                        ("Ask Lily clearly in one short sentence keeping the exact word 'brave' and task 'synonym': What is a synonym (same meaning) for 'brave'? Choices: bold, timid, clean, quiet.",
+                         "Lily, what is a synonym with the same meaning as 'brave' — bold, timid, clean, or quiet?"),
+                        ("Ask Lily clearly in one short sentence keeping the exact word 'ancient' and task 'antonym': Give a clear antonym (a word with the opposite meaning) for 'ancient'.",
+                         "Here is an antonym round, Lily — tell me a word with the opposite meaning of 'ancient'!"),
+                    ),
+                    history_messages=hist_msgs,
+                    partner_instruction="You are Sam, Lily's helpful vocabulary partner coaching her on synonyms and antonyms.",
+                    temperature=0.30,
+                    max_tokens=30,
+                    max_words=22,
+                    fast_headless=is_fast,
+                    fallback=base_q,
+                )
+                if hw.lower() in phrased.lower() and (rel == "both" or rel in phrased.lower() or ("same" in phrased.lower() or "opposite" in phrased.lower())):
+                    ch_list = d.get("choices") or []
+                    if not ch_list or all(c.lower() in phrased.lower() for c in ch_list):
+                        d["question_text"] = phrased
+            d["last_action_note"] = f"Lexical ground-truth ready for '{hw}' ({rel})."
+            return str(d.get("question_text", base_q))
         if self.game_key == "math_puzzle":
             d = self.data
             rung = int(d.get("hint_rung", 0))
@@ -2410,6 +2687,99 @@ class CustomMenagerieEnv:
                 spoken_clean,
                 -10,
                 f"Penalty: 10 points lost (point deduction / -ΔW) — Word Bag mismatch: picked [{got_str}], expected ordered {pos_p} [{exp_str}]!",
+            )
+
+        if self.game_key == "synonyms_antonyms":
+            d = self.data
+            if "!rung4" in low:
+                lad = load_syn_ant_ladder()
+                lad["hint_rung"] = 4
+                save_syn_ant_ladder(lad)
+                d["hint_rung"] = 4
+                d["peak_rung"] = lad["peak_rung"]
+            elif "!rung+" in low:
+                lad = load_syn_ant_ladder()
+                lad["hint_rung"] = min(4, int(lad.get("hint_rung", 0)) + 1)
+                save_syn_ant_ladder(lad)
+                d["hint_rung"] = lad["hint_rung"]
+                d["peak_rung"] = lad["peak_rung"]
+            elif "!rung0" in low:
+                lad = load_syn_ant_ladder()
+                lad["hint_rung"] = 0
+                save_syn_ant_ladder(lad)
+                d["hint_rung"] = 0
+
+            spoken_clean = re.sub(r"\[[^\]]*\]", "", lily_utterance or "").strip()
+            hw = str(d.get("headword", "")).lower()
+            rel = str(d.get("relation", "synonym")).lower()
+            wn_syns, wn_ants = _wordnet_syns_ants(hw)
+            valid_syns = {w.lower() for w in (list(d.get("valid_synonyms") or []) + wn_syns) if w.lower() != hw}
+            valid_ants = {w.lower() for w in (list(d.get("valid_antonyms") or []) + wn_ants) if w.lower() != hw}
+            toks = [w.lower() for w in re.findall(r"[A-Za-z]+", spoken_clean) if w.lower() != hw]
+            hit_syns = [w for w in toks if w in valid_syns]
+            hit_ants = [w for w in toks if w in valid_ants]
+
+            lad = load_syn_ant_ladder()
+            lad["games_played"] = int(lad.get("games_played", 0)) + 1
+            old_rung = int(lad.get("hint_rung", 0))
+            ps = str(d.get("primary_synonym", next(iter(valid_syns), "")))
+            pa = str(d.get("primary_antonym", next(iter(valid_ants), "")))
+
+            won = False
+            partial = False
+            trap_note = ""
+            if rel == "synonym":
+                if hit_syns and not hit_ants:
+                    won = True
+                elif hit_ants and not hit_syns:
+                    trap_note = f"opposite-relation trap: '{hit_ants[0]}' is an ANTONYM of '{hw}', not a synonym"
+            elif rel == "antonym":
+                if hit_ants and not hit_syns:
+                    won = True
+                elif hit_syns and not hit_ants:
+                    trap_note = f"opposite-relation trap: '{hit_syns[0]}' is a SYNONYM of '{hw}', not an antonym"
+            else:
+                if hit_syns and hit_ants:
+                    won = True
+                elif hit_syns or hit_ants:
+                    partial = True
+
+            d["last_action_note"] = (
+                f"Lexical check ['{hw}' · {rel}]: synonym hits={hit_syns or 'none'}, antonym hits={hit_ants or 'none'} "
+                f"(examples: syn='{ps}', ant='{pa}')."
+            )
+            if won:
+                lad["wins"] = int(lad.get("wins", 0)) + 1
+                if lad["wins"] % 2 == 0 or old_rung == 0:
+                    lad["hint_rung"] = min(4, old_rung + 1)
+                save_syn_ant_ladder(lad)
+                d["hint_rung"] = lad["hint_rung"]
+                d["peak_rung"] = lad["peak_rung"]
+                grad_msg = (
+                    f" Graduated to Rung {lad['hint_rung']}/4!"
+                    if lad["hint_rung"] > old_rung
+                    else f" (Rung {lad['hint_rung']}/4)"
+                )
+                matched_lbl = (
+                    f"synonym '{hit_syns[0]}' + antonym '{hit_ants[0]}'"
+                    if rel == "both"
+                    else f"'{hit_syns[0] if rel == 'synonym' else hit_ants[0]}'"
+                )
+                return spoken_clean, 10, f"Exact {rel} match (×1.25 factor): {matched_lbl} for '{hw}'!{grad_msg}"
+
+            save_syn_ant_ladder(lad)
+            if partial:
+                return (
+                    spoken_clean,
+                    -5,
+                    f"Half pair (×0.91 damping factor) — named only one side for '{hw}'; expected synonym '{ps}' AND antonym '{pa}'.",
+                )
+            exp_s = f"synonym '{ps}' and antonym '{pa}'" if rel == "both" else f"'{ps if rel == 'synonym' else pa}'"
+            why_s = f" ({trap_note})" if trap_note else ""
+            return (
+                spoken_clean,
+                -10,
+                f"Lexical miss (×0.80 damping factor){why_s} — for '{hw}' ({rel}), expected {exp_s}!",
             )
 
         if self.game_key == "math_puzzle":
@@ -2935,6 +3305,11 @@ def verify_speech_action_consistency(
             )
         return 0, ""
 
+    if game_key == "synonyms_antonyms" and custom_env is not None:
+        if len(re.findall(r"[A-Za-z]{2,}", clean)) == 0:
+            return (-10, f"⚠️ Lexical speech error (×0.80 factor): Lily gave no word for '{custom_env.data.get('headword')}'!")
+        return 0, ""
+
     if game_key == "math_puzzle" and custom_env is not None:
         picked_ans = _extract_lily_math_answer(clean)
         if picked_ans is None:
@@ -3161,7 +3536,7 @@ class LiveArenaSession:
         return st
 
     def _is_custom(self) -> bool:
-        return self.game_key in ("telephone", "word_bag", "math_puzzle", "whisper_chess", "family_social", "charades_nav", "courtroom_trial", "pocket_clue")
+        return self.game_key in ("telephone", "word_bag", "synonyms_antonyms", "math_puzzle", "whisper_chess", "family_social", "charades_nav", "courtroom_trial", "pocket_clue")
 
     def _current_player_id(self) -> int:
         if self._is_custom():
@@ -3464,6 +3839,11 @@ class LiveArenaSession:
                         cenv.data["source_sentence"] = raw_wb
                         cenv.data["target_words"] = _extract_custom_pos_in_order(raw_wb, str(cenv.data.get("target_pos_plural", "nouns")))
                         cenv.data["custom_override"] = True
+                elif self.game_key == "synonyms_antonyms" and user_hint and not user_hint.strip().startswith("!rung") and user_hint.strip() != "Answer word!":
+                    custom_sa = _resolve_custom_syn_ant_input(user_hint.strip(), self.rng)
+                    if custom_sa is not None:
+                        cenv.data.update(custom_sa)
+                        cenv.data["custom_override"] = True
                 elif self.game_key == "math_puzzle" and user_hint and not user_hint.strip().startswith("!rung") and user_hint.strip() != "Solve puzzle!":
                     solved_custom = _solve_custom_math_input(user_hint.strip())
                     if solved_custom is not None:
@@ -3475,8 +3855,8 @@ class LiveArenaSession:
                         cenv.data["decoys"] = [c_ans + 1, c_ans - 2, c_ans + 3]
                         cenv.data["custom_override"] = True
                 action = cenv.sam_move()
-                spk_tag = str(cenv.data.get("last_speaker_tag", "sam")) if self.game_key in ("whisper_chess", "charades_nav", "telephone", "word_bag", "math_puzzle") else "sam"
-                spk_name = str(cenv.data.get("last_speaker_name", "Sam")) if self.game_key in ("whisper_chess", "charades_nav", "telephone", "word_bag", "math_puzzle") else "Sam"
+                spk_tag = str(cenv.data.get("last_speaker_tag", "sam")) if self.game_key in ("whisper_chess", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "math_puzzle") else "sam"
+                spk_name = str(cenv.data.get("last_speaker_name", "Sam")) if self.game_key in ("whisper_chess", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "math_puzzle") else "Sam"
                 action_note = str(cenv.data.get("last_action_note", "") or "")
                 cenv.turn += 1
                 cenv.current_player_id = 1
@@ -3484,11 +3864,11 @@ class LiveArenaSession:
                 raw_lily_only = re.sub(r"\[[^\]]*\]", "", lily_utterance).strip()
                 fmt_action, delta, verdict_note = cenv.format_lily_move_and_score(lily_utterance, user_hint)
                 action_note = str(cenv.data.get("last_action_note", "") or "")
-                if self.game_key not in ("whisper_chess", "charades_nav", "telephone", "word_bag", "math_puzzle"):
+                if self.game_key not in ("whisper_chess", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "math_puzzle"):
                     tags = re.findall(r"\[[^\]]+\]", fmt_action)
                     if tags and not action_note:
                         action_note = f"Move registered: {' '.join(tags)}"
-                action = fmt_action if (self.game_key in ("telephone", "word_bag", "math_puzzle") and cenv.data.get("fast_headless", False) and not raw_lily_only) else raw_lily_only
+                action = fmt_action if (self.game_key in ("telephone", "word_bag", "synonyms_antonyms", "math_puzzle") and cenv.data.get("fast_headless", False) and not raw_lily_only) else raw_lily_only
                 spk_tag, spk_name = "lily", "Lily"
                 cenv.turn += 1
                 if cenv.turn >= cenv.max_turns:
@@ -3582,6 +3962,8 @@ class LiveArenaSession:
                 if (self.game_key == "telephone" and self.custom_env)
                 else str(self.custom_env.data.get("source_sentence", ""))
                 if (self.game_key == "word_bag" and self.custom_env)
+                else f"{self.custom_env.data.get('headword', '')} {self.custom_env.data.get('question_text', '')} {' '.join(self.custom_env.data.get('valid_synonyms') or [])} {' '.join(self.custom_env.data.get('valid_antonyms') or [])}"
+                if (self.game_key == "synonyms_antonyms" and self.custom_env)
                 else ""
             )
             if action:
@@ -3596,7 +3978,7 @@ class LiveArenaSession:
             )
             # Telephone and Word Bag already compute their exact speech score in format_lily_move_and_score;
             # only trigger speech-consistency override on empty/storybook drift or wrong-game bleed, capped symmetrically at -10!
-            if self.game_key in ("telephone", "word_bag", "math_puzzle") and delta < 0 and not bleed_pen:
+            if self.game_key in ("telephone", "word_bag", "synonyms_antonyms", "math_puzzle") and delta < 0 and not bleed_pen:
                 mismatch_pen, mismatch_note = 0, ""
             total_speech_pen = bleed_pen + mismatch_pen
             if total_speech_pen < 0:
@@ -3707,6 +4089,14 @@ class LiveArenaSession:
                 return str(d.get("relayed_sentence") or d.get("target_sentence") or "")
             if self.game_key == "word_bag":
                 return ", ".join(d.get("target_words") or [])
+            if self.game_key == "synonyms_antonyms":
+                hw = str(d.get("headword", ""))
+                rel = str(d.get("relation", "synonym"))
+                ps = str(d.get("primary_synonym", ""))
+                pa = str(d.get("primary_antonym", ""))
+                if rel == "both":
+                    return f"For {hw}, a synonym is {ps} and an antonym is {pa}."
+                return f"A {rel} for {hw} is {ps if rel == 'synonym' else pa}."
             if self.game_key == "math_puzzle":
                 return f"The answer to {d.get('equation', '')} is {d.get('answer', 0)}."
             if self.game_key == "charades_nav":
@@ -3833,6 +4223,23 @@ class LiveArenaSession:
             self.rng.shuffle(wb_opts)
             return self._fast_readout_sample_option(f"{pos_p} {sent}", wb_opts, ro)
 
+        if self.game_key == "synonyms_antonyms" and self.custom_env is not None:
+            d = self.custom_env.data
+            hw = str(d.get("headword", ""))
+            rel = str(d.get("relation", "synonym"))
+            z_ch = list(d.get("zip_choices") or [d.get("primary_synonym", "glad"), d.get("primary_antonym", "sad"), "lantern", "bridge"])
+            if rel == "both":
+                ps, pa = str(d.get("primary_synonym", z_ch[0])), str(d.get("primary_antonym", z_ch[-1]))
+                sa_opts = [
+                    f"For {hw}, a synonym is {ps} and an antonym is {pa}.",
+                    f"For {hw}, a synonym is {z_ch[-1]} and an antonym is {z_ch[-1]}.",
+                    f"For {hw}, a synonym is {z_ch[0]} only.",
+                ]
+            else:
+                sa_opts = [f"A {rel} for {hw} is {w}." for w in z_ch]
+            self.rng.shuffle(sa_opts)
+            return self._fast_readout_sample_option(f"{rel} {hw}", sa_opts, ro)
+
         if self.game_key == "math_puzzle" and self.custom_env is not None:
             d = self.custom_env.data
             eq = str(d.get("equation", ""))
@@ -3929,11 +4336,12 @@ class LiveArenaSession:
         best_replay: List[Dict[str, Any]] = []
         best_board: Dict[str, Any] = {}
 
-        global _TURBO_CHESS_LADDER_CACHE, _TURBO_CHARADES_LADDER_CACHE, _TURBO_TELEPHONE_LADDER_CACHE, _TURBO_WORD_BAG_LADDER_CACHE, _TURBO_MATH_PUZZLE_LADDER_CACHE, _TURBO_SOCIAL_STATE_CACHE, _TURBO_DYADIC_STATE_CACHE
+        global _TURBO_CHESS_LADDER_CACHE, _TURBO_CHARADES_LADDER_CACHE, _TURBO_TELEPHONE_LADDER_CACHE, _TURBO_WORD_BAG_LADDER_CACHE, _TURBO_SYN_ANT_LADDER_CACHE, _TURBO_MATH_PUZZLE_LADDER_CACHE, _TURBO_SOCIAL_STATE_CACHE, _TURBO_DYADIC_STATE_CACHE
         _TURBO_CHESS_LADDER_CACHE = dict(load_chess_ladder())
         _TURBO_CHARADES_LADDER_CACHE = dict(load_charades_ladder())
         _TURBO_TELEPHONE_LADDER_CACHE = dict(load_telephone_ladder())
         _TURBO_WORD_BAG_LADDER_CACHE = dict(load_word_bag_ladder())
+        _TURBO_SYN_ANT_LADDER_CACHE = dict(load_syn_ant_ladder())
         _TURBO_MATH_PUZZLE_LADDER_CACHE = dict(load_math_puzzle_ladder())
         _TURBO_SOCIAL_STATE_CACHE = dict(load_or_init_social_state())
         _TURBO_DYADIC_STATE_CACHE = dict(load_sam_lily_state())
@@ -3986,6 +4394,7 @@ class LiveArenaSession:
             charades_final = dict(_TURBO_CHARADES_LADDER_CACHE)
             telephone_final = dict(_TURBO_TELEPHONE_LADDER_CACHE)
             word_bag_final = dict(_TURBO_WORD_BAG_LADDER_CACHE)
+            syn_ant_final = dict(_TURBO_SYN_ANT_LADDER_CACHE)
             math_final = dict(_TURBO_MATH_PUZZLE_LADDER_CACHE)
             social_final = dict(_TURBO_SOCIAL_STATE_CACHE)
             dyadic_final = dict(_TURBO_DYADIC_STATE_CACHE)
@@ -3993,6 +4402,7 @@ class LiveArenaSession:
             _TURBO_CHARADES_LADDER_CACHE = None
             _TURBO_TELEPHONE_LADDER_CACHE = None
             _TURBO_WORD_BAG_LADDER_CACHE = None
+            _TURBO_SYN_ANT_LADDER_CACHE = None
             _TURBO_MATH_PUZZLE_LADDER_CACHE = None
             _TURBO_SOCIAL_STATE_CACHE = None
             _TURBO_DYADIC_STATE_CACHE = None
@@ -4000,6 +4410,7 @@ class LiveArenaSession:
             save_charades_ladder(charades_final, force_disk=True)
             save_telephone_ladder(telephone_final, force_disk=True)
             save_word_bag_ladder(word_bag_final, force_disk=True)
+            save_syn_ant_ladder(syn_ant_final, force_disk=True)
             save_math_puzzle_ladder(math_final, force_disk=True)
             save_social_state(social_final, force_disk=True)
             save_sam_lily_state(dyadic_final, force_disk=True)
