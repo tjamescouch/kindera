@@ -97,51 +97,47 @@
   }
   body.game-open #zork-pane { display: flex; }
   body.right-collapsed #zork-pane { display: none !important; }
-  .g-tab.ct-tab { color: #7dd3fc; border-color: rgba(56,189,248,.48); background: rgba(12,38,56,.55); }
-  .g-tab.ct-tab:hover { background: rgba(14,65,94,.75); color: #e0f2fe; }
-  .g-tab.ct-tab.active {
-    background: rgba(56,189,248,.24); color: #e0f2fe; border-color: #38bdf8;
-    box-shadow: 0 0 14px rgba(56,189,248,.25);
+  .g-tab.ct-tab,
+  .g-tab.sleep-tog,
+  .g-tab.train-all-tog,
+  .g-tab.mech-tog {
+    color: #cbd5e1; border-color: rgba(148, 163, 184, 0.24); background: rgba(12, 20, 29, 0.78);
+    font-weight: 600; margin-left: 0;
   }
-  .g-tab.sleep-tog {
-    color: #c4b5fd; border-color: rgba(167, 139, 250, .42); background: rgba(36, 22, 68, .52);
-  }
-  .g-tab.sleep-tog:hover { background: rgba(58, 34, 108, .72); color: #ede9fe; }
-  .g-tab.sleep-tog.sleeping {
-    background: rgba(139, 92, 246, .30); color: #fef08a; border-color: #a78bfa;
-    box-shadow: 0 0 14px rgba(139, 92, 246, .35);
+  .g-tab.ct-tab:hover,
+  .g-tab.sleep-tog:hover,
+  .g-tab.train-all-tog:hover,
+  .g-tab.mech-tog:hover { background: rgba(24, 38, 52, 0.92); color: #f1f5f9; border-color: rgba(148, 163, 184, 0.44); }
+  .g-tab.ct-tab.active,
+  .g-tab.sleep-tog.sleeping,
+  .g-tab.train-all-tog.running,
+  .g-tab.mech-tog.active {
+    background: rgba(20, 184, 166, 0.18); color: #ecfeff; border-color: rgba(45, 212, 191, 0.58);
+    box-shadow: none;
   }
   .flush-kv-group {
-    display: inline-flex; align-items: stretch; border-radius: 7px; overflow: hidden;
-    border: 1px solid rgba(251, 146, 60, .44); background: rgba(58, 28, 12, .52);
-    transition: border-color .15s, box-shadow .15s;
+    display: inline-flex; align-items: stretch; border-radius: 6px; overflow: hidden;
+    border: 1px solid rgba(148, 163, 184, 0.24); background: rgba(12, 20, 29, 0.78);
+    transition: border-color .15s;
   }
   .flush-kv-group.auto-on {
-    border-color: rgba(251, 191, 36, .78);
-    box-shadow: 0 0 10px rgba(251, 146, 60, .24);
+    border-color: rgba(148, 163, 184, 0.36);
+    box-shadow: none;
   }
   .flush-kv-auto-lbl {
     display: inline-flex; align-items: center; justify-content: center;
-    padding: 0 6px; cursor: pointer; user-select: none;
-    border-right: 1px solid rgba(251, 146, 60, .35);
-    background: rgba(34, 15, 6, .58);
+    padding: 0 5px; cursor: pointer; user-select: none;
+    border-right: 1px solid rgba(148, 163, 184, 0.2);
+    background: rgba(7, 13, 20, 0.65);
   }
-  .flush-kv-auto-lbl:hover { background: rgba(78, 36, 14, .75); }
+  .flush-kv-auto-lbl:hover { background: rgba(24, 38, 52, 0.85); }
   .flush-kv-auto-lbl input[type="checkbox"] {
-    accent-color: #fb923c; width: 13px; height: 13px; margin: 0; cursor: pointer;
+    accent-color: #2dd4bf; width: 12px; height: 12px; margin: 0; cursor: pointer;
   }
   .g-tab.flush-kv-tog {
-    color: #fdba74; border: none; border-radius: 0; background: transparent; margin: 0;
+    color: #cbd5e1; border: none; border-radius: 0; background: transparent; margin: 0;
   }
-  .g-tab.flush-kv-tog:hover { background: rgba(88, 40, 14, .75); color: #ffedd5; }
-  .g-tab.train-all-tog {
-    color: #6ee7b7; border-color: rgba(16, 185, 129, .52); background: rgba(8, 52, 38, .62); font-weight: 600;
-  }
-  .g-tab.train-all-tog:hover { background: rgba(13, 82, 58, .85); color: #ecfdf5; }
-  .g-tab.train-all-tog.running {
-    background: rgba(16, 185, 129, .30); color: #fef08a; border-color: #34d399;
-    box-shadow: 0 0 14px rgba(16, 185, 129, .35);
-  }
+  .g-tab.flush-kv-tog:hover { background: rgba(24, 38, 52, 0.85); color: #f8fafc; }
   #ct-pane-wrap {
     display: none; flex: 1; min-height: 0; width: 100%; background: #03060a;
   }
@@ -189,13 +185,19 @@
   body.ct-tab-open #mech-toggle-btn,
   body.ctx-tab-open #mech-toggle-btn,
   body.diag-tab-open #mech-toggle-btn { display: none; }
-  .ws-btn.diag-ws {
-    color: #c4b5fd; border-color: rgba(167, 139, 250, 0.48); background: rgba(34, 20, 66, 0.62);
+  .ws-btn.diag-ws,
+  .ws-btn.ctx-ws,
+  .ws-btn.ct-ws {
+    color: #cbd5e1; border-color: rgba(148, 163, 184, 0.24); background: rgba(12, 20, 29, 0.78);
   }
-  .ws-btn.diag-ws:hover { background: rgba(58, 32, 108, 0.78); color: #ede9fe; }
-  .ws-btn.diag-ws.active {
-    background: rgba(139, 92, 246, 0.28); color: #f5f3ff; border-color: #a78bfa;
-    box-shadow: 0 0 14px rgba(139, 92, 246, 0.28);
+  .ws-btn.diag-ws:hover,
+  .ws-btn.ctx-ws:hover,
+  .ws-btn.ct-ws:hover { background: rgba(24, 38, 52, 0.92); color: #f8fafc; border-color: rgba(148, 163, 184, 0.44); }
+  .ws-btn.diag-ws.active,
+  .ws-btn.ctx-ws.active,
+  .ws-btn.ct-ws.active {
+    background: rgba(20, 184, 166, 0.18); color: #ecfeff; border-color: rgba(45, 212, 191, 0.58);
+    box-shadow: none;
   }
   #diag-topbar {
     padding: 9px 14px; background: #060d15; border-bottom: 1px solid #17334a;
@@ -226,13 +228,6 @@
   .diag-subj-row {
     display: flex; flex-direction: column; gap: 3px; background: #050b12; border: 1px solid #132a3d;
     border-radius: 6px; padding: 6px 8px; font: 11px ui-monospace, Menlo, monospace;
-  }
-  .ws-btn.ctx-ws {
-    color: #fde68a; border-color: rgba(251, 191, 36, 0.45); background: rgba(42, 30, 10, 0.62);
-  }
-  .ws-btn.ctx-ws.active {
-    background: rgba(251, 191, 36, 0.24); color: #fef9c3; border-color: #fbbf24;
-    box-shadow: 0 0 14px rgba(251, 191, 36, 0.24);
   }
   #ctx-topbar {
     padding: 9px 14px; background: #060d15; border-bottom: 1px solid #17334a;
@@ -300,38 +295,34 @@
     background: rgba(16, 185, 129, 0.24); border-color: rgba(52, 211, 153, 0.58); color: #ecfdf5; font-weight: 600;
   }
   #workspace-tier {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 7px 14px;
-    background: linear-gradient(90deg, rgba(3, 9, 15, 0.99), rgba(7, 20, 30, 0.98));
-    border-bottom: 1px solid #1e4968;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px 8px;
+    flex-wrap: wrap;
+    padding: 6px 11px;
+    background: #060c12;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.18);
   }
-  .ws-tier-left {
-    display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  .ws-tier-left,
+  .ws-tier-right {
+    display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0;
   }
   .ws-tier-lbl {
     font: 700 10px ui-monospace, Menlo, monospace; letter-spacing: .11em;
     color: #648da8; text-transform: uppercase; margin-right: 3px;
   }
   .ws-btn {
-    background: rgba(11, 27, 36, 0.72); color: #9ec8dc; border: 1px solid #1e465c;
-    border-radius: 7px; padding: 5px 13px; font: 700 12px ui-monospace, Menlo, monospace;
-    cursor: pointer; transition: all .15s; display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(12, 20, 29, 0.78); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 6px; padding: 4px 10px; font: 600 11.5px/1.2 ui-monospace, Menlo, monospace;
+    cursor: pointer; transition: all .15s; display: inline-flex; align-items: center; gap: 5px;
+    white-space: nowrap;
   }
-  .ws-btn:hover { background: rgba(18, 48, 66, 0.9); color: #e6f6ff; border-color: #38bdf8; }
+  .ws-btn:hover { background: rgba(24, 38, 52, 0.92); color: #f8fafc; border-color: rgba(148, 163, 184, 0.44); }
   .ws-btn.active {
-    background: rgba(20, 184, 166, 0.22); color: #b2fff2; border-color: #2dd4bf;
-    box-shadow: 0 0 12px rgba(45, 212, 191, 0.18);
-  }
-  .ws-btn.ct-ws {
-    color: #7dd3fc; border-color: rgba(56, 189, 248, 0.52); background: rgba(10, 36, 56, 0.68);
-  }
-  .ws-btn.ct-ws.active {
-    background: rgba(56, 189, 248, 0.26); color: #f0f9ff; border-color: #38bdf8;
-    box-shadow: 0 0 16px rgba(56, 189, 248, 0.28);
+    background: rgba(20, 184, 166, 0.18); color: #ecfeff; border-color: rgba(45, 212, 191, 0.58);
+    box-shadow: none;
   }
   #game-tabs {
-    display: flex; gap: 8px; padding: 7px 14px; background: rgba(5, 13, 16, 0.96);
-    border-bottom: 1px solid #133631; align-items: center; flex-wrap: nowrap;
+    display: flex; gap: 6px; padding: 6px 11px; background: #060c12;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16); align-items: center; flex-wrap: wrap;
   }
   .game-select-lbl {
     font: 700 10px ui-monospace, Menlo, monospace; letter-spacing: .1em;
@@ -399,23 +390,34 @@
   .gp-opt.selected { background: rgba(20, 184, 166, 0.26); color: #fef08a; font-weight: 700; }
   .gp-empty { padding: 16px 12px; text-align: center; color: #648da8; font-size: 12px; }
   .g-step-btn {
-    background: rgba(14, 36, 34, 0.65); color: #8fd9cd; border: 1px solid #184740;
-    border-radius: 6px; padding: 4px 8px; font: 700 11px ui-monospace, Menlo, monospace;
-    cursor: pointer; transition: all .15s;
+    background: rgba(12, 20, 29, 0.78); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 6px; padding: 4px 7px; font: 700 11px ui-monospace, Menlo, monospace;
+    cursor: pointer; transition: all .15s; white-space: nowrap;
   }
-  .g-step-btn:hover { background: rgba(20, 62, 57, 0.9); color: #d9fff8; border-color: #2dd4bf; }
+  .g-step-btn:hover { background: rgba(24, 38, 52, 0.92); color: #f8fafc; border-color: rgba(148, 163, 184, 0.44); }
   .g-tab {
-    background: rgba(14, 36, 34, 0.65); color: #8fd9cd; border: 1px solid #184740;
-    border-radius: 7px; padding: 5px 11px; font: 600 11.5px ui-monospace, Menlo, monospace;
-    cursor: pointer; transition: all .15s;
+    background: rgba(12, 20, 29, 0.78); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 6px; padding: 4px 9px; font: 600 11px/1.2 ui-monospace, Menlo, monospace;
+    cursor: pointer; transition: all .15s; white-space: nowrap;
   }
-  .g-tab:hover { background: rgba(20, 62, 57, 0.85); color: #d9fff8; }
+  .g-tab:hover { background: rgba(24, 38, 52, 0.92); color: #f8fafc; border-color: rgba(148, 163, 184, 0.44); }
   .g-tab.active {
-    background: rgba(251, 191, 36, 0.18); color: #fde68a; border-color: rgba(251, 191, 36, 0.65);
-    box-shadow: 0 0 12px rgba(251, 191, 36, 0.15);
+    background: rgba(20, 184, 166, 0.18); color: #ecfeff; border-color: rgba(45, 212, 191, 0.58);
+    box-shadow: none;
   }
-  .g-tab.mech-tog { margin-left: auto; color: #c4b5fd; border-color: rgba(167,139,250,.45); background: rgba(46,26,88,.35); }
-  .g-tab.mech-tog.active { background: rgba(139,92,246,.28); color: #ede9fe; border-color: #a78bfa; }
+  body.left-collapsed #kw-ckpt-bar { display: none !important; }
+  @media (max-width: 1680px) {
+    #workspace-tier { padding: 5px 9px; gap: 5px 6px; }
+    .kindera-brand-pill span { display: none; }
+    .kindera-brand-pill { padding: 2px !important; margin-right: 1px !important; }
+    .ws-btn, .g-tab { padding: 3.5px 7px; font-size: 10.6px; }
+    .btn-long-lbl { display: none; }
+    #game-tabs { padding: 5px 9px; gap: 5px; }
+    #game-picker-wrap { min-width: 140px; max-width: 280px; }
+  }
+  @media (max-width: 960px) {
+    :root { --split-left: 38vw; --pane-width: 62vw; --divider-left: 38vw; }
+  }
   /* Mechanistic Interpretability Matrix Panel */
   #mech-panel {
     padding: 8px 14px 10px; background: rgba(8, 14, 22, 0.95);
@@ -575,10 +577,10 @@
     padding: 7px 10px; border-radius: 6px; font-size: 12.5px;
   }
   .g-tab[data-mode="chat"] {
-    color: #fde68a; border-color: rgba(251,191,36,.48); background: rgba(52,38,12,.55);
+    color: #cbd5e1; border-color: rgba(148,163,184,.24); background: rgba(12,20,29,.78);
   }
   .g-tab[data-mode="chat"].active {
-    background: rgba(251,191,36,.26); color: #fef3c7; border-color: #fbbf24;
+    background: rgba(20,184,166,.18); color: #ecfeff; border-color: rgba(45,212,191,.58);
   }
   #turbo-wrap {
     display: none; align-items: center; gap: 0; border: 1px solid #10b981; border-radius: 7px;
@@ -797,26 +799,26 @@ await window.__KINDERA_BOOT_PROMISE__;
 <aside id="zork-pane">
   <div id="workspace-tier">
     <div class="ws-tier-left">
-      <span class="kindera-brand-pill" title="Kindera — Selection Calculus WebGPU Transformer Engine" style="display:inline-flex;align-items:center;gap:6px;padding:2px 9px 2px 4px;margin-right:4px;border-radius:7px;background:rgba(7,21,29,0.92);border:1px solid rgba(94,234,212,0.34);font:800 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.12em;color:#ecfeff;user-select:none">
-        <img src="./logo.png" width="20" height="20" alt="Kindera" style="border-radius:5px;flex-shrink:0" />
+      <span class="kindera-brand-pill" title="Kindera — Selection Calculus WebGPU Transformer Engine" style="display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 3px;margin-right:2px;border-radius:6px;background:rgba(12,20,29,0.85);border:1px solid rgba(148,163,184,0.22);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.10em;color:#e2e8f0;user-select:none">
+        <img src="./logo.png" width="18" height="18" alt="Kindera" style="border-radius:4px;flex-shrink:0" />
         <span>KINDERA</span>
       </span>
-      <button class="ws-btn active" id="ws-worlds-btn" title="Chat & Menagerie Games">Game</button>
-      <button class="ws-btn ct-ws" id="ct-tab-btn" title="Full-resolution Neural CT Tensor Scanner & Excitatory/Inhibitory Brush">Scanner</button>
+      <button class="ws-btn active" id="ws-worlds-btn" title="Chat &amp; Menagerie Games">Game</button>
+      <button class="ws-btn ct-ws" id="ct-tab-btn" title="Full-resolution Neural CT Tensor Scanner &amp; Top-K SAE Microscope">Scanner</button>
       <button class="ws-btn ctx-ws" id="ctx-tab-btn" title="Inspect everything currently inside Lily's live context window">Context</button>
-      <button class="ws-btn diag-ws" id="diag-tab-btn" title="Live DiLoCo training loss curves, OOD &amp; Preschool holdout accuracy charts, ΔW plasticity &amp; swarm diagnostics">📈 Diagnostics</button>
+      <button class="ws-btn diag-ws" id="diag-tab-btn" title="Live DiLoCo training loss curves, OOD &amp; Preschool holdout accuracy charts, ΔW plasticity &amp; swarm diagnostics">Diagnostics</button>
     </div>
-    <div style="display:flex;align-items:center;gap:6px">
-      <button class="g-tab" id="compute-device-btn" aria-pressed="false" title="Shows active compute device — click to toggle between GPU and pure CPU" style="margin-left:0">Using: ⚡ GPU</button>
-      <button class="g-tab train-all-tog" id="train-all-btn" title="One-click full curriculum trainer: zips foundational words, preschool sets, dictionary/vocab, game theory, natural-language corpora, and sleep-consolidates into weights" style="margin-left:0">🚀 Train All</button>
-      <button class="g-tab sleep-tog" id="force-sleep-btn" title="Consolidate working context into weights & save tensors to disk" style="margin-left:0">🌙 Force Sleep</button>
+    <div class="ws-tier-right">
+      <button class="g-tab" id="compute-device-btn" aria-pressed="false" title="Shows active compute device — click to toggle between GPU and pure CPU" style="margin-left:0">GPU</button>
+      <button class="g-tab train-all-tog" id="train-all-btn" title="One-click full curriculum trainer: zips foundational words, preschool sets, dictionary/vocab, game theory, natural-language corpora, and sleep-consolidates into weights" style="margin-left:0">Train<span class="btn-long-lbl"> All</span></button>
+      <button class="g-tab sleep-tog" id="force-sleep-btn" title="Consolidate working context into weights &amp; save tensors to disk" style="margin-left:0">Sleep</button>
       <div class="flush-kv-group auto-on" id="flush-kv-group">
         <label class="flush-kv-auto-lbl" title="Check to automatically flush the KV cache whenever Lily sleeps (checked by default)">
           <input type="checkbox" id="auto-flush-kv-chk" checked aria-label="Auto-flush KV cache on sleep" />
         </label>
-        <button class="g-tab flush-kv-tog" id="flush-kv-btn" title="Flush the active KV working window across Chat & Games right now">🧹 Flush KV</button>
+        <button class="g-tab flush-kv-tog" id="flush-kv-btn" title="Flush the active KV working window across Chat &amp; Games right now">Flush KV</button>
       </div>
-      <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight & activation matrices" style="margin-left:0">🧠 W · A · ΔW</button>
+      <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight &amp; activation matrices" style="margin-left:0">Matrices</button>
     </div>
   </div>
   <div id="rl-eval-strip" title="Chess-style cumulative Positive (+RL) vs Negative (-RL) Reinforcement Learning evaluation bar &amp; trajectory">
@@ -1626,23 +1628,42 @@ function upgradeVrmMaterials(v, isTwin = false) {
         return phys;
       }
 
-      // 2. Dual-shell eye material: inner iris writes solid depth; outer cornea overlay renders glossy catchlights
+      // 2. Natural human warm hazel-brown eye shader + subtle upper-lid ambient shadow & soft catchlight
+      //    (replaces the glowing neon mint-green iris & blown-out 16x glassy cornea reflections!)
       if (mName.includes("green_eyes") || tag.includes("high-poly")) {
         const irisMat = new THREE.MeshPhysicalMaterial({
           name: m.name + "_iris",
           map: m.map || null,
-          color: new THREE.Color(0xffffff),
+          color: new THREE.Color(0xf6f3f0),
           transparent: false,
           alphaTest: 0.5,
           depthWrite: true,
           side: THREE.FrontSide,
-          roughness: 0.14,
+          roughness: 0.34,
           metalness: 0.0,
           ior: 1.38,
-          clearcoat: 0.90,
-          clearcoatRoughness: 0.035,
-          envMapIntensity: 1.45,
+          clearcoat: 0.32,
+          clearcoatRoughness: 0.14,
+          envMapIntensity: 0.40,
         });
+        irisMat.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            "#include <map_fragment>",
+            "#include <map_fragment>\n" +
+            "float eyeLum = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );\n" +
+            "float greenExcess = clamp( ( diffuseColor.g - max( diffuseColor.r, diffuseColor.b ) ) * 4.8, 0.0, 1.0 );\n" +
+            "float isSclera = smoothstep( 0.62, 0.84, eyeLum ) * ( 1.0 - greenExcess );\n" +
+            "vec3 hazelBase = " + (isTwin ? "vec3( 0.30, 0.165, 0.085 )" : "vec3( 0.21, 0.125, 0.072 )") + ";\n" +
+            "float irisCurve = pow( clamp( eyeLum * 1.18, 0.0, 1.0 ), 1.42 );\n" +
+            "vec3 warmIris = hazelBase * ( 0.18 + 1.45 * irisCurve );\n" +
+            "vec3 naturalEye = mix( diffuseColor.rgb * 0.78, warmIris, clamp( greenExcess * 1.25 + ( 1.0 - isSclera ) * 0.72, 0.0, 1.0 ) );\n" +
+            "vec3 softSclera = diffuseColor.rgb * vec3( 0.86, 0.84, 0.83 );\n" +
+            "diffuseColor.rgb = mix( naturalEye, softSclera, isSclera );\n" +
+            "float lidShadow = 1.0 - 0.26 * smoothstep( 0.06, 0.48, vNormal.y );\n" +
+            "diffuseColor.rgb *= lidShadow;"
+          );
+        };
+        irisMat.customProgramCacheKey = () => isTwin ? "kindera-warm-eye-twin-v2" : "kindera-warm-eye-lily-v2";
         obj.receiveShadow = true;
 
         const corneaMat = new THREE.MeshPhysicalMaterial({
@@ -1652,30 +1673,30 @@ function upgradeVrmMaterials(v, isTwin = false) {
           transparent: true,
           depthWrite: false,
           side: THREE.FrontSide,
-          roughness: 0.02,
+          roughness: 0.07,
           metalness: 0.0,
           ior: 1.376,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.015,
-          specularIntensity: 1.45,
-          envMapIntensity: 2.15,
+          clearcoat: 0.72,
+          clearcoatRoughness: 0.06,
+          specularIntensity: 0.42,
+          envMapIntensity: 0.52,
         });
         corneaMat.onBeforeCompile = (shader) => {
           shader.fragmentShader = shader.fragmentShader.replace(
             "#include <map_fragment>",
             "#include <map_fragment>\n" +
             "if ( diffuseColor.a > 0.5 ) discard;\n" +
-            "diffuseColor.rgb = vec3( 0.02 );\n" +
-            "diffuseColor.a = 0.025;"
+            "diffuseColor.rgb = vec3( 0.01 );\n" +
+            "diffuseColor.a = 0.015;"
           ).replace(
             "#include <opaque_fragment>",
-            "float fres = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.4 );\n" +
+            "float fres = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.8 );\n" +
             "float specLum = dot( outgoingLight, vec3( 0.3333 ) );\n" +
-            "float outAlpha = clamp( 0.02 + fres * 0.32 + specLum * 0.95, 0.0, 0.96 );\n" +
-            "gl_FragColor = vec4( outgoingLight / max( outAlpha, 0.06 ), outAlpha );"
+            "float outAlpha = clamp( 0.01 + fres * 0.14 + specLum * 0.48, 0.0, 0.52 );\n" +
+            "gl_FragColor = vec4( outgoingLight, outAlpha );"
           );
         };
-        corneaMat.customProgramCacheKey = () => "kindera-cornea-v1";
+        corneaMat.customProgramCacheKey = () => "kindera-cornea-v2";
         eyeCorneaClones.push({ srcMesh: obj, corneaMat });
         return irisMat;
       }
@@ -3686,21 +3707,27 @@ function renderDiagnosticsPayload(payload) {
   } else {
     // Pure-browser WebGPU telemetry view
     const mInfo = payload.model || {};
-    const rlHist = Array.isArray(rlTrajectory) ? rlTrajectory : [];
+    const rlEval = mech?.rl_evaluation || {};
+    const rlHist = Array.isArray(rlEval.history)
+      ? rlEval.history
+      : (typeof latestRlHistory !== "undefined" && Array.isArray(latestRlHistory) ? latestRlHistory : []);
+    const rlNetEval = Number(rlEval.eval_pawns ?? (rlHist.length ? rlHist[rlHist.length - 1]?.e : 0) ?? 0);
+    const rlPosCount = Number(rlEval.pos_count ?? 0);
+    const rlNegCount = Number(rlEval.neg_count ?? 0);
     const paramsStr = mInfo.params ? `${(Number(mInfo.params) / 1e6).toFixed(2)}M` : "Active";
     document.getElementById("diag-summary-lbl").textContent =
-      `Pure-Browser Engine (${mInfo.checkpointName || "Bootstrap"} · ${paramsStr} · ${mInfo.backend || "WebGPU/CPU"}) · 💭 CoT: ${payload.cotEnabled ? "ON" : "OFF"}`;
+      `Pure-Browser Engine (${mInfo.checkpointName || "Bootstrap"} · ${paramsStr} · ${mInfo.backend || "WebGPU/CPU"}) · CoT: ${payload.cotEnabled ? "ON" : "OFF"}`;
     kpiGrid.innerHTML = [
       { lbl: "Active Checkpoint", val: paramsStr, sub: mInfo.checkpointName || "In-Browser Brain" },
       { lbl: "Compute Backend", val: String(mInfo.backend || "webgpu").toUpperCase(), sub: mInfo.isBootstrap ? "Bootstrap (drop .npz for full)" : "Loaded .npz free-form active" },
       { lbl: "RL Trajectory", val: `${rlNetEval >= 0 ? "+" : ""}${rlNetEval.toFixed(2)}`, sub: `${rlPosCount} +RL / ${rlNegCount} −RL turns` },
-      { lbl: "Sleep Cycles", val: `${Number(mInfo.sleepCount || 0)}`, sub: `💭 CoT: ${payload.cotEnabled ? "ON" : "OFF"}` },
+      { lbl: "Sleep Cycles", val: `${Number(mInfo.sleepCount || 0)}`, sub: `CoT: ${payload.cotEnabled ? "ON" : "OFF"}` },
     ].map((k) => `<div class="diag-kpi"><div class="diag-kpi-lbl">${escapeHtml(k.lbl)}</div><div class="diag-kpi-val">${escapeHtml(k.val)}</div><div class="diag-kpi-sub">${escapeHtml(k.sub)}</div></div>`).join("");
 
     document.getElementById("diag-loss-title").textContent = "1 · IN-BROWSER REINFORCEMENT LEARNING TRAJECTORY (CUMULATIVE EVAL)";
     document.getElementById("diag-loss-meta").textContent = `${rlHist.length} live plasticity steps`;
     document.getElementById("diag-loss-legend").innerHTML = `<span style="color:#34d399">● Cumulative Net RL Advantage</span>`;
-    const rlPts = rlHist.map((item, idx) => ({ x: idx + 1, y: Number(typeof item === "number" ? item : (item?.net ?? 0)) }));
+    const rlPts = rlHist.map((item, idx) => ({ x: idx + 1, y: Number(typeof item === "number" ? item : (item?.e ?? item?.net ?? 0)) }));
     const minRl = Math.min(-2, ...rlPts.map((p) => p.y));
     const maxRl = Math.max(2, ...rlPts.map((p) => p.y));
     document.getElementById("diag-loss-svg-wrap").innerHTML = buildDiagnosticsSvgChart({
@@ -3724,7 +3751,7 @@ function renderDiagnosticsPayload(payload) {
   document.getElementById("diag-swarm-box").innerHTML =
     `<div style="font:11.5px/1.55 ui-monospace,Menlo,monospace;color:#dcebf7">` +
     `<div><b>Live Plasticity Buffer:</b> ‖ΔW‖₂ = <span style="color:#34d399">${deltaNorm.toFixed(5)}</span> · Active Game Mode: <span style="color:#fde68a">${escapeHtml(payload.activeGameMode || currentMode)}</span></div>` +
-    `<div><b>5-Layer Anti-Poison Public DiLoCo Shield:</b> PoW Anchor + Non-Finite/Shape Gate + Per-Tensor Trust Clip + Coordinate-Wise Trimmed Mean + Anchor Eval Rollback (${accepted} accepted / ${rejected} blocked).</div>` +
+    `<div><b>5-Layer Anti-Poison DiLoCo Shield:</b> PoW Anchor + Non-Finite/Shape Gate + Per-Tensor Trust Clip + Coordinate-Wise Trimmed Mean + Anchor Eval Rollback (${accepted} accepted / ${rejected} blocked).</div>` +
     `</div>`;
 }
 
@@ -5794,14 +5821,19 @@ function syncComputeDeviceUI(isCpu, backendNote) {
   if (!computeDeviceBtn) return;
   computeDeviceBtn.setAttribute("aria-pressed", forceCpuMode ? "true" : "false");
   computeDeviceBtn.classList.toggle("active", forceCpuMode);
-  computeDeviceBtn.textContent = forceCpuMode ? "Using: 🖥 CPU" : "Using: ⚡ GPU";
-  computeDeviceBtn.style.borderColor = forceCpuMode ? "rgba(251,191,36,.75)" : "rgba(45,212,191,.38)";
-  computeDeviceBtn.style.background = forceCpuMode ? "rgba(120,53,15,.48)" : "";
-  computeDeviceBtn.style.color = forceCpuMode ? "#fde68a" : "#7fffe8";
+  computeDeviceBtn.textContent = forceCpuMode ? "CPU" : "GPU";
   if (backendNote) {
     computeDeviceBtn.title = `Active compute: ${backendNote} — click to switch to ${forceCpuMode ? "GPU" : "forced CPU (releases WebGPU VRAM)"}`;
   }
 }
+window.addEventListener("kindera-checkpoint-swapped", () => {
+  fetch("/game/state").then((r) => r.ok ? r.json() : null).then((st) => {
+    if (st && currentMode === "chat") renderChatState(st);
+  }).catch(() => {});
+  fetch("/config").then((r) => r.ok ? r.json() : null).then((cfg) => {
+    if (cfg && typeof cfg.forceCpu === "boolean") syncComputeDeviceUI(cfg.forceCpu, cfg.computeBackend);
+  }).catch(() => {});
+});
 syncComputeDeviceUI(forceCpuMode);
 fetch("/temperature", {
   method: "POST",
@@ -5960,22 +5992,24 @@ function frame() {
   const aa = mouthSmooth;
 
   sleepBlend = lerp(sleepBlend, lilySleeping ? 1.0 : 0.0, 1 - Math.exp(-dt * 3.2));
-  const effBlink = clamp(Math.max(blink, sleepBlend), 0, 1);
+  // Subtle 11% resting upper-lid softness removes any wide-eyed "stare" while staying fully alert
+  const restingSoftLid = 0.11 * (1 - clamp(curExpr.surprised * 1.4, 0, 1));
+  const effBlink = clamp(Math.max(blink, sleepBlend, restingSoftLid), 0, 1);
   const effAa = aa * (1 - sleepBlend);
 
   if (vrm) {
     // Gentle resting attentiveness + subtle prosodic facial articulation while speaking
     const negAffect = clamp(curExpr.sad + curExpr.angry, 0, 1);
     const speechSmileMod = speaking ? (0.14 + 0.12 * Math.sin(t * 5.7)) * clamp(effAa * 1.8, 0, 1) : 0;
-    const speechBrowMod = speaking ? (0.10 + 0.08 * Math.sin(t * 3.9 + 0.8)) * clamp(effAa * 1.6, 0, 1) : 0;
+    const speechBrowMod = speaking ? (0.06 + 0.05 * Math.sin(t * 3.9 + 0.8)) * clamp(effAa * 1.6, 0, 1) : 0;
     for (const name of EXPR_NAMES) {
       let baseVal = name === "relaxed"
-        ? lerp(Math.max(curExpr[name], 0.22 * (1 - negAffect)), 0.72, sleepBlend)
+        ? lerp(Math.max(curExpr[name], 0.34 * (1 - negAffect)), 0.76, sleepBlend)
         : curExpr[name] * (1 - 0.85 * sleepBlend);
       if (name === "happy") {
-        baseVal = Math.max(baseVal, (0.09 * (1 - negAffect) + speechSmileMod) * (1 - sleepBlend));
+        baseVal = Math.max(baseVal, (0.14 * (1 - negAffect) + speechSmileMod) * (1 - sleepBlend));
       } else if (name === "surprised") {
-        baseVal = clamp(baseVal + speechBrowMod * (1 - sleepBlend), 0, 1);
+        baseVal = clamp(baseVal * 0.55 + speechBrowMod * (1 - sleepBlend), 0, 0.55);
       }
       vrm.expressionManager?.setValue(name, baseVal * EXPR_DAMP);
     }

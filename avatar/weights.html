@@ -30,9 +30,18 @@
   }
   #app {
     display: grid;
-    grid-template-rows: 42px 1fr;
-    grid-template-columns: 236px 1fr 286px;
+    grid-template-rows: auto 1fr;
+    grid-template-columns: 224px 1fr 276px;
     width: 100vw; height: 100vh;
+  }
+  @media (max-width: 1120px) {
+    #app { grid-template-columns: 172px 1fr 236px; }
+    header { padding: 4px 10px; gap: 6px; flex-wrap: wrap; }
+  }
+  @media (max-width: 840px) {
+    #app { grid-template-columns: 144px 1fr 212px; }
+    .brand-badge { display: none; }
+    .btn { padding: 3px 7px; font-size: 10.3px; }
   }
   body.embedded #hdr-back-link { display: none; }
   #btn-expand-full { display: none !important; }
@@ -41,8 +50,8 @@
   header {
     grid-column: 1 / -1;
     display: flex; align-items: center; justify-content: space-between;
-    padding: 0 14px; background: #050a10;
-    border-bottom: 1px solid var(--border);
+    min-height: 38px; padding: 4px 12px; background: #060c12;
+    border-bottom: 1px solid var(--border); gap: 8px;
   }
   .brand {
     display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .04em;
@@ -444,59 +453,66 @@
 
   <!-- Right Column: Clean 3-Card Layout (Concept Probe & Word Cloud + Sparse Network + Photo Filters), with Advanced Tools Collapsed -->
   <aside id="sidebar-right">
-    <div class="sec-hdr" style="color:#6ee7b7">
-      <span>💡 Concept Activation Probe</span>
-      <button class="btn" id="btn-concept-cloud" style="padding:1px 6px;font-size:10px;border-color:rgba(110,231,183,.45);color:#a7f3d0" title="Open Logit-Lens Neural Word Cloud on center canvas">☁️ Cloud</button>
+    <div class="sec-hdr" style="color:#cbd5e1">
+      <span>Concept Activation Probe</span>
+      <button class="btn" id="btn-concept-cloud" style="padding:1px 6px;font-size:10px" title="Open Logit-Lens Neural Word Cloud on center canvas">Word Cloud</button>
     </div>
-    <div class="r-block" style="background:rgba(7,20,24,.9)">
+    <div class="r-block" style="background:rgba(8,14,21,.92)">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;margin-bottom:6px">
+        <span style="font-size:10px;color:var(--muted)">Basis</span>
+        <div style="display:inline-flex;gap:3px;flex:1;justify-content:flex-end">
+          <button class="btn active" type="button" data-probe-basis="ffn" style="padding:2px 7px;font-size:10px" title="Raw basis-aligned ReLU FFN columns (ffn*.W2)">FFN Neurons</button>
+          <button class="btn" type="button" data-probe-basis="sae" style="padding:2px 7px;font-size:10px" title="In-browser 4x Overcomplete Top-K Sparse Autoencoder Microscope &amp; Monosemantic Subspace Steering">Top-K SAE</button>
+        </div>
+      </div>
       <div style="display:flex;gap:5px;margin-bottom:6px">
         <input id="concept-prompt-input" type="text" value="The golden dragon guarded a glowing lantern by the sea." placeholder="Type concept or sentence…" style="flex:1;background:#03080d;color:#ecfeff;border:1px solid var(--border-hi);border-radius:4px;padding:4px 7px;font:11px var(--mono)" />
-        <button class="btn active" id="btn-concept-probe" style="padding:4px 8px;white-space:nowrap" title="Run causal forward pass and isolate thresholded neurons (z ≥ τ) that light up specifically for this prompt">⚡ Probe</button>
+        <button class="btn active" id="btn-concept-probe" style="padding:4px 8px;white-space:nowrap" title="Run causal forward pass and isolate thresholded features (z ≥ τ) that light up specifically for this prompt">Probe</button>
       </div>
       <div class="wl-row" style="margin-bottom:6px">
         <div class="wl-top">
-          <span style="font-size:10.5px;color:var(--muted)">Fire Threshold <b id="concept-tau-lbl" style="color:#6ee7b7">z ≥ 2.5σ</b></span>
-          <label style="display:flex;align-items:center;gap:3px;font-size:10px;cursor:pointer;color:#99f6e4" title="Subtract neutral baseline sentence so universal syntax/punctuation neurons cancel out">
+          <span style="font-size:10.5px;color:var(--muted)">Fire Threshold <b id="concept-tau-lbl" style="color:#e2e8f0">z ≥ 2.5σ</b></span>
+          <label style="display:flex;align-items:center;gap:3px;font-size:10px;cursor:pointer;color:#cbd5e1" title="Subtract neutral baseline sentence so universal syntax/punctuation neurons cancel out">
             <input type="checkbox" id="concept-contrast-chk" checked /> Contrastive
           </label>
         </div>
         <input id="concept-tau-slider" type="range" min="120" max="420" step="10" value="250" />
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:6px">
-        <button class="btn" id="btn-concept-boost" style="justify-content:center;padding:4px 5px;border-color:rgba(52,211,153,.55);color:#6ee7b7" title="Amplify ONLY the thresholded z ≥ τ concept neurons in live tensors (+0.75)">➕ Boost Circuit</button>
-        <button class="btn" id="btn-concept-ablate" style="justify-content:center;padding:4px 5px;border-color:rgba(248,113,113,.55);color:#fca5a5" title="Zero-ablate ONLY the thresholded z ≥ τ concept neurons in live tensors (−1.0)">✂️ Ablate Circuit</button>
+        <button class="btn" id="btn-concept-boost" style="justify-content:center;padding:4px 5px" title="Amplify ONLY the thresholded z ≥ τ concept circuit or SAE subspace (+0.75)">+ Boost Circuit</button>
+        <button class="btn" id="btn-concept-ablate" style="justify-content:center;padding:4px 5px" title="Project out / zero-ablate ONLY the thresholded z ≥ τ concept circuit or SAE subspace (−1.0)">− Ablate Circuit</button>
       </div>
       <div id="concept-layer-bars" style="display:none;height:30px;align-items:flex-end;gap:2px;padding:3px 4px;background:#03070b;border:1px solid var(--border);border-radius:4px;margin-bottom:6px" title="Activated FFN neurons (z ≥ τ) per transformer layer — click any bar to jump to that layer"></div>
       <div id="concept-summary" style="font-size:10.3px;color:var(--muted);line-height:1.42;max-height:132px;overflow-y:auto">
-        Enter a prompt and click <b>⚡ Probe</b> to highlight which layers &amp; neurons light up above <b>z ≥ τ</b>, view its <b>☁️ Word Cloud</b>, or surgically boost/ablate that circuit.
+        Enter a prompt and click <b>Probe</b> to isolate features above <b>z ≥ τ</b>, view its <b>Word Cloud</b>, or boost/ablate that circuit.
       </div>
     </div>
 
-    <div class="sec-hdr" style="color:#fde68a">
-      <span>🕸️ Sparse Network Extractor</span>
-      <button class="btn" id="btn-clear-dots" style="padding:1px 6px;font-size:10px" title="Clear extracted network (Esc)">✕ Clear</button>
+    <div class="sec-hdr" style="color:#cbd5e1">
+      <span>Sparse Network Extractor</span>
+      <button class="btn" id="btn-clear-dots" style="padding:1px 6px;font-size:10px" title="Clear extracted network (Esc)">Clear</button>
     </div>
-    <div class="r-block" style="background:rgba(10,16,24,.88)">
+    <div class="r-block" style="background:rgba(8,14,21,.92)">
       <div class="wl-row" style="margin-bottom:7px">
         <div class="wl-top">
-          <span style="font-size:10.5px;color:var(--muted)">Threshold <b id="sparse-tau-lbl" style="color:#fde68a">|W| ≥ 2.0σ</b></span>
-          <span id="sparse-pct-lbl" style="font-size:10px;color:#7dd3fc">—</span>
+          <span style="font-size:10.5px;color:var(--muted)">Threshold <b id="sparse-tau-lbl" style="color:#e2e8f0">|W| ≥ 2.0σ</b></span>
+          <span id="sparse-pct-lbl" style="font-size:10px;color:#94a3b8">—</span>
         </div>
         <input id="sparse-tau-slider" type="range" min="80" max="420" step="10" value="200" />
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:7px;flex-wrap:wrap">
-        <label style="display:flex;align-items:center;gap:4px;font-size:10.5px;cursor:pointer;color:#bae6fd" title="Hide sub-threshold background weights on the matrix when a weight is clicked">
+        <label style="display:flex;align-items:center;gap:4px;font-size:10.5px;cursor:pointer;color:#cbd5e1" title="Hide sub-threshold background weights on the matrix when a weight is clicked">
           <input type="checkbox" id="sparse-mask-chk" checked /> Mask &lt; τ
         </label>
-        <label style="display:flex;align-items:center;gap:4px;font-size:10.5px;cursor:pointer;color:#c4b5fd" title="Include 2nd-hop connected synapses above threshold">
+        <label style="display:flex;align-items:center;gap:4px;font-size:10.5px;cursor:pointer;color:#cbd5e1" title="Include 2nd-hop connected synapses above threshold">
           <input type="checkbox" id="dots-2hop-chk" checked /> 2-Hop
         </label>
         <span style="font-size:10px;color:var(--muted)">Cap <b id="dots-k-lbl">10</b></span>
         <input id="dots-k-slider" type="range" min="4" max="24" step="1" value="10" style="width:54px" />
       </div>
       <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:5px;margin-bottom:7px">
-        <button class="btn" id="btn-open-sparse-graph" style="justify-content:center;padding:4px 6px;border-color:rgba(56,189,248,.5);color:#7dd3fc">🕸️ Show Sparse Graph</button>
-        <button class="btn" id="btn-prune-to-tau" style="justify-content:center;padding:4px 6px;border-color:rgba(251,191,36,.45);color:#fde68a" title="Zero out weak weights below threshold in the live model">✂️ Prune Model</button>
+        <button class="btn" id="btn-open-sparse-graph" style="justify-content:center;padding:4px 6px">Show Sparse Graph</button>
+        <button class="btn" id="btn-prune-to-tau" style="justify-content:center;padding:4px 6px" title="Zero out weak weights below threshold in the live model">Prune Model</button>
       </div>
       <div id="dots-summary" style="font-size:10.5px;color:var(--muted);margin-bottom:5px;line-height:1.42">
         Click any weight on the matrix to extract its connected sparse subnetwork above <b>|W| ≥ τ</b>.
@@ -505,11 +521,11 @@
       <div id="dots-node-list" style="max-height:142px;overflow-y:auto"></div>
     </div>
 
-    <div class="sec-hdr" style="color:#c4b5fd">
-      <span>🎛️ Photo Filters (Live Weights)</span>
-      <button class="btn" id="btn-revert-all-filters" style="padding:1px 6px;font-size:10px" title="Revert all filtered &amp; edited tensors back to exact checkpoint weights">↺ Revert</button>
+    <div class="sec-hdr" style="color:#cbd5e1">
+      <span>Photo Filters (Live Weights)</span>
+      <button class="btn" id="btn-revert-all-filters" style="padding:1px 6px;font-size:10px" title="Revert all filtered &amp; edited tensors back to exact checkpoint weights">Revert</button>
     </div>
-    <div class="r-block" style="background:rgba(13,15,28,.84)">
+    <div class="r-block" style="background:rgba(8,14,21,.92)">
       <div style="display:flex;gap:5px;margin-bottom:6px">
         <select id="wf-family" class="sel" style="flex:1.45;padding:4px 6px;font-size:10.8px" title="Choose photo-editing or spectral filter to apply directly to live neural weights">
           <option value="contrast">Contrast (S-Curve)</option>
@@ -1508,6 +1524,8 @@
         clearTimeout(catalogRetryTimer);
         catalogRetryTimer = null;
       }
+      const prevTotalParams = catalog ? Number(catalog.total_parameters || 0) : 0;
+      const modelSwapped = prevTotalParams > 0 && prevTotalParams !== Number(data.total_parameters || 0);
       catalog = data;
       tensors = data.tensors || [];
 
@@ -1526,10 +1544,11 @@
 
       renderTensorList();
 
-      if (!activeName || !tensors.some((t) => t.name === activeName)) {
-        const preferredAct = `act${data.layers - 1}.resid`;
+      // Default to full-resolution 2D weight matrix (`ffn{NL-1}.W2`) rather than tiny 6-row activation strip,
+      // and automatically switch & re-fit whenever a new checkpoint (e.g. 1.87M -> 84.29M) is hot-swapped!
+      if (!activeName || modelSwapped || !tensors.some((t) => t.name === activeName)) {
         const preferredW = `ffn${data.layers - 1}.W2`;
-        const found = tensors.find((t) => t.name === preferredAct) || tensors.find((t) => t.name === preferredW) || tensors[0];
+        const found = tensors.find((t) => t.name === preferredW) || tensors.find((t) => !t.is_activation) || tensors[0];
         if (found) await selectTensor(found.name, { resetCamera: true, autoWindow: true });
       }
     } catch {
@@ -1588,6 +1607,9 @@
         </div>
       `;
       div.addEventListener("click", () => {
+        if (scannerViewMode === "wordcloud" || scannerViewMode === "graph") {
+          setScannerViewMode("matrix");
+        }
         selectTensor(t.name, { resetCamera: true, autoWindow: false });
       });
       tensorListEl.appendChild(div);
@@ -3360,10 +3382,14 @@
     ctx.restore();
   }
 
+  let activeProbeBasis = "ffn"; // "ffn" | "sae"
+
   function renderConceptProbePanel(data, steerNotice = "") {
     const sumEl = document.getElementById("concept-summary");
     const barsEl = document.getElementById("concept-layer-bars");
     if (!sumEl || !data || !data.ok) return;
+
+    const isSae = data.basis === "sae" && data.sae;
 
     if (barsEl && Array.isArray(data.layers) && data.layers.length) {
       barsEl.style.display = "flex";
@@ -3371,8 +3397,8 @@
       barsEl.innerHTML = data.layers.map((l) => {
         const hPct = Math.max(8, Math.round(((l.activeCount || 0) / maxCnt) * 100));
         const isPeak = l.layer === data.peakLayer;
-        const col = isPeak ? "#facc15" : (l.activeCount > 0 ? "#34d399" : "#1e293b");
-        return `<div data-jump-layer="${l.layer}" title="Layer L${l.layer}: ${l.activeCount} neurons ≥ ${data.thresholdSigma}σ (max +${l.maxZ}σ)" style="flex:1;height:${hPct}%;background:${col};border-radius:2px 2px 0 0;cursor:pointer;min-width:3px"></div>`;
+        const col = isPeak ? "#5eead4" : (l.activeCount > 0 ? "#475569" : "#1e293b");
+        return `<div data-jump-layer="${l.layer}" title="Layer L${l.layer}: ${l.activeCount} units ≥ ${data.thresholdSigma}σ (max +${l.maxZ}σ)" style="flex:1;height:${hPct}%;background:${col};border-radius:2px 2px 0 0;cursor:pointer;min-width:3px"></div>`;
       }).join("");
       barsEl.querySelectorAll("[data-jump-layer]").forEach((el) => {
         el.addEventListener("click", () => {
@@ -3384,19 +3410,24 @@
     }
 
     const wordsHtml = (data.promotedTokens || []).slice(0, 7).map((t) =>
-      `<span style="display:inline-block;padding:1px 5px;margin:1px 2px;border-radius:4px;background:rgba(16,185,129,.18);border:1px solid rgba(52,211,153,.42);color:#a7f3d0;font-weight:600">${t.token}</span>`
+      `<span style="display:inline-block;padding:1px 5px;margin:1px 2px;border-radius:4px;background:rgba(20,184,166,.15);border:1px solid rgba(45,212,191,.35);color:#ccfbf1;font-weight:600">${t.token}</span>`
     ).join("");
 
     const neuronsHtml = (data.topNeurons || []).slice(0, 6).map((n) => {
       const wStr = (n.promotedWords || []).slice(0, 3).join(", ") || "—";
       const pk = n.peakToken ? ` on "${n.peakToken}"` : "";
-      return `<div data-jump-ffn="${n.layer}:${n.neuron}" style="cursor:pointer;padding:2px 4px;margin-top:2px;border-radius:4px;background:rgba(15,23,42,.75);border:1px solid rgba(56,189,248,.25);color:#e2e8f0" title="Click to jump to ffn${n.layer}.W2 column ${n.neuron}">` +
-        `<b style="color:#fde047">L${n.layer}:n${n.neuron}</b> <span style="color:#6ee7b7">(+${n.z}σ${pk})</span> → <span style="color:#93c5fd">${wStr}</span></div>`;
+      const idBadge = isSae || n.isSaeFeature ? `L${n.layer}:f#${n.feature ?? n.neuron}` : `L${n.layer}:n${n.neuron}`;
+      return `<div data-jump-ffn="${n.layer}:${n.neuron}" style="cursor:pointer;padding:2px 4px;margin-top:2px;border-radius:4px;background:rgba(15,23,42,.75);border:1px solid rgba(148,163,184,.24);color:#e2e8f0" title="Click to inspect layer L${n.layer} weight slice">` +
+        `<b style="color:#f1f5f9">${idBadge}</b> <span style="color:#5eead4">(+${n.z}σ${pk})</span> → <span style="color:#94a3b8">${wStr}</span></div>`;
     }).join("");
 
+    const hdrLine = isSae
+      ? `<div>Top-K SAE <b style="color:#5eead4">${data.activeNeuronCount}</b> / ${data.sae.dictionarySize} latents (K=${data.sae.topK} · R²=<b>${data.sae.fvePct}%</b>) · <b style="color:#e2e8f0">L${data.sae.targetLayer}</b></div>`
+      : `<div>Lit <b style="color:#5eead4">${data.activeNeuronCount.toLocaleString()}</b> / ${data.totalFfnNeurons.toLocaleString()} FFN units (<b>${data.activePct}%</b>) · Peak <b style="color:#e2e8f0">L${data.peakLayer}</b></div>`;
+
     sumEl.innerHTML =
-      (steerNotice ? `<div style="margin-bottom:4px;padding:3px 6px;border-radius:4px;background:rgba(52,211,153,.14);border:1px solid rgba(52,211,153,.4);color:#ecfdf5">${steerNotice}</div>` : "") +
-      `<div>Lit <b style="color:#6ee7b7">${data.activeNeuronCount.toLocaleString()}</b> / ${data.totalFfnNeurons.toLocaleString()} FFN units (<b>${data.activePct}%</b>) · Peak <b style="color:#fde047">L${data.peakLayer}</b></div>` +
+      (steerNotice ? `<div style="margin-bottom:4px;padding:3px 6px;border-radius:4px;background:rgba(20,184,166,.14);border:1px solid rgba(45,212,191,.38);color:#ecfdf5">${steerNotice}</div>` : "") +
+      hdrLine +
       `<div style="margin:3px 0">${wordsHtml}</div>` +
       `<div>${neuronsHtml}</div>`;
 
@@ -3427,16 +3458,16 @@
     const tau = Math.max(0.8, Math.min(4.5, (Number(document.getElementById("concept-tau-slider")?.value) || 250) / 100));
     const contrastive = Boolean(document.getElementById("concept-contrast-chk")?.checked);
     const sumEl = document.getElementById("concept-summary");
-    if (sumEl) sumEl.textContent = `⏳ Probing "${prompt.slice(0, 38)}" at z ≥ ${tau.toFixed(1)}σ…`;
+    if (sumEl) sumEl.textContent = `Probing (${activeProbeBasis.toUpperCase()}) "${prompt.slice(0, 34)}" at z ≥ ${tau.toFixed(1)}σ…`;
     try {
       const r = await fetch("/weights/concept_probe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, threshold_sigma: tau, contrastive }),
+        body: JSON.stringify({ prompt, threshold_sigma: tau, contrastive, basis: activeProbeBasis }),
       });
       const out = await r.json();
       if (!r.ok || !out.ok) {
-        if (sumEl) sumEl.textContent = `⚠️ ${out.error || "Concept probe failed"}`;
+        if (sumEl) sumEl.textContent = `Error: ${out.error || "Concept probe failed"}`;
         return;
       }
       activeConceptProbe = out;
@@ -3447,7 +3478,7 @@
         renderViewport();
       }
     } catch (err) {
-      if (sumEl) sumEl.textContent = `⚠️ ${err?.message || err}`;
+      if (sumEl) sumEl.textContent = `Error: ${err?.message || err}`;
     }
   }
 
@@ -3457,29 +3488,40 @@
     const contrastive = Boolean(document.getElementById("concept-contrast-chk")?.checked);
     const sumEl = document.getElementById("concept-summary");
     const verb = gain >= 0 ? "Boosting" : "Ablating";
-    if (sumEl) sumEl.textContent = `⏳ ${verb} z ≥ ${tau.toFixed(1)}σ circuit for "${prompt.slice(0, 32)}"…`;
+    if (sumEl) sumEl.textContent = `${verb} (${activeProbeBasis.toUpperCase()}) z ≥ ${tau.toFixed(1)}σ circuit…`;
     try {
       const r = await fetch("/weights/concept_steer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, threshold_sigma: tau, gain, contrastive }),
+        body: JSON.stringify({ prompt, threshold_sigma: tau, gain, contrastive, basis: activeProbeBasis }),
       });
       const out = await r.json();
       if (!r.ok || !out.ok) {
-        if (sumEl) sumEl.textContent = `⚠️ ${out.error || "Concept steering failed"}`;
+        if (sumEl) sumEl.textContent = `Error: ${out.error || "Concept steering failed"}`;
         return;
       }
       activeConceptProbe = out.probe || activeConceptProbe;
-      const badge = gain >= 0 ? "➕ Boosted" : "✂️ Ablated";
-      const notice = `<b>${badge} ${out.modifiedNeuronsCount} neurons</b> (${out.touchedPct}% of FFN · ‖ΔW‖=${out.deltaNorm})`;
+      const badge = gain >= 0 ? "+ Boosted" : "− Ablated";
+      const unitLbl = out.basis === "sae" ? `SAE rank-${out.subspaceRank || out.modifiedNeuronsCount} subspace` : `${out.modifiedNeuronsCount} neurons (${out.touchedPct}% FFN)`;
+      const notice = `<b>${badge} ${unitLbl}</b> · ‖ΔW‖=${out.deltaNorm}`;
       renderConceptProbePanel(activeConceptProbe, notice);
       document.getElementById("brush-edit-badge").textContent = `‖ΔW‖₂: ${Number(out.deltaNorm || 0).toFixed(4)}`;
       await loadCatalog();
       await fetchActiveSlice({ resetCamera: false, autoWindow: false });
     } catch (err) {
-      if (sumEl) sumEl.textContent = `⚠️ ${err?.message || err}`;
+      if (sumEl) sumEl.textContent = `Error: ${err?.message || err}`;
     }
   }
+
+  document.querySelectorAll("[data-probe-basis]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeProbeBasis = btn.getAttribute("data-probe-basis") === "sae" ? "sae" : "ffn";
+      document.querySelectorAll("[data-probe-basis]").forEach((b) => {
+        b.classList.toggle("active", b.getAttribute("data-probe-basis") === activeProbeBasis);
+      });
+      void runConceptProbe();
+    });
+  });
 
   document.getElementById("btn-concept-probe")?.addEventListener("click", () => void runConceptProbe());
   document.getElementById("concept-prompt-input")?.addEventListener("keydown", (ev) => {

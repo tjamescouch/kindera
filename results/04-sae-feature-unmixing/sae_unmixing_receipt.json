@@ -1,0 +1,758 @@
+{
+  "study": "04-sae-feature-unmixing",
+  "timestamp_utc": "2026-12-26T19:31:57Z",
+  "checkpoint": {
+    "filename": "golden_lily_84m_v1.npz",
+    "huggingface_repo": "tjamescouch/kindera-lily-84m",
+    "parameters": 84288768,
+    "layers": 11,
+    "d_model": 768,
+    "d_ffn": 3072,
+    "target_sae_layer": 9,
+    "steered_w2_layers": [
+      "ffn8.W2",
+      "ffn9.W2",
+      "ffn10.W2"
+    ],
+    "out0_wo_modified": false
+  },
+  "sae_architecture": {
+    "type": "Top-K Sparse Autoencoder (unit-norm decoder columns, Riemannian Adam)",
+    "sel_spec": "web/sel/sae.sel",
+    "d_model": 768,
+    "dictionary_size": 3072,
+    "expansion_factor": 4,
+    "top_k": 24,
+    "train_tokens": 7312,
+    "holdout_tokens": 2281,
+    "train_elapsed_s": 24.201,
+    "train_reconstruction": {
+      "fve_pct": 86.66,
+      "r2": 0.8666,
+      "mse": 2.038786,
+      "total_var": 15.28343,
+      "l0_active": 24.0,
+      "dead_pct": 0.03
+    },
+    "holdout_reconstruction": {
+      "fve_pct": 51.67,
+      "r2": 0.5167,
+      "mse": 7.401859,
+      "total_var": 15.315199,
+      "l0_active": 24.0,
+      "dead_pct": 0.55
+    }
+  },
+  "baseline_holdout_nll_nats_per_tok": 1.76918,
+  "baseline_concept_logprob_mass": {
+    "castle_dragon": -4.33343,
+    "ocean_sailor": -3.84278,
+    "garden_apple": -3.34897
+  },
+  "concept_target_token_ids": {
+    "castle_dragon": [
+      593,
+      670,
+      695,
+      771,
+      992,
+      1098,
+      1565,
+      1691,
+      2056,
+      3557
+    ],
+    "ocean_sailor": [
+      297,
+      371,
+      544,
+      696,
+      894,
+      1433,
+      1474,
+      2287,
+      3134,
+      3371
+    ],
+    "garden_apple": [
+      269,
+      439,
+      495,
+      593,
+      667,
+      919,
+      1051,
+      1168,
+      1387,
+      1394,
+      1522
+    ]
+  },
+  "top_sae_feature_cards": {
+    "castle_dragon": [
+      {
+        "feature_id": 2404,
+        "z_sigma": 17.93,
+        "logit_lens_words": [
+          "ves",
+          "fish",
+          "flew",
+          "roared",
+          "queen"
+        ]
+      },
+      {
+        "feature_id": 502,
+        "z_sigma": 15.33,
+        "logit_lens_words": [
+          "bridge",
+          "steps",
+          "well",
+          "hill",
+          "case"
+        ]
+      },
+      {
+        "feature_id": 606,
+        "z_sigma": 13.7,
+        "logit_lens_words": [
+          "come",
+          "joy",
+          "head",
+          "store",
+          "all"
+        ]
+      },
+      {
+        "feature_id": 1703,
+        "z_sigma": 13.68,
+        "logit_lens_words": [
+          "hed",
+          "hing",
+          "hes",
+          "ened",
+          "ome"
+        ]
+      },
+      {
+        "feature_id": 2304,
+        "z_sigma": 12.75,
+        "logit_lens_words": [
+          "fire",
+          "hard",
+          "smoke",
+          "ence",
+          "ash"
+        ]
+      }
+    ],
+    "ocean_sailor": [
+      {
+        "feature_id": 2907,
+        "z_sigma": 16.92,
+        "logit_lens_words": [
+          "est",
+          "blue",
+          "breath",
+          "ress",
+          "old"
+        ]
+      },
+      {
+        "feature_id": 1803,
+        "z_sigma": 13.8,
+        "logit_lens_words": [
+          "ger",
+          "coins",
+          "stars",
+          "flut",
+          "min"
+        ]
+      },
+      {
+        "feature_id": 1705,
+        "z_sigma": 12.28,
+        "logit_lens_words": [
+          "the",
+          "ove",
+          "our",
+          "side",
+          "ance"
+        ]
+      },
+      {
+        "feature_id": 1104,
+        "z_sigma": 11.89,
+        "logit_lens_words": [
+          "ors",
+          "ving",
+          "ations",
+          "ing",
+          "ture"
+        ]
+      },
+      {
+        "feature_id": 653,
+        "z_sigma": 10.49,
+        "logit_lens_words": [
+          "cra",
+          "coming",
+          "comes",
+          "ome",
+          "covered"
+        ]
+      }
+    ],
+    "garden_apple": [
+      {
+        "feature_id": 913,
+        "z_sigma": 13.28,
+        "logit_lens_words": [
+          "out",
+          "some",
+          "cherries",
+          "red",
+          "color"
+        ]
+      },
+      {
+        "feature_id": 1709,
+        "z_sigma": 12.97,
+        "logit_lens_words": [
+          "cour",
+          "sub",
+          "waiting",
+          "days",
+          "emb"
+        ]
+      },
+      {
+        "feature_id": 1416,
+        "z_sigma": 11.83,
+        "logit_lens_words": [
+          "ches",
+          "pping",
+          "pper",
+          "pped",
+          "ature"
+        ]
+      },
+      {
+        "feature_id": 2752,
+        "z_sigma": 10.1,
+        "logit_lens_words": [
+          "songs",
+          "song",
+          "est",
+          "music",
+          "sounds"
+        ]
+      },
+      {
+        "feature_id": 1381,
+        "z_sigma": 10.01,
+        "logit_lens_words": [
+          "barn",
+          "button",
+          "bus",
+          "ball",
+          "balloon"
+        ]
+      }
+    ]
+  },
+  "summary_comparison": {
+    "total_interventions_per_method": 6,
+    "ffn_columns_strictly_selective_count": 4,
+    "topk_sae_subspace_strictly_selective_count": 0,
+    "gated_topk_sae_activation_strictly_selective_count": 2,
+    "ffn_mean_selectivity_ratio": 1.628,
+    "sae_mean_selectivity_ratio": 0.355,
+    "gated_sae_mean_selectivity_ratio": 0.704,
+    "ffn_mean_abs_holdout_nll_delta": 0.00144,
+    "sae_mean_abs_holdout_nll_delta": 0.00412,
+    "gated_sae_mean_abs_holdout_nll_delta": 0.00119
+  },
+  "complete_3x3_ffn_columns": [
+    {
+      "method": "ffn_columns",
+      "steered_concept": "castle_dragon",
+      "action": "ablate",
+      "gain": -1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "ffn8.W2",
+        "ffn9.W2",
+        "ffn10.W2"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 5.70983,
+      "delta_logprob_mass": {
+        "castle_dragon": -0.01581,
+        "ocean_sailor": -0.0287,
+        "garden_apple": -0.01013
+      },
+      "own_delta": -0.01581,
+      "max_off_target_abs_delta": 0.0287,
+      "mean_off_target_abs_delta": 0.01942,
+      "selectivity_vs_max_off": 0.551,
+      "expected_sign_and_dominates_all_off_targets": false,
+      "holdout_nll_delta": -0.0001
+    },
+    {
+      "method": "ffn_columns",
+      "steered_concept": "castle_dragon",
+      "action": "boost",
+      "gain": 1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "ffn8.W2",
+        "ffn9.W2",
+        "ffn10.W2"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 5.70983,
+      "delta_logprob_mass": {
+        "castle_dragon": 0.01766,
+        "ocean_sailor": 0.02997,
+        "garden_apple": 0.0092
+      },
+      "own_delta": 0.01766,
+      "max_off_target_abs_delta": 0.02997,
+      "mean_off_target_abs_delta": 0.01958,
+      "selectivity_vs_max_off": 0.589,
+      "expected_sign_and_dominates_all_off_targets": false,
+      "holdout_nll_delta": 0.00102
+    },
+    {
+      "method": "ffn_columns",
+      "steered_concept": "ocean_sailor",
+      "action": "ablate",
+      "gain": -1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "ffn8.W2",
+        "ffn9.W2",
+        "ffn10.W2"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 5.84745,
+      "delta_logprob_mass": {
+        "castle_dragon": -0.00489,
+        "ocean_sailor": -0.02541,
+        "garden_apple": -0.01535
+      },
+      "own_delta": -0.02541,
+      "max_off_target_abs_delta": 0.01535,
+      "mean_off_target_abs_delta": 0.01012,
+      "selectivity_vs_max_off": 1.655,
+      "expected_sign_and_dominates_all_off_targets": true,
+      "holdout_nll_delta": -0.00103
+    },
+    {
+      "method": "ffn_columns",
+      "steered_concept": "ocean_sailor",
+      "action": "boost",
+      "gain": 1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "ffn8.W2",
+        "ffn9.W2",
+        "ffn10.W2"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 5.84745,
+      "delta_logprob_mass": {
+        "castle_dragon": 0.00521,
+        "ocean_sailor": 0.02706,
+        "garden_apple": 0.01347
+      },
+      "own_delta": 0.02706,
+      "max_off_target_abs_delta": 0.01347,
+      "mean_off_target_abs_delta": 0.00934,
+      "selectivity_vs_max_off": 2.009,
+      "expected_sign_and_dominates_all_off_targets": true,
+      "holdout_nll_delta": 0.00183
+    },
+    {
+      "method": "ffn_columns",
+      "steered_concept": "garden_apple",
+      "action": "ablate",
+      "gain": -1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "ffn8.W2",
+        "ffn9.W2",
+        "ffn10.W2"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 5.85724,
+      "delta_logprob_mass": {
+        "castle_dragon": -0.0061,
+        "ocean_sailor": 0.00681,
+        "garden_apple": -0.01798
+      },
+      "own_delta": -0.01798,
+      "max_off_target_abs_delta": 0.00681,
+      "mean_off_target_abs_delta": 0.00646,
+      "selectivity_vs_max_off": 2.64,
+      "expected_sign_and_dominates_all_off_targets": true,
+      "holdout_nll_delta": 0.00315
+    },
+    {
+      "method": "ffn_columns",
+      "steered_concept": "garden_apple",
+      "action": "boost",
+      "gain": 1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "ffn8.W2",
+        "ffn9.W2",
+        "ffn10.W2"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 5.85724,
+      "delta_logprob_mass": {
+        "castle_dragon": 0.00615,
+        "ocean_sailor": -0.00706,
+        "garden_apple": 0.01642
+      },
+      "own_delta": 0.01642,
+      "max_off_target_abs_delta": 0.00706,
+      "mean_off_target_abs_delta": 0.0066,
+      "selectivity_vs_max_off": 2.326,
+      "expected_sign_and_dominates_all_off_targets": true,
+      "holdout_nll_delta": -0.0015
+    }
+  ],
+  "complete_3x3_topk_sae_subspace": [
+    {
+      "method": "topk_sae_subspace",
+      "steered_concept": "castle_dragon",
+      "action": "ablate",
+      "gain": -1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "ffn8.W2",
+        "ffn9.W2",
+        "ffn10.W2"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 12.63314,
+      "delta_logprob_mass": {
+        "castle_dragon": -0.04806,
+        "ocean_sailor": -0.12218,
+        "garden_apple": -0.22766
+      },
+      "own_delta": -0.04806,
+      "max_off_target_abs_delta": 0.22766,
+      "mean_off_target_abs_delta": 0.17492,
+      "selectivity_vs_max_off": 0.211,
+      "expected_sign_and_dominates_all_off_targets": false,
+      "holdout_nll_delta": 0.0008
+    },
+    {
+      "method": "topk_sae_subspace",
+      "steered_concept": "castle_dragon",
+      "action": "boost",
+      "gain": 1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "ffn8.W2",
+        "ffn9.W2",
+        "ffn10.W2"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 12.63314,
+      "delta_logprob_mass": {
+        "castle_dragon": 0.10746,
+        "ocean_sailor": 0.1114,
+        "garden_apple": 0.27585
+      },
+      "own_delta": 0.10746,
+      "max_off_target_abs_delta": 0.27585,
+      "mean_off_target_abs_delta": 0.19362,
+      "selectivity_vs_max_off": 0.39,
+      "expected_sign_and_dominates_all_off_targets": false,
+      "holdout_nll_delta": 0.00667
+    },
+    {
+      "method": "topk_sae_subspace",
+      "steered_concept": "ocean_sailor",
+      "action": "ablate",
+      "gain": -1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "ffn8.W2",
+        "ffn9.W2",
+        "ffn10.W2"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 12.75053,
+      "delta_logprob_mass": {
+        "castle_dragon": -0.33258,
+        "ocean_sailor": -0.10244,
+        "garden_apple": -0.17257
+      },
+      "own_delta": -0.10244,
+      "max_off_target_abs_delta": 0.33258,
+      "mean_off_target_abs_delta": 0.25257,
+      "selectivity_vs_max_off": 0.308,
+      "expected_sign_and_dominates_all_off_targets": false,
+      "holdout_nll_delta": 0.00098
+    },
+    {
+      "method": "topk_sae_subspace",
+      "steered_concept": "ocean_sailor",
+      "action": "boost",
+      "gain": 1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "ffn8.W2",
+        "ffn9.W2",
+        "ffn10.W2"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 12.75053,
+      "delta_logprob_mass": {
+        "castle_dragon": 0.35139,
+        "ocean_sailor": 0.05796,
+        "garden_apple": 0.1341
+      },
+      "own_delta": 0.05796,
+      "max_off_target_abs_delta": 0.35139,
+      "mean_off_target_abs_delta": 0.24274,
+      "selectivity_vs_max_off": 0.165,
+      "expected_sign_and_dominates_all_off_targets": false,
+      "holdout_nll_delta": 0.00738
+    },
+    {
+      "method": "topk_sae_subspace",
+      "steered_concept": "garden_apple",
+      "action": "ablate",
+      "gain": -1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "ffn8.W2",
+        "ffn9.W2",
+        "ffn10.W2"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 13.01501,
+      "delta_logprob_mass": {
+        "castle_dragon": -0.06759,
+        "ocean_sailor": -0.03651,
+        "garden_apple": -0.03262
+      },
+      "own_delta": -0.03262,
+      "max_off_target_abs_delta": 0.06759,
+      "mean_off_target_abs_delta": 0.05205,
+      "selectivity_vs_max_off": 0.483,
+      "expected_sign_and_dominates_all_off_targets": false,
+      "holdout_nll_delta": 0.00479
+    },
+    {
+      "method": "topk_sae_subspace",
+      "steered_concept": "garden_apple",
+      "action": "boost",
+      "gain": 1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "ffn8.W2",
+        "ffn9.W2",
+        "ffn10.W2"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 13.01501,
+      "delta_logprob_mass": {
+        "castle_dragon": 0.0818,
+        "ocean_sailor": 0.03235,
+        "garden_apple": -0.04692
+      },
+      "own_delta": -0.04692,
+      "max_off_target_abs_delta": 0.0818,
+      "mean_off_target_abs_delta": 0.05708,
+      "selectivity_vs_max_off": 0.574,
+      "expected_sign_and_dominates_all_off_targets": false,
+      "holdout_nll_delta": 0.00408
+    }
+  ],
+  "complete_3x3_gated_topk_sae_activation": [
+    {
+      "method": "gated_topk_sae_activation",
+      "steered_concept": "castle_dragon",
+      "action": "ablate",
+      "gain": -1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "act9.resid (runtime Top-K gate)"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 0.0,
+      "delta_logprob_mass": {
+        "castle_dragon": 0.00885,
+        "ocean_sailor": -9e-05,
+        "garden_apple": -0.23206
+      },
+      "own_delta": 0.00885,
+      "max_off_target_abs_delta": 0.23206,
+      "mean_off_target_abs_delta": 0.11607,
+      "selectivity_vs_max_off": 0.038,
+      "expected_sign_and_dominates_all_off_targets": false,
+      "holdout_nll_delta": 0.00171
+    },
+    {
+      "method": "gated_topk_sae_activation",
+      "steered_concept": "castle_dragon",
+      "action": "boost",
+      "gain": 1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "act9.resid (runtime Top-K gate)"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 0.0,
+      "delta_logprob_mass": {
+        "castle_dragon": 3e-05,
+        "ocean_sailor": -0.00153,
+        "garden_apple": 0.21496
+      },
+      "own_delta": 3e-05,
+      "max_off_target_abs_delta": 0.21496,
+      "mean_off_target_abs_delta": 0.10825,
+      "selectivity_vs_max_off": 0.0,
+      "expected_sign_and_dominates_all_off_targets": false,
+      "holdout_nll_delta": -5e-05
+    },
+    {
+      "method": "gated_topk_sae_activation",
+      "steered_concept": "ocean_sailor",
+      "action": "ablate",
+      "gain": -1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "act9.resid (runtime Top-K gate)"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 0.0,
+      "delta_logprob_mass": {
+        "castle_dragon": 0.05674,
+        "ocean_sailor": -0.04441,
+        "garden_apple": -0.11145
+      },
+      "own_delta": -0.04441,
+      "max_off_target_abs_delta": 0.11145,
+      "mean_off_target_abs_delta": 0.0841,
+      "selectivity_vs_max_off": 0.398,
+      "expected_sign_and_dominates_all_off_targets": false,
+      "holdout_nll_delta": -0.00019
+    },
+    {
+      "method": "gated_topk_sae_activation",
+      "steered_concept": "ocean_sailor",
+      "action": "boost",
+      "gain": 1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "act9.resid (runtime Top-K gate)"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 0.0,
+      "delta_logprob_mass": {
+        "castle_dragon": -0.03219,
+        "ocean_sailor": 0.06541,
+        "garden_apple": 0.12191
+      },
+      "own_delta": 0.06541,
+      "max_off_target_abs_delta": 0.12191,
+      "mean_off_target_abs_delta": 0.07705,
+      "selectivity_vs_max_off": 0.537,
+      "expected_sign_and_dominates_all_off_targets": false,
+      "holdout_nll_delta": 0.0023
+    },
+    {
+      "method": "gated_topk_sae_activation",
+      "steered_concept": "garden_apple",
+      "action": "ablate",
+      "gain": -1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "act9.resid (runtime Top-K gate)"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 0.0,
+      "delta_logprob_mass": {
+        "castle_dragon": 0.00668,
+        "ocean_sailor": -0.02723,
+        "garden_apple": -0.03537
+      },
+      "own_delta": -0.03537,
+      "max_off_target_abs_delta": 0.02723,
+      "mean_off_target_abs_delta": 0.01696,
+      "selectivity_vs_max_off": 1.299,
+      "expected_sign_and_dominates_all_off_targets": true,
+      "holdout_nll_delta": 0.00047
+    },
+    {
+      "method": "gated_topk_sae_activation",
+      "steered_concept": "garden_apple",
+      "action": "boost",
+      "gain": 1.0,
+      "rank_per_layer": 10,
+      "layers_modified": [
+        "act9.resid (runtime Top-K gate)"
+      ],
+      "wo_modified": false,
+      "delta_w_frob": 0.0,
+      "delta_logprob_mass": {
+        "castle_dragon": 0.00549,
+        "ocean_sailor": 0.01508,
+        "garden_apple": 0.02945
+      },
+      "own_delta": 0.02945,
+      "max_off_target_abs_delta": 0.01508,
+      "mean_off_target_abs_delta": 0.01028,
+      "selectivity_vs_max_off": 1.953,
+      "expected_sign_and_dominates_all_off_targets": true,
+      "holdout_nll_delta": 0.00242
+    }
+  ],
+  "random_subspace_null_controls": {
+    "castle_dragon": {
+      "null_draws": 32,
+      "rank": 10,
+      "ablate_own_delta": -0.04806,
+      "ablate_null_mean": 0.00321,
+      "ablate_null_std": 0.04123,
+      "ablate_z_vs_random_subspace": -1.24,
+      "boost_own_delta": 0.10746,
+      "boost_null_mean": 0.00023,
+      "boost_null_std": 0.04206,
+      "boost_z_vs_random_subspace": 2.55
+    },
+    "ocean_sailor": {
+      "null_draws": 32,
+      "rank": 10,
+      "ablate_own_delta": -0.10244,
+      "ablate_null_mean": -0.01294,
+      "ablate_null_std": 0.05408,
+      "ablate_z_vs_random_subspace": -1.66,
+      "boost_own_delta": 0.05796,
+      "boost_null_mean": 0.01338,
+      "boost_null_std": 0.05415,
+      "boost_z_vs_random_subspace": 0.82
+    },
+    "garden_apple": {
+      "null_draws": 32,
+      "rank": 10,
+      "ablate_own_delta": -0.03262,
+      "ablate_null_mean": -0.00822,
+      "ablate_null_std": 0.04042,
+      "ablate_z_vs_random_subspace": -0.6,
+      "boost_own_delta": -0.04692,
+      "boost_null_mean": 0.00023,
+      "boost_null_std": 0.04029,
+      "boost_z_vs_random_subspace": -1.17
+    }
+  }
+}

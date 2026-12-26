@@ -179,12 +179,15 @@ export function bootKinderaInBrowser() {
 async function _bootKinderaInBrowserImpl() {
   if (window.__KINDERA_WEB_RUNTIME__) return window.__KINDERA_WEB_RUNTIME__;
   try {
-    if (window.parent && window.parent !== window && window.parent.__KINDERA_WEB_RUNTIME__) {
-      const shared = window.parent.__KINDERA_WEB_RUNTIME__;
-      window.__KINDERA_WEB_RUNTIME__ = shared;
-      window.EventSource = shared.EventSource || InBrowserEventSource;
-      window.fetch = shared.interceptFetch;
-      return shared;
+    if (window.parent && window.parent !== window) {
+      const parentRuntime = window.parent.__KINDERA_WEB_RUNTIME__ ||
+        (window.parent.__KINDERA_BOOT_PROMISE__ ? await window.parent.__KINDERA_BOOT_PROMISE__ : null);
+      if (parentRuntime) {
+        window.__KINDERA_WEB_RUNTIME__ = parentRuntime;
+        window.EventSource = parentRuntime.EventSource || InBrowserEventSource;
+        window.fetch = parentRuntime.interceptFetch;
+        return parentRuntime;
+      }
     }
   } catch {
     // Cross-origin or `file://` null-origin iframe: boot local frame runtime cleanly
@@ -221,17 +224,20 @@ async function _bootKinderaInBrowserImpl() {
   const updateHudPill = (statusMsg = null) => {
     const el = document.getElementById("kw-ckpt-label");
     const bootEl = document.getElementById("kw-84m-boot-status");
+    const menuSum = document.getElementById("kw-menu-summary");
     if (statusMsg) {
       if (el) {
         el.textContent = statusMsg;
         el.style.color = "#fde68a";
       }
       if (bootEl) bootEl.textContent = statusMsg;
+      if (menuSum) menuSum.textContent = "File · Loading…";
       return;
     }
-    if (!el && !bootEl) return;
+    if (!el && !bootEl && !menuSum) return;
     const h = engine.health();
     const mStr = (h.parameters / 1e6).toFixed(2);
+    if (menuSum) menuSum.textContent = `File · ${mStr}M`;
     const gpuTag = h.backend.startsWith("sel2metal") ? "⚡sel2metal-WebGPU" : (h.backend.startsWith("webgpu") ? "⚡WebGPU" : "CPU-f32");
     if (h.is_bootstrap) {
       if (el) {
@@ -258,13 +264,9 @@ async function _bootKinderaInBrowserImpl() {
       const btn = document.getElementById("kw-diloco-swarm");
       if (btn) {
         if (st.connected) {
-          btn.textContent = `🌐 Swarm R${st.round} (${st.peersOnline}p · 🛡️${st.rejectedPoisonCount})`;
-          btn.style.borderColor = "#34d399";
-          btn.style.background = "rgba(16,185,129,0.28)";
+          btn.textContent = `Swarm R${st.round} (${st.peersOnline}p) — Disconnect`;
         } else {
-          btn.textContent = "🌐 Public DiLoCo";
-          btn.style.borderColor = "rgba(56,189,248,0.55)";
-          btn.style.background = "rgba(14,116,144,0.25)";
+          btn.textContent = "Connect DiLoCo Swarm…";
         }
       }
       broadcastSseNamed("mech", engine.getMechInterp());
@@ -310,8 +312,9 @@ async function _bootKinderaInBrowserImpl() {
     broadcastSseNamed("mech", engine.getMechInterp());
     broadcastSseNamed("game", coordinator.getState());
     try {
-      const ctIframe = document.getElementById("ct-iframe");
+      const ctIframe = document.getElementById("ct-frame") || document.getElementById("ct-iframe");
       ctIframe?.contentWindow?.postMessage({ type: "kindera-checkpoint-swapped", checkpointName: filename, parameters: info.parameters }, "*");
+      window.dispatchEvent(new CustomEvent("kindera-checkpoint-swapped", { detail: info }));
     } catch {}
     // Persist asynchronously in background (only auto-cache <= 180M checkpoints to avoid 1.5 GB IndexedDB IPC thrashing)
     if (persistIdb && info.parameters <= 180_000_000) {
@@ -393,6 +396,7 @@ async function _bootKinderaInBrowserImpl() {
       return jsonResponse(engine.extractSparseSubnetwork({ name, r, c, minSigma }));
     }
     if (route === "/weights/concept_probe") {
+      if (hfDownloadPromise) await hfDownloadPromise.catch(() => null);
       const body = method === "POST" ? await parseBodyJson(init) : {};
       const res = engine.probeConceptActivations({
         prompt: body.prompt ?? parsed.searchParams.get("prompt") ?? "The golden dragon guarded a glowing lantern by the sea.",
@@ -400,12 +404,14 @@ async function _bootKinderaInBrowserImpl() {
         thresholdSigma: Number(body.threshold_sigma ?? body.thresholdSigma ?? parsed.searchParams.get("sigma") ?? 2.5),
         contrastive: (body.contrastive ?? parsed.searchParams.get("contrastive")) !== false && parsed.searchParams.get("contrastive") !== "0",
         maxPerLayer: Number(body.max_per_layer ?? body.maxPerLayer ?? 24),
+        basis: String(body.basis ?? parsed.searchParams.get("basis") ?? "ffn"),
       });
       delete res._internalTrace;
       broadcastSseNamed("mech", engine.getMechInterp());
       return jsonResponse(res);
     }
     if (route === "/weights/concept_steer" && method === "POST") {
+      if (hfDownloadPromise) await hfDownloadPromise.catch(() => null);
       const body = await parseBodyJson(init);
       const res = engine.steerConceptCircuit({
         prompt: body.prompt || "The golden dragon guarded a glowing lantern by the sea.",
@@ -414,6 +420,7 @@ async function _bootKinderaInBrowserImpl() {
         gain: Number(body.gain ?? 0.65),
         contrastive: body.contrastive !== false,
         maxNeuronsPerLayer: Number(body.max_neurons_per_layer ?? body.maxNeuronsPerLayer ?? 32),
+        basis: String(body.basis || "ffn"),
       });
       broadcastSseNamed("mech", engine.getMechInterp());
       return jsonResponse(res);
@@ -515,6 +522,9 @@ async function _bootKinderaInBrowserImpl() {
       const m = coordinator.activeMode;
       let st;
       if (m === "chat") {
+        if ((action === "send" || (action === "step" && hint)) && hfDownloadPromise) {
+          try { await hfDownloadPromise; } catch {}
+        }
         if (action === "send" || (action === "step" && hint)) st = await coordinator.sendChat(hint);
         else if (action === "reset" || action === "clear") st = coordinator.clearChat();
         else if (action === "feedback") st = coordinator.applyChatFeedback(reward);
@@ -697,17 +707,35 @@ async function _bootKinderaInBrowserImpl() {
   const HF_GOLDEN_84M_URL = "https://huggingface.co/tjamescouch/kindera-lily-84m/resolve/main/golden_lily_84m_v1.npz";
   const HF_GOLDEN_84M_BYTES = 337178138;
   const searchParams = new URLSearchParams(window.location.search);
-  const want84mDeepLink = /^(84m|golden|hf|kindera-lily-84m|1|true)$/i.test(
-    (searchParams.get("model") || searchParams.get("hf") || "").trim(),
+  const rawModelParam = (searchParams.get("model") || searchParams.get("hf") || "").trim();
+  const wantTinyBootstrap = /^(tiny|bootstrap|mini|scratch|0|false)$/i.test(rawModelParam);
+  const isLocalHost = /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || "") || window.location.protocol === "file:";
+  const want84mDeepLink = !wantTinyBootstrap && (
+    /^(84m|golden|hf|kindera-lily-84m|1|true)$/i.test(rawModelParam) ||
+    (!isLocalHost && !searchParams.get("npz"))
   );
   let hfDownloading = false;
+  let hfDownloadPromise = null;
+
+  function syncMenuTriggerBadge(customShort = null) {
+    const trigLbl = document.getElementById("kw-menu-summary");
+    if (!trigLbl) return;
+    if (customShort) {
+      trigLbl.textContent = customShort;
+      return;
+    }
+    const h = engine.health();
+    const mStr = (h.parameters / 1e6).toFixed(2);
+    trigLbl.textContent = h.is_bootstrap ? `File · ${mStr}M` : `File · ${mStr}M`;
+  }
 
   async function streamHuggingFace84M({ forceRedownload = false } = {}) {
-    if (hfDownloading) return null;
+    if (hfDownloading && hfDownloadPromise) return hfDownloadPromise;
     const hfBtn = document.getElementById("kw-load-hf-84m");
     if (!forceRedownload && !engine.isBootstrap && engine.paramCount >= 80_000_000 && engine.paramCount <= 90_000_000) {
-      if (hfBtn) hfBtn.textContent = "✓ 84M Active";
+      if (hfBtn) hfBtn.textContent = "✓ 84.29M Golden Lily Active";
       updateHudPill();
+      syncMenuTriggerBadge();
       return { parameters: engine.paramCount, cached: true };
     }
 
@@ -726,91 +754,112 @@ async function _bootKinderaInBrowserImpl() {
         );
         if (!proceed) {
           updateHudPill();
+          syncMenuTriggerBadge();
           return null;
         }
       }
     }
 
     hfDownloading = true;
-    const origTxt = "🤗 Load 84M";
+    const origTxt = "Load 84.29M (Hugging Face)";
     if (hfBtn) {
       hfBtn.disabled = true;
       hfBtn.style.opacity = "0.78";
     }
-    try {
-      // 2. Check local IndexedDB cache first so repeat visits activate 84.29M in ~1s with 0 MB re-downloaded!
-      if (!forceRedownload) {
-        const cached = await loadCheckpointFromIdb(({ loaded, total }) => {
-          if (loaded % 12 === 0 || loaded === total) {
-            updateHudPill(`⏳ Restoring cached 84M (${loaded}/${total})…`);
+    const startBtn84 = document.getElementById("kw-start-84m-btn");
+    hfDownloadPromise = (async () => {
+      try {
+        // 2. Check local IndexedDB cache first so repeat visits activate 84.29M in ~1s with 0 MB re-downloaded!
+        if (!forceRedownload) {
+          const cached = await loadCheckpointFromIdb(({ loaded, total }) => {
+            if (loaded % 12 === 0 || loaded === total) {
+              updateHudPill(`Restoring cached 84M (${loaded}/${total})…`);
+              syncMenuTriggerBadge(`File · ${Math.round((100 * loaded) / Math.max(1, total))}%`);
+            }
+          }).catch(() => null);
+          if (
+            cached?.tensors?.["embed0.Em"] &&
+            (cached.meta?.checkpointName === "golden_lily_84m_v1.npz" ||
+              (Number(cached.meta?.parameters || 0) >= 80_000_000 && Number(cached.meta?.parameters || 0) <= 90_000_000))
+          ) {
+            const info = await engine.hotSwapTensors(
+              cached.tensors,
+              cached.shapes,
+              cached.meta?.checkpointName || "golden_lily_84m_v1.npz",
+            );
+            updateHudPill();
+            syncMenuTriggerBadge();
+            broadcastSseNamed("mech", engine.getMechInterp());
+            broadcastSseNamed("game", coordinator.getState());
+            try {
+              const ctIframe = document.getElementById("ct-frame") || document.getElementById("ct-iframe");
+              ctIframe?.contentWindow?.postMessage({ type: "kindera-checkpoint-swapped", checkpointName: "golden_lily_84m_v1.npz", parameters: info.parameters }, "*");
+              window.dispatchEvent(new CustomEvent("kindera-checkpoint-swapped", { detail: info }));
+            } catch {}
+            if (hfBtn) hfBtn.textContent = "✓ 84.29M Golden Lily Active";
+            if (startBtn84) startBtn84.textContent = "▶ Enter Kindera (84.29M Ready)";
+            return info;
           }
-        }).catch(() => null);
-        if (
-          cached?.tensors?.["embed0.Em"] &&
-          (cached.meta?.checkpointName === "golden_lily_84m_v1.npz" ||
-            (Number(cached.meta?.parameters || 0) >= 80_000_000 && Number(cached.meta?.parameters || 0) <= 90_000_000))
-        ) {
-          const info = await engine.hotSwapTensors(
-            cached.tensors,
-            cached.shapes,
-            cached.meta?.checkpointName || "golden_lily_84m_v1.npz",
-          );
-          updateHudPill();
-          broadcastSseNamed("mech", engine.getMechInterp());
-          broadcastSseNamed("game", coordinator.getState());
-          if (hfBtn) hfBtn.textContent = "✓ 84M Active";
-          return info;
         }
-      }
 
-      // 3. Stream from Hugging Face CDN with live progress and zero duplicate memory retention
-      updateHudPill("⏳ Connecting to Hugging Face (84.29M)…");
-      if (hfBtn) hfBtn.textContent = "⏳ 0%";
-      const resp = await nativeFetch(HF_GOLDEN_84M_URL, { mode: "cors", credentials: "omit" });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching Hugging Face checkpoint`);
-      const totalBytes = Number(resp.headers.get("content-length") || HF_GOLDEN_84M_BYTES);
-      let blob;
-      if (resp.body && typeof resp.body.getReader === "function") {
-        const reader = resp.body.getReader();
-        const chunks = [];
-        let received = 0;
-        let lastUiMs = 0;
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          chunks.push(value);
-          received += value.byteLength;
-          const now = performance.now();
-          if (now - lastUiMs > 90) {
-            lastUiMs = now;
-            const pct = totalBytes > 0 ? Math.min(100, Math.round((received / totalBytes) * 100)) : 0;
-            const mb = (received / (1024 * 1024)).toFixed(0);
-            const totMb = (totalBytes / (1024 * 1024)).toFixed(0);
-            updateHudPill(`⏳ Streaming 84M (HF): ${pct}% (${mb}/${totMb} MB)…`);
-            if (hfBtn) hfBtn.textContent = `⏳ ${pct}%`;
+        // 3. Stream from Hugging Face CDN with live progress and zero duplicate memory retention
+        updateHudPill("Connecting to Hugging Face (84.29M)…");
+        syncMenuTriggerBadge("File · 0%");
+        if (hfBtn) hfBtn.textContent = "Streaming 84.29M (0%)…";
+        const resp = await nativeFetch(HF_GOLDEN_84M_URL, { mode: "cors", credentials: "omit" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching Hugging Face checkpoint`);
+        const totalBytes = Number(resp.headers.get("content-length") || HF_GOLDEN_84M_BYTES);
+        let blob;
+        if (resp.body && typeof resp.body.getReader === "function") {
+          const reader = resp.body.getReader();
+          const chunks = [];
+          let received = 0;
+          let lastUiMs = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            received += value.byteLength;
+            const now = performance.now();
+            if (now - lastUiMs > 90) {
+              lastUiMs = now;
+              const pct = totalBytes > 0 ? Math.min(100, Math.round((received / totalBytes) * 100)) : 0;
+              const mb = (received / (1024 * 1024)).toFixed(0);
+              const totMb = (totalBytes / (1024 * 1024)).toFixed(0);
+              updateHudPill(`Streaming 84M: ${pct}% (${mb}/${totMb} MB)…`);
+              syncMenuTriggerBadge(`File · ${pct}%`);
+              if (hfBtn) hfBtn.textContent = `Streaming 84.29M (${pct}%)…`;
+              if (startBtn84) startBtn84.textContent = `▶ Enter Kindera (Streaming 84M · ${pct}%)`;
+            }
           }
+          blob = new Blob(chunks, { type: "application/octet-stream" });
+          chunks.length = 0;
+        } else {
+          blob = await resp.blob();
         }
-        blob = new Blob(chunks, { type: "application/octet-stream" });
-        chunks.length = 0; // Release chunk array references immediately before Worker unpack!
-      } else {
-        blob = await resp.blob();
+        if (hfBtn) hfBtn.textContent = "Unpacking 84.29M tensors…";
+        syncMenuTriggerBadge("File · Unpacking");
+        const loaded = await loadNpzBlobIntoRuntime(blob, "golden_lily_84m_v1.npz", true, { skipMemoryConfirm: true });
+        syncMenuTriggerBadge();
+        if (hfBtn) hfBtn.textContent = loaded ? "✓ 84.29M Golden Lily Active" : origTxt;
+        if (startBtn84 && loaded) startBtn84.textContent = "▶ Enter Kindera (84.29M Ready)";
+        return loaded;
+      } catch (err) {
+        console.error("HF 84M download failed:", err);
+        updateHudPill(`HF load failed: ${err?.message || err}`);
+        syncMenuTriggerBadge();
+        if (hfBtn) hfBtn.textContent = origTxt;
+        return null;
+      } finally {
+        hfDownloading = false;
+        hfDownloadPromise = null;
+        if (hfBtn) {
+          hfBtn.disabled = false;
+          hfBtn.style.opacity = "1";
+        }
       }
-      if (hfBtn) hfBtn.textContent = "⏳ Unpacking…";
-      const loaded = await loadNpzBlobIntoRuntime(blob, "golden_lily_84m_v1.npz", true, { skipMemoryConfirm: true });
-      if (hfBtn) hfBtn.textContent = loaded ? "✓ 84M Active" : origTxt;
-      return loaded;
-    } catch (err) {
-      console.error("HF 84M download failed:", err);
-      updateHudPill(`⚠️ HF load failed: ${err?.message || err}`);
-      if (hfBtn) hfBtn.textContent = origTxt;
-      return null;
-    } finally {
-      hfDownloading = false;
-      if (hfBtn) {
-        hfBtn.disabled = false;
-        hfBtn.style.opacity = "1";
-      }
-    }
+    })();
+    return hfDownloadPromise;
   }
 
   runtime.streamHuggingFace84M = streamHuggingFace84M;
@@ -935,49 +984,79 @@ async function _bootKinderaInBrowserImpl() {
       });
     }
 
+    // Tucked-away compact top-left File Menu (`File ▾`) — calm monochrome slate, zero cross-pane overflow
     const bar = document.createElement("div");
     bar.id = "kw-ckpt-bar";
     bar.style.cssText = [
-      "position:fixed", "top:8px", "left:10px", "z-index:9999",
-      "display:flex", "align-items:center", "gap:6px", "flex-wrap:wrap",
-      "padding:5px 10px", "border-radius:999px",
-      "background:rgba(7,16,24,0.88)",
-      memStatus.lowMemory ? "border:1px solid rgba(245,158,11,0.75)" : "border:1px solid rgba(45,212,191,0.42)",
-      "backdrop-filter:blur(8px)", "font:600 11px ui-monospace,Menlo,monospace",
-      "color:#ccfbf1", "box-shadow:0 4px 18px rgba(0,0,0,0.45)",
+      "position:fixed", "top:8px", "left:10px", "z-index:90",
+      "font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace",
+      "color:#cbd5e1", "user-select:none",
     ].join(";");
-    const lowMemPill = memStatus.lowMemory
-      ? `<span style="padding:2px 8px;border-radius:999px;background:rgba(180,83,9,0.75);border:1px solid #fbbf24;color:#fef3c7;font-weight:700" title="Less than 8 GB RAM detected (${memStatus.summary}). Do not load large checkpoints without sufficient memory.">⚠️ Low RAM (&lt;8 GB)</span>`
-      : "";
     const pillLogoSrc = new URL("./logo.png", window.location.href).href;
+    const itemCss = [
+      "display:flex", "align-items:center", "justify-content:space-between", "width:100%",
+      "padding:6px 10px", "border:0", "border-radius:6px", "background:transparent",
+      "color:#dbe4ee", "font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace",
+      "text-align:left", "cursor:pointer",
+    ].join(";");
     bar.innerHTML = `
-      <img src="${pillLogoSrc}" width="18" height="18" alt="Kindera" style="border-radius:4px;flex-shrink:0" />
-      ${lowMemPill}
-      <span id="kw-ckpt-label" title="Pure-Browser Selection Calculus WebGPU Runtime (${memStatus.summary})">⏳ Initializing…</span>
-      <button id="kw-load-hf-84m" type="button" style="cursor:pointer;padding:2px 9px;border-radius:999px;background:rgba(245,158,11,0.24);border:1px solid rgba(251,191,36,0.72);color:#fef3c7;font:600 11px ui-monospace,Menlo,monospace" title="Stream Golden Lily 84.29M (337 MB float32 .npz) directly from Hugging Face (tjamescouch/kindera-lily-84m) into WebGPU &amp; cache in IndexedDB">🤗 Load 84M</button>
-      <label style="cursor:pointer;padding:2px 8px;border-radius:999px;background:rgba(20,184,166,0.25);border:1px solid #2dd4bf;color:#f0fdfa" title="Load or drag-and-drop any trained Lily .npz checkpoint (23M, 84M, 202M, 382M) into WebGPU + IndexedDB (8 GB+ RAM recommended)">
-        📂 Load .npz
-        <input id="kw-ckpt-input" type="file" accept=".npz" style="display:none" />
-      </label>
-      <button id="kw-ckpt-export" type="button" style="cursor:pointer;padding:2px 8px;border-radius:999px;background:rgba(99,102,241,0.24);border:1px solid rgba(165,180,252,0.55);color:#e0e7ff;font:600 11px ui-monospace,Menlo,monospace" title="Download current weights (including live ΔW &amp; Sleep Consolidations) as a .npz checkpoint">💾 Save .npz</button>
-      <button id="kw-diloco-swarm" type="button" style="cursor:pointer;padding:2px 8px;border-radius:999px;background:rgba(14,116,144,0.25);border:1px solid rgba(56,189,248,0.55);color:#e0f2fe;font:600 11px ui-monospace,Menlo,monospace" title="Join or disconnect Byzantine-resistant Public WebSocket DiLoCo Swarm (Multi-Krum + Norm-Clip + Trimmed-Mean + Canary Anti-Poisoning)">🌐 Public DiLoCo</button>
+      <button id="kw-file-trigger" type="button" aria-haspopup="menu" aria-expanded="false" style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:rgba(9,15,22,0.88);border:1px solid ${memStatus.lowMemory ? "rgba(217,119,6,0.65)" : "rgba(148,163,184,0.28)"};color:#e2e8f0;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,0.4)">
+        <img src="${pillLogoSrc}" width="15" height="15" alt="" style="border-radius:3px;flex-shrink:0" />
+        <span id="kw-menu-summary">File</span>
+        <span style="opacity:0.6;font-size:9.5px">▾</span>
+      </button>
+      <div id="kw-file-menu" role="menu" style="display:none;position:absolute;top:calc(100% + 5px);left:0;width:270px;padding:6px;border-radius:9px;background:rgba(9,15,22,0.97);border:1px solid rgba(148,163,184,0.28);box-shadow:0 14px 34px rgba(0,0,0,0.72);backdrop-filter:blur(12px)">
+        <div id="kw-ckpt-label" style="padding:5px 8px 7px;margin-bottom:4px;border-bottom:1px solid rgba(148,163,184,0.16);font-size:10.5px;line-height:1.38;color:#94a3b8;word-break:break-word">Initializing…</div>
+        ${memStatus.lowMemory ? `<div style="padding:4px 8px 6px;margin-bottom:4px;border-radius:5px;background:rgba(120,53,15,0.35);color:#fcd34d;font-size:10px">Low RAM detected (&lt;8 GB: ${memStatus.summary})</div>` : ""}
+        <button id="kw-load-hf-84m" type="button" role="menuitem" style="${itemCss}" title="Stream Golden Lily 84.29M (337 MB float32 .npz) from Hugging Face into WebGPU &amp; IndexedDB">Load 84.29M (Hugging Face)</button>
+        <label role="menuitem" style="${itemCss}" title="Load or drag-and-drop any local .npz checkpoint into WebGPU + IndexedDB">
+          <span>Load Local .npz…</span>
+          <input id="kw-ckpt-input" type="file" accept=".npz" style="display:none" />
+        </label>
+        <button id="kw-ckpt-export" type="button" role="menuitem" style="${itemCss}" title="Download current weights (including live ΔW &amp; Sleep Consolidations) as a .npz checkpoint">Save Checkpoint (.npz)</button>
+        <div style="height:1px;margin:4px 2px;background:rgba(148,163,184,0.16)"></div>
+        <button id="kw-diloco-swarm" type="button" role="menuitem" style="${itemCss}" title="Connect to a private or known DiLoCo WebSocket hub (no default public address)">Connect DiLoCo Swarm…</button>
+      </div>
     `;
     document.body.appendChild(bar);
     updateHudPill();
+    syncMenuTriggerBadge();
+
+    const fileTrig = document.getElementById("kw-file-trigger");
+    const fileMenu = document.getElementById("kw-file-menu");
+    const closeFileMenu = () => {
+      if (fileMenu) fileMenu.style.display = "none";
+      fileTrig?.setAttribute("aria-expanded", "false");
+    };
+    fileTrig?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const open = fileMenu && fileMenu.style.display !== "block";
+      if (fileMenu) fileMenu.style.display = open ? "block" : "none";
+      fileTrig.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    fileMenu?.querySelectorAll("button, label").forEach((el) => {
+      el.addEventListener("mouseenter", () => { el.style.background = "rgba(148,163,184,0.12)"; });
+      el.addEventListener("mouseleave", () => { el.style.background = "transparent"; });
+    });
+    window.addEventListener("click", (ev) => {
+      if (bar && !bar.contains(ev.target)) closeFileMenu();
+    });
+    window.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") closeFileMenu();
+    });
 
     document.getElementById("kw-diloco-swarm")?.addEventListener("click", () => {
+      closeFileMenu();
       if (swarmClient.connected) {
         if (window.confirm(`Connected to DiLoCo Swarm (${swarmClient.url}) on Round ${swarmClient.round} (${swarmClient.peersOnline} peers, ${swarmClient.rejectedPoisonCount} poisoned submissions blocked).\n\nDisconnect from swarm?`)) {
           swarmClient.disconnect();
         }
         return;
       }
-      const defaultWs = window.location.protocol.startsWith("http")
-        ? `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/diloco/ws`
-        : "ws://localhost:5174/diloco/ws";
+      // Intentionally leave address completely blank — never expose or prefill any public hub address!
       const targetUrl = window.prompt(
-        "Connect to Byzantine-Protected Public DiLoCo WebSocket Hub (5-layer anti-poisoning: L2 trust-region clip, Multi-Krum cosine quarantine, coordinate trimmed-mean, canary NLL gate):",
-        defaultWs,
+        "Enter DiLoCo WebSocket Hub address (leave blank to cancel):",
+        "",
       );
       if (targetUrl && targetUrl.trim()) {
         swarmClient.connect(targetUrl.trim());
@@ -986,6 +1065,7 @@ async function _bootKinderaInBrowserImpl() {
 
     const hfBtn = document.getElementById("kw-load-hf-84m");
     hfBtn?.addEventListener("click", (ev) => {
+      closeFileMenu();
       const playOv = document.getElementById("yt-play-overlay");
       if (playOv && !playOv.classList.contains("hidden")) {
         document.getElementById("yt-play-btn")?.click();
@@ -995,11 +1075,14 @@ async function _bootKinderaInBrowserImpl() {
 
     const inp = document.getElementById("kw-ckpt-input");
     inp?.addEventListener("change", async (e) => {
+      closeFileMenu();
       const f = e.target.files?.[0];
       if (f) await loadNpzBlobIntoRuntime(f, f.name, true);
+      syncMenuTriggerBadge();
     });
 
     document.getElementById("kw-ckpt-export")?.addEventListener("click", () => {
+      closeFileMenu();
       const bytes = exportNpzBytes(engine.tensors, engine.shapes, { prefixP: true });
       const blob = new Blob([bytes], { type: "application/octet-stream" });
       const a = document.createElement("a");

@@ -1,0 +1,17 @@
+-- web/sel/sae.sel: Top-K Sparse Autoencoder & Monosemantic Subspace Steering
+-- in Selection Calculus (`DM` residual stream <-> `M = 4 * DM` dictionary latents).
+--
+-- Forward & Reconstruction:
+--   x_centered = h_resid - b_pre
+--   pre_act    = relu(W_enc x_centered + b_enc)
+--   z_sparse   = topk(pre_act, K)
+--   h_hat      = W_dec z_sparse + b_pre
+--   recon_loss = mean((h_resid - h_hat) ^ 2)
+--
+-- Zero-Overhead Weight-Space Subspace Projection (`U_S = orth(W_dec[:, S])`):
+--   W2_steered = W2 + gain * (U_S (U_S' W2))
+
+sae_pre_act    = relu(W_enc (h_resid - b_pre) + b_enc)
+sae_recon      = W_dec z_sparse + b_pre
+sae_logit_lens = Wo_out d_feature
+w2_sae_steer   = W2 + GAIN * (U_sub (U_sub' W2))
