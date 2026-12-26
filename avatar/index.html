@@ -111,8 +111,27 @@
     background: rgba(139, 92, 246, .30); color: #fef08a; border-color: #a78bfa;
     box-shadow: 0 0 14px rgba(139, 92, 246, .35);
   }
+  .flush-kv-group {
+    display: inline-flex; align-items: stretch; border-radius: 7px; overflow: hidden;
+    border: 1px solid rgba(251, 146, 60, .44); background: rgba(58, 28, 12, .52);
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .flush-kv-group.auto-on {
+    border-color: rgba(251, 191, 36, .78);
+    box-shadow: 0 0 10px rgba(251, 146, 60, .24);
+  }
+  .flush-kv-auto-lbl {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 0 6px; cursor: pointer; user-select: none;
+    border-right: 1px solid rgba(251, 146, 60, .35);
+    background: rgba(34, 15, 6, .58);
+  }
+  .flush-kv-auto-lbl:hover { background: rgba(78, 36, 14, .75); }
+  .flush-kv-auto-lbl input[type="checkbox"] {
+    accent-color: #fb923c; width: 13px; height: 13px; margin: 0; cursor: pointer;
+  }
   .g-tab.flush-kv-tog {
-    color: #fdba74; border-color: rgba(251, 146, 60, .44); background: rgba(58, 28, 12, .52);
+    color: #fdba74; border: none; border-radius: 0; background: transparent; margin: 0;
   }
   .g-tab.flush-kv-tog:hover { background: rgba(88, 40, 14, .75); color: #ffedd5; }
   .g-tab.train-all-tog {
@@ -602,8 +621,13 @@
     </div>
     <div style="display:flex;align-items:center;gap:6px">
       <button class="g-tab train-all-tog" id="train-all-btn" title="One-click full curriculum trainer: zips foundational words, preschool sets, dictionary/vocab, game theory, natural-language corpora, and sleep-consolidates into weights" style="margin-left:0">🚀 Train All</button>
-      <button class="g-tab sleep-tog" id="force-sleep-btn" title="Consolidate working context into weights & save tensors to disk WITHOUT flushing the active KV window" style="margin-left:0">🌙 Force Sleep</button>
-      <button class="g-tab flush-kv-tog" id="flush-kv-btn" title="Independently flush the active KV working window across Chat & Games without forcing sleep" style="margin-left:0">🧹 Flush KV</button>
+      <button class="g-tab sleep-tog" id="force-sleep-btn" title="Consolidate working context into weights & save tensors to disk" style="margin-left:0">🌙 Force Sleep</button>
+      <div class="flush-kv-group" id="flush-kv-group">
+        <label class="flush-kv-auto-lbl" title="Check to automatically flush the KV cache whenever Lily sleeps (Force Sleep, Timed Corpus finish, or Train All)">
+          <input type="checkbox" id="auto-flush-kv-chk" aria-label="Auto-flush KV cache on sleep" />
+        </label>
+        <button class="g-tab flush-kv-tog" id="flush-kv-btn" title="Flush the active KV working window across Chat & Games right now">🧹 Flush KV</button>
+      </div>
       <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight & activation matrices" style="margin-left:0">🧠 W · A · ΔW</button>
     </div>
   </div>
@@ -630,7 +654,7 @@
     </div>
   </div>
   <div id="game-tabs">
-    <button class="g-tab active" data-mode="chat" title="Chat directly face-to-face with Voiced Biggest-Lily (Default)">💬 Chat</button>
+    <button class="g-tab active" data-mode="chat" title="Chat directly face-to-face with Voiced Lily (Default)">💬 Chat</button>
     <span class="game-select-lbl">Game:</span>
     <div id="game-picker-wrap">
       <button type="button" id="game-picker-btn" aria-haspopup="listbox" aria-expanded="false" title="Search & switch games, preschool sets, game theory, or training corpora (press / to search)">
@@ -2660,6 +2684,27 @@ const mechPanel = document.getElementById("mech-panel");
 const mechToggleBtn = document.getElementById("mech-toggle-btn");
 const forceSleepBtn = document.getElementById("force-sleep-btn");
 const flushKvBtn = document.getElementById("flush-kv-btn");
+const flushKvGroup = document.getElementById("flush-kv-group");
+const autoFlushKvChk = document.getElementById("auto-flush-kv-chk");
+let autoFlushKvOnSleep = false;
+try { autoFlushKvOnSleep = localStorage.getItem("kindera_auto_flush_kv_on_sleep") === "1"; } catch {}
+
+function syncAutoFlushKvUI(notifyServer = true) {
+  if (autoFlushKvChk) autoFlushKvChk.checked = autoFlushKvOnSleep;
+  if (flushKvGroup) flushKvGroup.classList.toggle("auto-on", autoFlushKvOnSleep);
+  if (forceSleepBtn && !lilySleeping) {
+    forceSleepBtn.title = autoFlushKvOnSleep
+      ? "Consolidate working context into weights & disk AND auto-flush the active KV cache (☑ Flush KV on sleep enabled)"
+      : "Consolidate working context into weights & save tensors to disk WITHOUT flushing the active KV window";
+  }
+  if (notifyServer) {
+    fetch("/sleep/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ autoFlushKvOnSleep }),
+    }).catch(() => {});
+  }
+}
 const trainAllBtn = document.getElementById("train-all-btn");
 let trainAllActive = false;
 let trainAllPollTimer = null;
@@ -2714,7 +2759,9 @@ function applySleepUI(isSleeping, noteText) {
     forceSleepBtn.textContent = lilySleeping ? "☀️ Wake Lily" : "🌙 Force Sleep";
     forceSleepBtn.title = lilySleeping
       ? "Wake Lily from sleep consolidation"
-      : "Consolidate working context into weights & save tensors to disk WITHOUT flushing the active KV window";
+      : (autoFlushKvOnSleep
+          ? "Consolidate working context into weights & disk AND auto-flush the active KV cache (☑ Flush KV on sleep enabled)"
+          : "Consolidate working context into weights & save tensors to disk WITHOUT flushing the active KV window");
   }
   if (lilySleeping) {
     clearSpeechQueue();
@@ -2730,24 +2777,52 @@ function applySleepUI(isSleeping, noteText) {
   }
 }
 
+syncAutoFlushKvUI(true);
+if (autoFlushKvChk) {
+  autoFlushKvChk.addEventListener("click", (e) => e.stopPropagation());
+  autoFlushKvChk.addEventListener("change", () => {
+    autoFlushKvOnSleep = !!autoFlushKvChk.checked;
+    try { localStorage.setItem("kindera_auto_flush_kv_on_sleep", autoFlushKvOnSleep ? "1" : "0"); } catch {}
+    syncAutoFlushKvUI(true);
+    if (turboBanner) {
+      turboBanner.textContent = autoFlushKvOnSleep
+        ? "☑ Auto-Flush KV on Sleep ENABLED — Lily's KV cache will automatically flush after distilling context into weights on sleep."
+        : "☐ Auto-Flush KV on Sleep DISABLED — Force Sleep will distill weights while preserving the active KV window.";
+      turboBanner.classList.add("visible");
+    }
+  });
+}
+
 if (forceSleepBtn) {
   forceSleepBtn.addEventListener("click", async () => {
     const targetSleep = !lilySleeping;
     if (targetSleep) clearSpeechQueue();
+    const shouldFlushKv = targetSleep && autoFlushKvOnSleep;
     try {
       const resp = await fetch("/sleep", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sleep: targetSleep, flushKv: false }),
+        body: JSON.stringify({ sleep: targetSleep, flushKv: shouldFlushKv }),
       });
       const data = await resp.json();
+      const didFlush = Boolean(data?.contextFlushed);
       const exp = data?.consolidation?.exported_diloco;
+      const ac = data?.consolidation?.auto_consolidation;
+      const nllStr = (ac && ac.sleep_nll_start != null && ac.sleep_nll_end != null)
+        ? ` · NLL ${ac.sleep_nll_start} → ${ac.sleep_nll_end}`
+        : "";
+      const kvTail = didFlush
+        ? " & KV cache auto-flushed to 0 tokens!"
+        : " (active KV window preserved!).";
       const msg = data.sleeping
         ? (exp
-            ? `🌙 Lily is sleeping — consolidated pre-sleep working context & ${exp.update_count || 0} online updates (||Δ||=${exp.delta_l2_norm || 0}) into weights & disk (active KV window preserved!).`
-            : "🌙 Lily is sleeping — consolidated working context into weights & disk while keeping her KV window live.")
-        : "☀️ Lily is awake — her pre-sleep KV working context remains live and ready!";
+            ? `🌙${didFlush ? "🧹" : ""} Lily is sleeping — distilled working context${nllStr} & ${exp.update_count || 0} online updates (||Δ||=${exp.delta_l2_norm || 0}) into weights & disk${kvTail}`
+            : `🌙${didFlush ? "🧹" : ""} Lily is sleeping — distilled working context${nllStr} into weights & disk${kvTail}`)
+        : (autoFlushKvOnSleep
+            ? "☀️ Lily is awake — KV cache was flushed during sleep so she is recalling purely from consolidated weights!"
+            : "☀️ Lily is awake — her pre-sleep KV working context remains live and ready!");
       applySleepUI(!!data.sleeping, msg);
+      if (didFlush && ctxTabActive) void refreshContextInspector();
     } catch {
       applySleepUI(targetSleep);
     }
@@ -3888,7 +3963,7 @@ function renderCorpusState(st) {
     zSpeakerBadge.textContent = `⏱ ${Number(st.remainingSec || 0).toFixed(1)}s left`;
     zSpeakerBadge.style.color = "#fde047";
   } else {
-    zRobjs.textContent = `Idle · Choose a time duration (e.g. 15s, 30s, 1m, 2m, 5m) to train Biggest-Lily on this corpus`;
+    zRobjs.textContent = `Idle · Choose a time duration (e.g. 15s, 30s, 1m, 2m, 5m) to train Lily on this corpus`;
     zSpeakerBadge.textContent = "📚 Ready";
     zSpeakerBadge.style.color = "#7ee2d1";
   }
@@ -3945,7 +4020,7 @@ function renderCorpusState(st) {
       `</div>` +
       (st.training
         ? `<div style="height:7px;background:rgba(15,23,42,.95);border-radius:999px;overflow:hidden;margin:4px 0 8px"><div style="height:100%;width:${pctDone}%;background:linear-gradient(90deg,#14b8a6,#fde047);transition:width .2s linear"></div></div>`
-        : `<div style="font-size:11.5px;color:#cbd5e1;margin-bottom:8px">Click a time duration below (or enter custom seconds in the box and click <b>⏱ Train</b>) to train Biggest-Lily continuously by wall-clock time:</div>`) +
+        : `<div style="font-size:11.5px;color:#cbd5e1;margin-bottom:8px">Click a time duration below (or enter custom seconds in the box and click <b>⏱ Train</b>) to train Lily continuously by wall-clock time:</div>`) +
       `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">` +
         heroPresets.map((p) =>
           `<button class="z-btn ${savedCorpusSeconds === p.sec && !st.training ? "primary" : ""}" data-hero-corpus-sec="${p.sec}" style="padding:4px 10px;font-size:11.5px">${p.label}</button>`

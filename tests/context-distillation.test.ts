@@ -25,9 +25,22 @@ test("Dashboard preserves large Zip counts (up to 1,000,000), allows T=0.00 gree
   const rlIdx = html.indexOf('<div id="rl-eval-strip"');
   const gtIdx = html.indexOf('<div id="game-tabs">');
   assert.ok(wsIdx > 0 && rlIdx > wsIdx && rlIdx < gtIdx, "rl-eval-strip must render directly under workspace-tier");
+
+  // 4. Auto-Flush KV on Sleep checkmark is attached directly to the Flush KV control and wired to /sleep & /sleep/settings
+  assert.match(html, /id="auto-flush-kv-chk"[^>]*type="checkbox"|type="checkbox"[^>]*id="auto-flush-kv-chk"/);
+  assert.ok(html.includes('localStorage.getItem("kindera_auto_flush_kv_on_sleep")'));
+  assert.ok(html.includes('fetch("/sleep/settings"'));
+  assert.ok(html.includes("flushKv: shouldFlushKv"));
 });
 
 test("DirectChatController avoids overflowing L=128 KV window with static family primer on non-family turns", () => {
   const chatTs = readFileSync(join(ROOT, "src", "games", "chat-player.ts"), "utf-8");
   assert.ok(chatTs.includes("asksAboutSocialOrFamily"), "Family primer should only inject when relevant so distilled memories are not evicted");
+});
+
+test("Arena daemon speaker and board labels use Twin naming with zero hardcoded Sam (943M) labels", () => {
+  const daemonPy = readFileSync(join(ROOT, "games", "textarena", "arena_daemon.py"), "utf-8");
+  assert.ok(!daemonPy.includes("Sam (943M)"), "Must not hardcode Sam (943M)");
+  assert.ok(!daemonPy.includes("Lily's Twin (943M)"), "Must not hardcode Lily's Twin (943M)");
+  assert.ok(daemonPy.includes('"Sam (Twin)"'), "Partner label should display Sam (Twin)");
 });

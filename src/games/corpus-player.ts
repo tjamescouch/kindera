@@ -10,6 +10,7 @@
 
 import { bodyStream } from "../body-stream.js";
 import { fetchAndBroadcastMechInterp } from "./mech-bridge.js";
+import { getAutoFlushKvOnSleep } from "./sleep-settings.js";
 
 export type CorpusModeKey =
   | "corpus_blended"
@@ -475,7 +476,12 @@ class TimedCorpusController {
           await fetch(`${baseUrl}/sleep`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sleep: true, auto: true, reason: `timed_${this.state.corpusKey}_complete` }),
+            body: JSON.stringify({
+              sleep: true,
+              auto: true,
+              reason: `timed_${this.state.corpusKey}_complete`,
+              flush_kv: getAutoFlushKvOnSleep(),
+            }),
             signal: AbortSignal.timeout(2500),
           });
         } catch {

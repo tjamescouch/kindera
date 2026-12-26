@@ -109,15 +109,17 @@ class DirectChatController {
   private modelLabel = "Active Lily Checkpoint";
   private preSleepCutoffIdx = 0;
 
-  /** Snapshot active working chat turns for synaptic consolidation into weights WITHOUT flushing the KV window! */
-  public exportWorkingContextForSleep(): string {
+  /** Snapshot active working chat turns for synaptic consolidation into weights (optionally flushing the KV window). */
+  public exportWorkingContextForSleep(flushingKv = false): string {
     const activeSlice = this.turns.slice(this.preSleepCutoffIdx).filter((t) => t.speaker === "user" || t.speaker === "lily");
     const workingText = activeSlice
       .map((t) => (t.speaker === "lily" ? `Lily said, "${t.text}"` : `"${t.text}" said James.`))
       .join("\n");
     this.turns.push({
       speaker: "system",
-      text: "🌙 Sleep Cycle Consolidated — pre-sleep working context saved into weights & disk (active KV window preserved).",
+      text: flushingKv
+        ? "🌙🧹 Sleep Cycle Consolidated & KV Flushed — working context distilled into weights & disk and active KV window cleared."
+        : "🌙 Sleep Cycle Consolidated — pre-sleep working context saved into weights & disk (active KV window preserved).",
       ts: Date.now(),
     });
     bodyStream.publishGame(this.getState());
@@ -137,10 +139,11 @@ class DirectChatController {
     return activeCount;
   }
 
-  /** Legacy combined helper (only used when explicitly requesting both export + KV flush). */
+  /** Distill active chat turns for sleep AND advance `preSleepCutoffIdx` so post-sleep turns start with a clean KV window. */
   public flushContextForSleep(): string {
-    const txt = this.exportWorkingContextForSleep();
+    const txt = this.exportWorkingContextForSleep(true);
     this.preSleepCutoffIdx = this.turns.length;
+    bodyStream.publishGame(this.getState());
     return txt;
   }
 
