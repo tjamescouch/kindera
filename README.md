@@ -29,6 +29,8 @@ Kindera runs and trains a BPE transformer inside a single static browser tab on 
 
 This repository combines the browser training engine with the interactive curriculum and inspection tools used to train and audit [BigBabyTalk](https://github.com/tjamescouch/bigbabytalk) checkpoints.
 
+![Kindera Architecture: The Embodied Avatar and Her In-Browser WebGPU Brain](docs/images/avatar-and-brain-diagram.svg)
+
 ### 1. Core Engine (`web/`)
 
 - **[`web/webgpu-bpe-engine.mjs`](web/webgpu-bpe-engine.mjs)** — Incremental prefix KV-cache inference, two-stage chain-of-thought decoding, online REINFORCE weight updates (`applyRewardWeightUpdate` — `25.2 ms` on CPU fallback in [`results/02-webgpu-engine-benchmarks/web_engine_receipt.json`](results/02-webgpu-engine-benchmarks/web_engine_receipt.json)), evicted-context weight distillation (`forceSleepConsolidate`), positional horizon detection from `posenc0.P` row norms, and in-place 2D weight filters.
