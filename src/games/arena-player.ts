@@ -63,6 +63,7 @@ export interface ArenaTranscriptTurn {
   speaker: "lily" | "twin" | "sam" | "narrator";
   name: string;
   text: string;
+  thought?: string;
   delta: number;
   factor?: number;
 }
@@ -709,7 +710,7 @@ class ArenaGameController {
   }
 
   /** Query local Biggest-Lily (`127.0.0.1:8421`) for her live conversational line grounded in Sam/Twin + visible board! */
-  private async generateBiggerLilyLine(userHint?: string): Promise<string> {
+  private async generateBiggerLilyLine(userHint?: string, lilyThought?: string): Promise<string> {
     const baseUrl = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
     const lastPartnerTurn = [...this.state.transcript].reverse().find((t) => t.speaker === "sam" || t.speaker === "twin");
     const cleanRefText = (raw: string): string =>
@@ -811,6 +812,11 @@ class ArenaGameController {
             ? `Fact 1: ${row1}. Fact 2: ${row2}. Sam said: ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as Lily testing which fact is true.`
             : `${negCue}${refNotice}${userHint ? ` ${userHint}.` : ""}`;
 
+    const cleanThought = String(lilyThought || "").replace(/\s+/g, " ").trim();
+    const effectivePrompt = (cleanThought && this.state.gameKey !== "telephone")
+      ? `${prompt} [Answer note: ${cleanThought}]`
+      : prompt;
+
     const memNote = (!isPostSleepRecallOnly && this.preSleepTranscriptCutoff === 0 && typeof board.persistent_memory_note === "string")
       ? board.persistent_memory_note.trim()
       : "";
@@ -889,8 +895,16 @@ class ArenaGameController {
         body: JSON.stringify({
           model: "bigger-lily-202m",
           stream: false,
-          temperature: this.state.gameKey === "telephone" ? 0.22 : (this.state.gameKey === "repeat_first_word" || this.state.gameKey === "repeat_last_word" || this.state.gameKey === "repeat_any_word") ? 0.30 : this.state.gameKey === "word_bag" ? 0.36 : 0.72,
-          top_p: 0.92,
+          temperature: this.state.gameKey === "telephone"
+            ? 0.22
+            : (this.state.gameKey === "repeat_first_word" || this.state.gameKey === "repeat_last_word" || this.state.gameKey === "repeat_any_word")
+              ? 0.24
+              : this.state.gameKey === "word_bag"
+                ? 0.28
+                : cleanThought
+                  ? (this.state.gameKey === "sam_and_lily" ? 0.48 : 0.30)
+                  : 0.72,
+          top_p: cleanThought ? 0.88 : 0.92,
           max_tokens: (this.state.gameKey === "repeat_first_word" || this.state.gameKey === "repeat_last_word" || this.state.gameKey === "repeat_any_word") ? 14 : (this.state.gameKey === "telephone" || this.state.gameKey === "word_bag" || this.state.gameKey === "sam_and_lily") ? 38 : 30,
           messages: this.state.gameKey === "telephone"
             ? [
@@ -902,7 +916,7 @@ class ArenaGameController {
                 { role: "assistant", content: "The little robin sang beside the wooden barn." },
                 { role: "user", content: "Repeat after me: Two bright lanterns glowed near the quiet cottage." },
                 { role: "assistant", content: "Two bright lanterns glowed near the quiet cottage." },
-                { role: "user", content: prompt },
+                { role: "user", content: effectivePrompt },
               ]
             : this.state.gameKey === "word_bag"
             ? [
@@ -910,7 +924,7 @@ class ArenaGameController {
                 ...threadedDialogue,
                 { role: "user", content: "Word Bag — pick up all the adjectives in exact order from this sentence: \"The golden owls quietly observed the mossy gardens.\"" },
                 { role: "assistant", content: "golden, mossy" },
-                { role: "user", content: prompt },
+                { role: "user", content: effectivePrompt },
               ]
             : this.state.gameKey.startsWith("gt_")
             ? [
@@ -922,7 +936,7 @@ class ArenaGameController {
                 { role: "user", content: "Iterated Share vs Keep: Mutual share wins +12 each, while mutual keep loses -8 each. I choose share! Reply in one short clear sentence committing to your exact strategic choice (share or keep)." },
                 { role: "assistant", content: "I choose share so we both cooperate and win together!" },
                 ...threadedDialogue,
-                { role: "user", content: prompt },
+                { role: "user", content: effectivePrompt },
               ]
             : this.state.gameKey === "repeat_first_word"
             ? [
@@ -932,7 +946,7 @@ class ArenaGameController {
                 { role: "user", content: "Repeat First Word — repeat ONLY the FIRST word in this sentence: \"Lanterns glowed beside the harbor.\" Reply with ONLY the first word of that sentence." },
                 { role: "assistant", content: "lanterns" },
                 ...threadedDialogue,
-                { role: "user", content: prompt },
+                { role: "user", content: effectivePrompt },
               ]
             : this.state.gameKey === "repeat_last_word"
             ? [
@@ -942,7 +956,7 @@ class ArenaGameController {
                 { role: "user", content: "Repeat Last Word — repeat ONLY the LAST word in this sentence: \"Two quiet owls rested softly.\" Reply with ONLY the last word of that sentence." },
                 { role: "assistant", content: "softly" },
                 ...threadedDialogue,
-                { role: "user", content: prompt },
+                { role: "user", content: effectivePrompt },
               ]
             : this.state.gameKey === "repeat_any_word"
             ? [
@@ -952,7 +966,7 @@ class ArenaGameController {
                 { role: "user", content: "Repeat Any Word — repeat ANY ONE word from this sentence: \"Friendly neighbors waved goodbye.\" Reply with ONLY one single word from that sentence." },
                 { role: "assistant", content: "goodbye" },
                 ...threadedDialogue,
-                { role: "user", content: prompt },
+                { role: "user", content: effectivePrompt },
               ]
             : this.state.gameKey === "word_count"
             ? [
@@ -962,7 +976,7 @@ class ArenaGameController {
                 { role: "user", content: "Counting — how many words are in this sentence: \"Two quiet owls rested.\"? State the exact word count clearly." },
                 { role: "assistant", content: "There are 4 words in that sentence!" },
                 ...threadedDialogue,
-                { role: "user", content: prompt },
+                { role: "user", content: effectivePrompt },
               ]
             : this.state.gameKey.startsWith("preschool_")
             ? [
@@ -972,18 +986,18 @@ class ArenaGameController {
                 { role: "user", content: "Colors Set: Name a word in the Colors set! Choices: green, puppy, spoon, river." },
                 { role: "assistant", content: "Green is a color!" },
                 ...threadedDialogue,
-                { role: "user", content: prompt },
+                { role: "user", content: effectivePrompt },
               ]
             : this.state.gameKey === "define_and_recall"
             ? (isPostSleepRecallOnly
                 ? [
-                    { role: "user", content: prompt },
+                    { role: "user", content: effectivePrompt },
                   ]
                 : [
                     ...sysPrefix,
                     { role: "user", content: "Before your sleep cycle, learn and remember this definition: A 'sunscroll' is a warm cedar map tube sealed with golden wax. Repeat what a 'sunscroll' is before going to sleep!" },
                     { role: "assistant", content: "I will remember through my sleep cycle that a sunscroll is a warm cedar map tube sealed with golden wax!" },
-                    { role: "user", content: prompt },
+                    { role: "user", content: effectivePrompt },
                   ])
             : this.state.gameKey === "sam_and_lily"
             ? [
@@ -991,7 +1005,7 @@ class ArenaGameController {
                 { role: "user", content: "Sam said to you: \"Hey Lily, the harbor water looks like glass tonight — what kind of story or game should we invent on the porch?\" Reply naturally in first person as Lily." },
                 { role: "assistant", content: "Let's invent a lighthouse riddle game where every lantern color points to a hidden island clue — which color should be our secret signal, Sam?" },
                 ...threadedDialogue,
-                { role: "user", content: prompt },
+                { role: "user", content: effectivePrompt },
               ]
             : this.state.gameKey === "vocab_puzzle"
             ? [
@@ -1001,7 +1015,7 @@ class ArenaGameController {
                 { role: "user", content: "Vocabulary Puzzle (adjective): Which word (or valid thesaurus synonym) matches this dictionary definition: 'ready to face danger or difficulty with steady courage'?" },
                 { role: "assistant", content: "That definition describes the adjective brave!" },
                 ...threadedDialogue,
-                { role: "user", content: prompt },
+                { role: "user", content: effectivePrompt },
               ]
             : this.state.gameKey === "synonyms_antonyms"
             ? [
@@ -1011,7 +1025,7 @@ class ArenaGameController {
                 { role: "user", content: "Synonyms & Antonyms (ancient -> antonym): What is an antonym (opposite meaning) for 'ancient'? Choices: modern, old, quiet, warm.. Reply in one short clear sentence naming the exact antonym." },
                 { role: "assistant", content: "An antonym for ancient is modern!" },
                 ...threadedDialogue,
-                { role: "user", content: prompt },
+                { role: "user", content: effectivePrompt },
               ]
             : this.state.gameKey === "math_puzzle"
             ? [
@@ -1021,14 +1035,14 @@ class ArenaGameController {
                 { role: "user", content: "Math Puzzle (3x + 4 = 19): Solve the equation for x: 3x + 4 = 19.. State the exact numeric answer clearly in one short sentence." },
                 { role: "assistant", content: "Subtracting 4 gives 15, so x = 5!" },
                 ...threadedDialogue,
-                { role: "user", content: prompt },
+                { role: "user", content: effectivePrompt },
               ]
             : [
                 ...sysPrefix,
                 { role: "user", content: "Let us play together with Sam and remember what we say across turns." },
                 { role: "assistant", content: "I would love to play! I will listen carefully to Sam and reply clearly." },
                 ...threadedDialogue,
-                { role: "user", content: prompt },
+                { role: "user", content: effectivePrompt },
               ],
         }),
       });
@@ -1125,9 +1139,7 @@ class ArenaGameController {
         if (isGlobalCotEnabled()) {
           lilyThought = await this.generateLilyThoughtScratchpad(userHint);
         }
-        lilyUtterance = await this.generateBiggerLilyLine(
-          lilyThought ? `${userHint || ""} (Your silent reasoning: ${lilyThought} — now give ONLY the short concise answer!)`.trim() : userHint,
-        );
+        lilyUtterance = await this.generateBiggerLilyLine(userHint, lilyThought);
       }
       if (this.matchGeneration !== stepGen || this.state.gameKey !== stepKey) {
         return this.state;

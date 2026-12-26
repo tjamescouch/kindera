@@ -78,6 +78,12 @@ test("Pure-Browser Direct Chat, Loaded .npz Free-Form Arena, Weight Filter Lab (
   assert.equal(genCalled, 3);
   engine.cotEnabled = true;
 
+  // Zork also generates & records two-stage Chain-of-Thought on entries + transcript
+  const zState = await coord2.stepZork("open mailbox", false);
+  const lastZEntry = zState.entries[zState.entries.length - 1];
+  assert.ok(lastZEntry && typeof lastZEntry.thought === "string" && lastZEntry.thought.length > 0);
+  assert.equal(genCalled, 5);
+
   // 3. Weight Filter Lab sharpens & dulls across all 4 families, preserves ||W||_F, and reverts bit-exact to checkpoint anchor
   const origW2 = engine.anchorW2.slice();
   const sharp = engine.applyWeightFilter({

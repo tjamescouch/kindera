@@ -436,8 +436,9 @@ export class BrowserGameCoordinator {
     this.onGameEvent?.(this.getChatState(true));
     await new Promise((r) => setTimeout(r, 0));
 
+    const sysTrim = String(this.systemPrompt || "").trim();
     const msgs = [
-      { role: "system", content: `${this.systemPrompt} Current body posture: ${this.bodyPostureDesc}.` },
+      ...(sysTrim ? [{ role: "system", content: sysTrim }] : []),
       ...this.chatMessages.slice(-14),
     ];
     const { thought, reply } = typeof this.engine.generateThoughtAndReply === "function"
@@ -1052,15 +1053,25 @@ export class BrowserGameCoordinator {
   // =========================================================================
 
   _freshZorkState() {
+    const startDesc = ZORK_WORLD["West of House"].desc;
+    const startCands = Object.keys(ZORK_WORLD["West of House"].moves);
     return {
       gameKind: "zork",
       gameKey: "zork",
       active: true,
       autoPlay: false,
+      autoPlaying: false,
+      thinking: false,
       room: "West of House",
       score: 0,
+      netScore: 0,
+      totalPenalties: 0,
+      maxScore: 350,
       moves: 0,
       inventory: [],
+      roomObjects: ["small mailbox"],
+      visitedRooms: ["West of House"],
+      candidates: startCands,
       windowOpen: false,
       board: {
         mode: "🗡 MIT Zork I (In-Browser Z-World)",
@@ -1072,8 +1083,20 @@ export class BrowserGameCoordinator {
         row3_label: "🏆 Zork Score:",
         row3_val: "0 pts · 0 moves",
       },
+      entries: [
+        {
+          turn: 0,
+          room: "West of House",
+          score: 0,
+          netScore: 0,
+          moves: 0,
+          scoreDelta: 0,
+          penaltyDelta: 0,
+          zorkText: startDesc,
+        },
+      ],
       transcript: [
-        { speaker: "narrator", name: "Zork DM", text: ZORK_WORLD["West of House"].desc, delta: 0 },
+        { speaker: "narrator", name: "Zork DM", text: startDesc, delta: 0 },
       ],
       stats: { ...this.stats },
     };
@@ -1084,10 +1107,31 @@ export class BrowserGameCoordinator {
     const roomObj = ZORK_WORLD[z.room] || ZORK_WORLD["West of House"];
     const validCmds = Object.keys(roomObj.moves);
     let cmd = String(hintCmd || "").trim().toLowerCase();
+    let lilyThought = "";
+    let lilySpeech = "";
+    if (!headless && !this.engine.isBootstrap && typeof this.engine.generateThoughtAndReply === "function") {
+      const zPrompt = `We are playing Zork in ${z.room}: "${roomObj.desc}".${cmd ? ` Hint: "${cmd}".` : ""} Moves: ${validCmds.join(", ")}. Tell me what move we should try next!`;
+      const gen = await this.engine.generateThoughtAndReply(
+        [{ role: "user", content: zPrompt }],
+        { conciseBudget: 12, maxThoughtTokens: 22, maxNewTokens: 28, temperature: 0.38 },
+      );
+      lilyThought = gen.thought;
+      lilySpeech = gen.reply;
+    }
     if (!cmd) {
-      const picked = this.engine.scoreCandidateOptions(roomObj.desc, validCmds, 0.30);
+      const cue = lilySpeech ? `${roomObj.desc} ${lilySpeech}` : roomObj.desc;
+      const picked = this.engine.scoreCandidateOptions(cue, validCmds, 0.30);
       cmd = picked.bestOption || validCmds[0];
     }
+    if (!headless && this.engine.isBootstrap) {
+      lilySpeech = `Let's try "${cmd}"!`;
+      if (this.engine.cotEnabled) {
+        lilyThought = `Room: ${z.room} -> best candidate command from [${validCmds.join(", ")}] is "${cmd}".`;
+      }
+    } else if (!lilySpeech) {
+      lilySpeech = cmd;
+    }
+
     const outcome = roomObj.moves[cmd];
     z.moves += 1;
     let delta = -1;
@@ -1095,22 +1139,44 @@ export class BrowserGameCoordinator {
     if (outcome) {
       z.room = outcome.room;
       delta = outcome.delta || 0;
-      z.score += delta;
+      z.score += Math.max(0, delta);
       if (outcome.item && !z.inventory.includes(outcome.item)) z.inventory.push(outcome.item);
       if (outcome.flag) z[outcome.flag] = true;
       dmReply = outcome.out;
     }
+    if (delta < 0) z.totalPenalties = (z.totalPenalties || 0) + delta;
+    z.netScore = (z.score || 0) + (z.totalPenalties || 0);
+    if (!z.visitedRooms.includes(z.room)) z.visitedRooms.push(z.room);
+    const nextRoomObj = ZORK_WORLD[z.room] || ZORK_WORLD["West of House"];
+    z.candidates = Object.keys(nextRoomObj.moves);
+
     z.board.row1_val = z.room;
     z.board.row2_val = z.inventory.length ? z.inventory.join(", ") : "(empty)";
     z.board.row3_val = `${z.score} pts · ${z.moves} moves`;
-    z.transcript.push({ speaker: "lily", name: "Lily", text: cmd, delta });
+    z.entries.push({
+      turn: z.moves,
+      room: z.room,
+      score: z.score,
+      netScore: z.netScore,
+      moves: z.moves,
+      scoreDelta: delta > 0 ? delta : 0,
+      penaltyDelta: delta < 0 ? delta : 0,
+      penaltyReason: delta < 0 ? "blocked move" : undefined,
+      zorkText: dmReply,
+      lilySpeech,
+      thought: lilyThought || undefined,
+      command: cmd,
+      userHint: hintCmd || undefined,
+    });
+    if (z.entries.length > 50) z.entries.splice(0, z.entries.length - 50);
+    z.transcript.push({ speaker: "lily", name: "Lily", text: lilySpeech, thought: lilyThought || undefined, delta });
     z.transcript.push({ speaker: "narrator", name: "Zork DM", text: dmReply, delta: 0 });
     if (z.transcript.length > 36) z.transcript.splice(0, z.transcript.length - 36);
 
     this.stats.net_points = Number((this.stats.net_points + delta).toFixed(1));
     if (!headless) {
       this.engine.applyRewardWeightUpdate({ reward: delta, actionText: cmd });
-      this.onSpeakEvent?.({ text: cmd, speaker: "lily" });
+      this.onSpeakEvent?.({ text: lilySpeech, speaker: "lily" });
       if (!this.refereeMuted) this.onSpeakEvent?.({ text: dmReply, speaker: "narrator" });
       this.onGameEvent?.(z);
       this.onMechEvent?.(this.engine.getMechInterp());
