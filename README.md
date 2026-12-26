@@ -1,6 +1,6 @@
-<p align="left">
+<p>
   <a href="https://tjamescouch.github.io/kindera/">
-    <img src="docs/images/kindera-human-mark.png" alt="Kindera Human Synaptic Emblem" width="84" align="left" style="margin-right: 16px; border-radius: 14px;" />
+    <img src="docs/images/kindera-human-mark.png" alt="Kindera Human Synaptic Emblem" width="96" />
   </a>
 </p>
 
