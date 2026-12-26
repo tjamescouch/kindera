@@ -372,6 +372,28 @@ HINT_RUNG_NEURAL_PROB: Dict[int, float] = {
 }
 
 
+def _build_ring_bpe_prefix_8421(*, max_entries: int = 120) -> str:
+    """Format active persistent `dialogue_ring` turns as native BPE lines so `/score_options` fills the shared 2048-token KV window!"""
+    st = load_sam_lily_state()
+    ring = list(st.get("dialogue_ring") or [])[-max_entries:]
+    if not ring:
+        return ""
+    lines: List[str] = []
+    for idx_r, ex in enumerate(ring):
+        pt = str(ex.get("partner_text") or "").strip()
+        lt = str(ex.get("lily_text") or "").strip()
+        rt = _clean_referee_context_note(str(ex.get("referee_text") or ""))
+        pn = str(ex.get("partner") or "Sam").strip()
+        if pt:
+            vb = "asked" if pt.endswith("?") else "said"
+            lines.append(f'"{pt}" {vb} {pn}.')
+        if lt:
+            lines.append(f'"{lt}" said Lily.' if idx_r == 0 else f'Lily said, "{lt}"')
+        if rt and ex.get("game") not in _NO_REFEREE_CONTEXT_GAMES:
+            lines.append(f'"Referee note: {rt}" said the Referee.')
+    return ("\n".join(lines) + "\n") if lines else ""
+
+
 def _neural_score_options_8421(
     prompt: str,
     options: Sequence[str],
@@ -384,13 +406,14 @@ def _neural_score_options_8421(
     if fast_headless:
         return str(options[0]), False
     base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
+    full_prompt = f"{_build_ring_bpe_prefix_8421()}{prompt}"
     try:
         req = urllib.request.Request(
             f"{base}/score_options",
-            data=json.dumps({"prompt": prompt, "options": list(options), "model": "biggest-lily-943m", "temperature": 0.68}).encode("utf-8"),
+            data=json.dumps({"prompt": full_prompt, "options": list(options), "model": "biggest-lily-943m", "temperature": 0.68}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
-        raw = json.loads(urllib.request.urlopen(req, timeout=9.5).read().decode("utf-8"))
+        raw = json.loads(urllib.request.urlopen(req, timeout=16.0).read().decode("utf-8"))
         if raw.get("ok") and raw.get("best_option") in options:
             return str(raw["best_option"]), True
     except Exception:
@@ -492,8 +515,8 @@ def load_sam_lily_state() -> Dict[str, Any]:
 
 def save_sam_lily_state(state: Dict[str, Any], *, force_disk: bool = False) -> None:
     global _TURBO_DYADIC_STATE_CACHE
-    state["dialogue_ring"] = list(state.get("dialogue_ring") or [])[-80:]
-    state["episode_summaries"] = list(state.get("episode_summaries") or [])[-16:]
+    state["dialogue_ring"] = list(state.get("dialogue_ring") or [])[-180:]
+    state["episode_summaries"] = list(state.get("episode_summaries") or [])[-24:]
     if _TURBO_DYADIC_STATE_CACHE is not None and not force_disk:
         _TURBO_DYADIC_STATE_CACHE.update(state)
         return
@@ -592,9 +615,9 @@ def record_sam_lily_exchange(
             "factor": round(float(turn_factor), 4),
         }
     )
-    if len(ring) > 80:
-        evicted = ring[:-80]
-        ring = ring[-80:]
+    if len(ring) > 180:
+        evicted = ring[:-180]
+        ring = ring[-180:]
         if _TURBO_DYADIC_STATE_CACHE is None:
             # Automatic default pre-slide Force Sleep consolidation before oldest turn leaves persistent ring!
             if _auto_sleep_consolidate_ring_eviction_8421(evicted):
@@ -657,8 +680,8 @@ def build_sam_history_messages(
     if mem_note:
         msgs.append({"role": "system", "content": mem_note})
 
-    # 1. Include up to 36 prior persisted exchanges from this same game so Sam's KV window fills toward 2,048 tokens instead of closing after 2 turns!
-    same_ring = [e for e in (st.get("dialogue_ring") or []) if e.get("game") == game_key][-36:]
+    # 1. Thread up to 140 prior persisted exchanges across the active waking session so the 2,048-token KV window fills completely!
+    same_ring = list(st.get("dialogue_ring") or [])[-140:]
     live_events: List[Tuple[str, str]] = []
     last_live_lily = ""
     for idx_t, t in enumerate(live_transcript):
@@ -756,6 +779,26 @@ def _neural_generate_charades_twin_clue_8421(
         return f"Go toward {win_door['cue']}, and avoid {haz_door['cue']}!"
     base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
     taboo_words = ", ".join(win_door["taboo"])
+    hist_c, _ = build_sam_history_messages("charades_nav")
+    char_msgs: List[Dict[str, str]] = []
+    if hist_c and hist_c[0].get("role") == "system":
+        char_msgs.append(dict(hist_c[0]))
+    for hm in hist_c:
+        if hm.get("role") in ("user", "assistant"):
+            char_msgs.append(dict(hm))
+    char_msgs.extend(
+        [
+            {"role": "user", "content": "We are playing Taboo Charades Navigation together through four doors."},
+            {"role": "assistant", "content": "I will describe what the safe room feels and sounds like without saying forbidden words!"},
+            {
+                "role": "user",
+                "content": (
+                    f"Give your twin sister Lily one short clue pointing to ({win_door['cue']}) "
+                    f"and warning away from ({haz_door['cue']}) without saying ({taboo_words})."
+                ),
+            },
+        ]
+    )
     try:
         req = urllib.request.Request(
             f"{base}/chat/completions",
@@ -765,22 +808,12 @@ def _neural_generate_charades_twin_clue_8421(
                     "stream": False,
                     "temperature": 0.68,
                     "max_tokens": 28,
-                    "messages": [
-                        {"role": "user", "content": "We are playing Taboo Charades Navigation together through four doors."},
-                        {"role": "assistant", "content": "I will describe what the safe room feels and sounds like without saying forbidden words!"},
-                        {
-                            "role": "user",
-                            "content": (
-                                f"Give your twin sister Lily one short clue pointing to ({win_door['cue']}) "
-                                f"and warning away from ({haz_door['cue']}) without saying ({taboo_words})."
-                            ),
-                        },
-                    ],
+                    "messages": char_msgs,
                 }
             ).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
-        raw = json.loads(urllib.request.urlopen(req, timeout=3.2).read().decode("utf-8"))
+        raw = json.loads(urllib.request.urlopen(req, timeout=14.0).read().decode("utf-8"))
         txt = str((raw.get("choices") or [{}])[0].get("message", {}).get("content", "") or "")
         return re.sub(r"\s+", " ", txt).strip().strip("\"'")
     except Exception:
@@ -1196,6 +1229,7 @@ def _neural_generate_seeded_telephone_sentence_8421(
     s2 = seed_words[-1] if len(seed_words) > 1 else "garden"
     fallback = f"The {s1} rested quietly beside the {s2}."
     max_w = 10 if rung == 0 else (13 if rung <= 2 else 16)
+    hist_tel, _ = build_sam_history_messages("telephone")
     gen = _neural_seeded_agent_line_8421(
         f"Say one short cheerful sentence about a {s1} and a {s2}.",
         examples=(
@@ -1204,6 +1238,7 @@ def _neural_generate_seeded_telephone_sentence_8421(
             ("Say one short cheerful sentence about a rabbit and a garden.",
              "The little rabbit hopped across the sunny garden."),
         ),
+        history_messages=hist_tel,
         temperature=0.36,
         max_tokens=28,
         max_words=max_w,
@@ -1282,18 +1317,28 @@ def _neural_generate_telephone_twin_relay_8421(target_sentence: str, *, fast_hea
     if fast_headless:
         return f"Repeat after me: {target_sentence}"
     url = os.environ.get("KINDERA_BIGBABYTALK_URL", "http://127.0.0.1:8421/v1").rstrip("/") + "/chat/completions"
-    payload = {
-        "model": "biggest-lily-943m",
-        "stream": False,
-        "temperature": 0.22,
-        "max_tokens": 36,
-        "messages": [
+    hist_rel, _ = build_sam_history_messages("telephone")
+    rel_msgs: List[Dict[str, str]] = []
+    if hist_rel and hist_rel[0].get("role") == "system":
+        rel_msgs.append(dict(hist_rel[0]))
+    for hm in hist_rel:
+        if hm.get("role") in ("user", "assistant"):
+            rel_msgs.append(dict(hm))
+    rel_msgs.extend(
+        [
             {"role": "user", "content": "Repeat after me: Warm sunlight sparkles across the calm river."},
             {"role": "assistant", "content": "Warm sunlight sparkles across the calm river."},
             {"role": "user", "content": "Repeat after me: I see two bright lanterns beside the quiet cottage."},
             {"role": "assistant", "content": "I see two bright lanterns beside the quiet cottage."},
             {"role": "user", "content": f"Repeat after me: {target_sentence}"},
-        ],
+        ]
+    )
+    payload = {
+        "model": "biggest-lily-943m",
+        "stream": False,
+        "temperature": 0.22,
+        "max_tokens": 36,
+        "messages": rel_msgs,
     }
     try:
         req = urllib.request.Request(
@@ -1302,7 +1347,7 @@ def _neural_generate_telephone_twin_relay_8421(target_sentence: str, *, fast_hea
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=3.2) as resp:
+        with urllib.request.urlopen(req, timeout=14.0) as resp:
             out = json.loads(resp.read().decode("utf-8"))
             txt = str(out.get("choices", [{}])[0].get("message", {}).get("content", "")).strip().strip("\"'")
             if txt and len(txt) >= 4:
@@ -7313,7 +7358,8 @@ class LiveArenaSession:
         next_pid = self._current_player_id()
         board_obj = self._board_summary()
         dy = load_sam_lily_state()
-        same_g_turns = [e for e in (dy.get("dialogue_ring") or []) if e.get("game") == self.game_key][-36:]
+        is_post_sleep_dr = bool(self.game_key == "define_and_recall" and self.custom_env and self.custom_env.data.get("post_sleep_recall_only", False))
+        same_g_turns = [] if is_post_sleep_dr else list(dy.get("dialogue_ring") or [])[-140:]
         board_obj["persistent_turns_together"] = int(dy.get("turns_together", 0))
         board_obj["auto_sleep_consolidations"] = int(dy.get("auto_sleep_consolidations", 0))
         board_obj["persistent_memory_note"] = build_dyadic_memory_note(self.game_key)

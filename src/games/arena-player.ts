@@ -785,7 +785,7 @@ class ArenaGameController {
     // pre-sleep turns are 100% FLUSHED from the prompt so Lily cannot cheat from short-term prompt context!
     const threadedDialogue: Array<{ role: string; content: string }> = [];
     const includeRefInThread = this.state.gameKey !== "sam_and_lily";
-    if (!isPostSleepRecallOnly && this.state.gameKey !== "telephone" && this.state.gameKey !== "word_bag") {
+    if (!isPostSleepRecallOnly) {
       const livePairs: Array<{ p: string; l: string; r: string }> = [];
       let pendingPartner = "";
       let pendingRefs: string[] = [];
@@ -820,7 +820,7 @@ class ArenaGameController {
         }
       }
       if (this.preSleepTranscriptCutoff === 0 && Array.isArray(board.persistent_recent_turns)) {
-        for (const rt of (board.persistent_recent_turns as Array<Record<string, unknown>>).slice(-36)) {
+        for (const rt of (board.persistent_recent_turns as Array<Record<string, unknown>>).slice(-140)) {
           const pt = String(rt.partner_text || "").replace(/\s+/g, " ").trim().slice(0, 360);
           const lt = String(rt.lily_text || "").replace(/\s+/g, " ").trim().slice(0, 360);
           const rf = includeRefInThread ? cleanRefText(String(rt.referee_text || "")) : "";
@@ -855,6 +855,7 @@ class ArenaGameController {
           messages: this.state.gameKey === "telephone"
             ? [
                 ...sysPrefix,
+                ...threadedDialogue,
                 { role: "user", content: "Repeat after me: Warm sunlight sparkles across the calm river." },
                 { role: "assistant", content: "Warm sunlight sparkles across the calm river." },
                 { role: "user", content: "Repeat after me: The little robin sang beside the wooden barn." },
@@ -866,6 +867,7 @@ class ArenaGameController {
             : this.state.gameKey === "word_bag"
             ? [
                 ...sysPrefix,
+                ...threadedDialogue,
                 { role: "user", content: "Word Bag — pick up all the adjectives in exact order from this sentence: \"The golden owls quietly observed the mossy gardens.\"" },
                 { role: "assistant", content: "golden, mossy" },
                 { role: "user", content: prompt },

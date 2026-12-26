@@ -615,6 +615,7 @@ export function startBodyServer(port: number): void {
         try {
           const flushedChatTurns = chatPlayer.flushKvWindow();
           const flushedArenaTurns = await arenaPlayer.flushKvWindow();
+          const flushedZorkTurns = zorkPlayer.flushKvWindow();
           const bbtBase = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
           let backendFlush: unknown = null;
           try {
@@ -627,7 +628,7 @@ export function startBodyServer(port: number): void {
             backendFlush = await upstream.json();
           } catch { /* backend optional */ }
           res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-          res.end(JSON.stringify({ ok: true, contextFlushed: true, flushedChatTurns, flushedArenaTurns, backendFlush }));
+          res.end(JSON.stringify({ ok: true, contextFlushed: true, flushedChatTurns, flushedArenaTurns, flushedZorkTurns, backendFlush }));
         } catch (err: unknown) {
           res.writeHead(400, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));

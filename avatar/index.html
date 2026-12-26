@@ -558,8 +558,8 @@
     <div id="ctx-topbar">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
         <div style="font-size:11.5px;color:#e2f1fc">
-          <b style="color:#fde68a">📜 LIVE CONTEXT WINDOW</b> ·
-          <span id="ctx-summary-lbl">Loading live context…</span>
+          <b style="color:#fde68a">📜 ACTIVE KV-CACHE CONTEXT BUFFER</b> ·
+          <span id="ctx-summary-lbl">Loading live KV context…</span>
         </div>
         <div style="display:flex;gap:6px;align-items:center">
           <button class="z-cand-btn" id="ctx-live-btn" style="padding:2px 9px;font-size:10.5px;border-color:#2dd4bf;color:#a7f3d0">● Live Follow: ON</button>
@@ -2037,14 +2037,19 @@ function renderContextPayload(payload) {
   const usedTok = Number((activeCall && activeCall.prompt_tokens) || 0);
   const outTok = Number((activeCall && activeCall.output_tokens) || 0);
   const truncTok = Number((activeCall && activeCall.truncated_tokens) || 0);
+  const maxNewReserve = Number((activeCall && activeCall.max_new_tokens) || 38);
   const usedChars = Number((activeCall && activeCall.prompt_chars) || 0);
-  const fillPct = Math.min(100, ((usedTok + outTok) / Math.max(1, limitTok)) * 100);
+  const usableBudget = Math.max(1, limitTok - maxNewReserve - 8);
+  const rawFillPct = ((usedTok + outTok) / Math.max(1, limitTok)) * 100;
+  const fillPct = truncTok > 0
+    ? 100.0
+    : Math.min(100, Math.max(rawFillPct, (usedTok / usableBudget) * 100));
 
   document.getElementById("ctx-meter-fill").style.width = fillPct.toFixed(1) + "%";
   document.getElementById("ctx-summary-lbl").textContent =
-    `${usedTok} + ${outTok} / ${limitTok} BPE tokens (${fillPct.toFixed(1)}%) · ${usedChars.toLocaleString()} chars` +
-    (truncTok > 0 ? ` · ⚠️ ${truncTok} older tokens trimmed` : " · 0 trimmed") +
-    ` · Active Tab: ${payload.activeGameMode || "chat"}`;
+    `${usedTok + outTok} / ${limitTok} KV tokens (${fillPct.toFixed(1)}%${truncTok > 0 ? " FULL · sliding + auto-sleep active" : ""}) · ${usedTok} prompt + ${outTok} gen · ${usedChars.toLocaleString()} chars` +
+    (truncTok > 0 ? ` · 🌙 ${truncTok} older tok consolidated & slid` : "") +
+    ` · Mode: ${payload.activeGameMode || "chat"}`;
 
   // History pills
   const hBar = document.getElementById("ctx-history-bar");
