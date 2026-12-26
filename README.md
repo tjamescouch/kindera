@@ -1,5 +1,5 @@
 <p>
-  <a href="https://tjamescouch.github.io/kindera/">
+  <a href="https://tjamescouch.github.io/kindera/?model=84m">
     <img src="docs/images/kindera-human-mark.png" alt="Kindera Human Synaptic Emblem" width="96" />
   </a>
 </p>
@@ -8,11 +8,11 @@
 
 Kindera runs and trains a BPE transformer inside a single static browser tab on WebGPU, with no backend server and no Python runtime. Its forward and weight-update kernels are compiled ahead-of-time from `.sel` (**Selection Calculus**, a declarative tensor index notation) to WebGPU WGSL compute shaders via `sel2metal`.
 
-> **Live Browser App:** **[https://tjamescouch.github.io/kindera/](https://tjamescouch.github.io/kindera/)** — opens directly in the browser with no download, setup, or API keys (or open **[`?model=84m`](https://tjamescouch.github.io/kindera/?model=84m)** to run a `< 8 GB` pre-download memory guard and stream the `84.29M` checkpoint directly).
-> **Pretrained Weights (Hugging Face):** **[`tjamescouch/kindera-lily-84m`](https://huggingface.co/tjamescouch/kindera-lily-84m)** — click **`🤗 Load 84M`** in the browser top bar to stream the `84,288,768`-parameter checkpoint (`337 MB` `float32` `.npz`) directly into WebGPU and IndexedDB, or drag in any local `.npz`.
-> **Research & Mechanistic Interpretability (`results/`):** **[`results/README.md`](results/README.md)** — structured into three reproducible suites: **[`03-scaling-genealogy-943m/`](results/03-scaling-genealogy-943m/README.md)** (multi-rung twin symmetry-breaking capacity bottleneck & counterfactual attention decomposition), **[`01-tensor-logit-steering/`](results/01-tensor-logit-steering/README.md)** (pure FFN column steering vs. random nulls, complete 12-row dry vs. genre-matched `3 × 3` dissociation, and temperature-controlled `4,000`-token filter sweeps), and **[`02-webgpu-engine-benchmarks/`](results/02-webgpu-engine-benchmarks/README.md)** (headless `cpu-f32` runtime + paraphrased & collateral-controlled sleep distillation).
+> **Live Browser App (`84.29M` Default on `≥ 8 GB` RAM):** **[https://tjamescouch.github.io/kindera/](https://tjamescouch.github.io/kindera/)** — runs a `< 8 GB` pre-download memory guard and streams the `84.29M` Hugging Face checkpoint directly into WebGPU and IndexedDB (or open **[`?model=tiny`](https://tjamescouch.github.io/kindera/?model=tiny)** for the zero-download `1.87M` scratch bootstrap model).
+> **Pretrained Weights (Hugging Face):** **[`tjamescouch/kindera-lily-84m`](https://huggingface.co/tjamescouch/kindera-lily-84m)** — open the top-left **`File ▾`** menu anytime to switch checkpoints, load local `.npz` files, or export updated weights.
+> **Research & Mechanistic Interpretability (`results/`):** **[`results/README.md`](results/README.md)** — structured into reproducible suites covering multi-rung twin symmetry-breaking genealogy (**[`03-scaling-genealogy-943m/`](results/03-scaling-genealogy-943m/README.md)**), Top-K Sparse Autoencoder monosemantic subspace steering vs. raw FFN columns (**[`04-sae-feature-unmixing/`](results/04-sae-feature-unmixing/README.md)** and **[`01-tensor-logit-steering/`](results/01-tensor-logit-steering/README.md)**), and runtime/sleep distillation benchmarks (**[`02-webgpu-engine-benchmarks/`](results/02-webgpu-engine-benchmarks/README.md)**).
 
-[![Launch Kindera in your browser](docs/images/kindera-dashboard.png)](https://tjamescouch.github.io/kindera/)
+[![Launch Kindera in your browser](docs/images/kindera-dashboard.png)](https://tjamescouch.github.io/kindera/?model=84m)
 
 ---
 
@@ -28,6 +28,8 @@ Kindera runs and trains a BPE transformer inside a single static browser tab on 
 ## Architecture & Scope: Core Engine vs. Developmental Environment
 
 This repository combines the browser training engine with the interactive curriculum and inspection tools used to train and audit [BigBabyTalk](https://github.com/tjamescouch/bigbabytalk) checkpoints.
+
+![Kindera Architecture: The Embodied Avatar and Her In-Browser WebGPU Brain](docs/images/avatar-and-brain-diagram.svg)
 
 ### 1. Core Engine (`web/`)
 

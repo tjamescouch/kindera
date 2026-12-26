@@ -13,6 +13,12 @@
 
 import { SEL2METAL_BPE_WGSL } from "./shaders/sel2metal-bpe-wgsl.mjs";
 import { sanitizeText } from "./bpe.mjs";
+import {
+  TopKSparseAutoencoder,
+  SAE_CALIBRATION_CORPUS,
+  buildOrthonormalSubspace,
+  projectFfnW2SubspaceInPlace,
+} from "./sae-microscope.mjs";
 
 const MAX_ACT_SEQ_TOKENS = 64;
 
@@ -432,6 +438,7 @@ export class KinderaBrowserEngine {
     this.anchorWo = tensors["out0.Wo"].slice();
     this.editAnchors = new Map();
     this.staticTensorStats = new Map();
+    this._saeByLayer = new Map();
 
     this.updateCount = 0;
     this.lastReward = 0.0;
@@ -1740,6 +1747,29 @@ export class KinderaBrowserEngine {
       out.push({ role: "user", content: suffix.trim() });
       return out;
     };
+
+    // Narrative / compact checkpoints (<=250M or L<=256, e.g. Golden Lily 84.29M) were trained on clean
+    // dialogue rather than bracketed `[Answer note: ...]` meta-instructions; sample an uncorrupted inner
+    // reflection first and then run Stage 2 on clean `baseMsgs` so spoken replies stay natural and accurate!
+    if (this.paramCount < 250_000_000 || this.spec.L <= 256) {
+      let thought = (await this.generateReply(baseMsgs, {
+        maxNewTokens: Math.min(20, maxThoughtTokens),
+        temperature: 0.16,
+        topP: 0.82,
+      })).trim();
+      const reply = await this.generateReply(baseMsgs, {
+        maxNewTokens,
+        temperature: Math.max(0.22, Math.min(temperature, 0.42)),
+        topP: Math.min(topP, 0.90),
+      });
+      if (!thought) {
+        thought = conciseBudget > 0
+          ? `Plan concise answer in ≤${conciseBudget} words.`
+          : "Formulate direct, natural response.";
+      }
+      return { thought, reply };
+    }
+
     const thoughtMsgs = appendToLastUser(
       baseMsgs,
       "(Think step by step in one brief sentence to find the exact right answer.)",
@@ -2872,7 +2902,7 @@ export class KinderaBrowserEngine {
    * Run an exact causal trace for `rawText` and collect per-layer post-ReLU FFN neuron activations,
    * per-head attention focus, normalized final residual vector `nf`, and output `logits`.
    */
-  _traceConceptForward(rawText) {
+  _traceConceptForward(rawText, { captureResidLayers = false } = {}) {
     const { DM, DH, NL, NH, DK, V, L } = this.spec;
     const HD = NH * DK;
     const clean = sanitizeText(rawText || "").replace(/"/g, "'").trim() || "Hello";
@@ -2902,6 +2932,7 @@ export class KinderaBrowserEngine {
     const ffnPeakMeanByLayer = [];
     const ffnPeakPosByLayer = [];
     const headPeakByLayer = [];
+    const residByLayer = captureResidLayers ? [] : null;
 
     for (let b = 0; b < NL; b++) {
       const Wq = this.tensors[`attn${b}.Wq`];
@@ -2993,6 +3024,11 @@ export class KinderaBrowserEngine {
       }
       ffnPeakMeanByLayer.push(combined);
       ffnPeakPosByLayer.push(peakPos);
+      if (residByLayer) {
+        const seqNorm = new Array(T);
+        for (let t = 0; t < T; t++) seqNorm[t] = Hmat.slice(t * DM, (t + 1) * DM);
+        residByLayer.push(seqNorm);
+      }
     }
 
     const nf = layerNormF32(Hmat, (T - 1) * DM, DM);
@@ -3014,9 +3050,80 @@ export class KinderaBrowserEngine {
       ffnPeakMeanByLayer,
       ffnPeakPosByLayer,
       headPeakByLayer,
+      residByLayer,
       nf,
       logits,
     };
+  }
+
+  _logitLensWordsForDirection(dirVec, topK = 4) {
+    const { DM, V } = this.spec;
+    const Wo = this.tensors["out0.Wo"];
+    if (!Wo || !dirVec || dirVec.length !== DM) return [];
+    let sq = 0.0;
+    for (let d = 0; d < DM; d++) sq += dirVec[d] * dirVec[d];
+    const norm = Math.sqrt(sq);
+    if (norm < 1e-9) return [];
+    const unit = new Float32Array(DM);
+    const inv = 1.0 / norm;
+    for (let d = 0; d < DM; d++) unit[d] = dirVec[d] * inv;
+    const proj = matVecF32(Wo, unit, V, DM);
+    const best = [];
+    for (let v = 0; v < V; v++) {
+      const sc = proj[v];
+      if (best.length < topK * 5 || sc > best[best.length - 1].sc) {
+        const rawDecoded = this.tokenizer.decode([v]).replace(/\n/g, " ");
+        const isWordStart = rawDecoded.startsWith(" ") || /^[A-Z][A-Za-z]{1,}$/.test(rawDecoded);
+        const rawTok = rawDecoded.trim();
+        if (!isWordStart || !/^[A-Za-z]{2,}$/.test(rawTok)) continue;
+        best.push({ token: rawTok, sc });
+        best.sort((a, b) => b.sc - a.sc);
+        if (best.length > topK * 4) best.length = topK * 4;
+      }
+    }
+    const seen = new Set();
+    const words = [];
+    for (const item of best) {
+      const key = item.token.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      words.push(item.token);
+      if (words.length >= topK) break;
+    }
+    return words;
+  }
+
+  /**
+   * Lazily train and cache an in-browser `TopKSparseAutoencoder` on diverse calibration + live prompt residuals
+   * at `targetLayer` (defaults to `Math.max(0, Math.floor(NL * 0.75))` semantic bottleneck layer).
+   */
+  getOrTrainTopKSae(targetLayer = null, extraPrompts = []) {
+    const { DM, NL } = this.spec;
+    const lay = targetLayer !== null && targetLayer !== undefined
+      ? Math.max(0, Math.min(NL - 1, Number(targetLayer)))
+      : Math.max(0, Math.min(NL - 1, Math.floor(NL * 0.75)));
+    if (!this._saeByLayer) this._saeByLayer = new Map();
+    if (this._saeByLayer.has(lay)) return this._saeByLayer.get(lay);
+
+    const corpus = [...SAE_CALIBRATION_CORPUS, ...extraPrompts.filter(Boolean)];
+    const vecs = [];
+    for (const text of corpus) {
+      const tr = this._traceConceptForward(text, { captureResidLayers: true });
+      const seq = tr.residByLayer?.[lay] || [];
+      for (let t = Math.max(0, tr.spanStart); t < Math.min(seq.length, tr.spanEnd + 1); t++) {
+        vecs.push(seq[t]);
+      }
+    }
+    const N = vecs.length;
+    const flat = new Float32Array(N * DM);
+    for (let i = 0; i < N; i++) flat.set(vecs[i], i * DM);
+
+    const dictSize = Math.min(2048, Math.max(128, 4 * DM));
+    const topK = Math.min(20, Math.max(6, Math.round(DM / 32)));
+    const sae = new TopKSparseAutoencoder({ dModel: DM, dictSize, topK, targetLayer: lay });
+    sae.fit(flat, N, { epochs: DM <= 256 ? 10 : 7, lr: 0.048 });
+    this._saeByLayer.set(lay, sae);
+    return sae;
   }
 
   /**
@@ -3074,12 +3181,15 @@ export class KinderaBrowserEngine {
     thresholdSigma = 2.5,
     contrastive = true,
     maxPerLayer = 24,
+    basis = "ffn",
+    saeLayer = null,
   } = {}) {
     const { DM, DH, NL, V } = this.spec;
+    const useSae = String(basis || "ffn").toLowerCase() === "sae";
     const tau = Math.max(0.8, Math.min(5.0, Number(thresholdSigma) || 2.5));
     const perLayerCap = Math.max(4, Math.min(96, Math.round(Number(maxPerLayer) || 24)));
-    const traceC = this._traceConceptForward(prompt);
-    const traceB = contrastive ? this._traceConceptForward(baselinePrompt || "The thing was there today.") : null;
+    const traceC = this._traceConceptForward(prompt, { captureResidLayers: useSae });
+    const traceB = contrastive ? this._traceConceptForward(baselinePrompt || "The thing was there today.", { captureResidLayers: useSae }) : null;
 
     // Update live CT activation buffers (`act*.ffn`, `act*.resid`, `act*.attn`, `act.logits`) to this concept sentence!
     this._captureProbe(traceC.fullPrompt);
@@ -3150,10 +3260,48 @@ export class KinderaBrowserEngine {
     }
 
     globalCandidates.sort((x, y) => y.z - x.z);
-    const topNeurons = globalCandidates.slice(0, 14).map((n) => ({
+    let topNeurons = globalCandidates.slice(0, 14).map((n) => ({
       ...n,
       promotedWords: this._logitLensWordsForFfnNeuron(n.layer, n.neuron, 4),
     }));
+
+    let saeInfo = null;
+    if (useSae) {
+      const targetLayer = saeLayer !== null && saeLayer !== undefined
+        ? Math.max(0, Math.min(NL - 1, Number(saeLayer)))
+        : Math.max(0, Math.min(NL - 1, Math.floor(NL * 0.75)));
+      const sae = this.getOrTrainTopKSae(targetLayer, [prompt, baselinePrompt]);
+      const seqC = (traceC.residByLayer?.[targetLayer] || []).slice(traceC.spanStart, Math.max(traceC.spanStart + 1, traceC.spanEnd));
+      const seqCPieces = traceC.tokenPieces.slice(traceC.spanStart, Math.max(traceC.spanStart + 1, traceC.spanEnd));
+      const seqB = traceB
+        ? (traceB.residByLayer?.[targetLayer] || []).slice(traceB.spanStart, Math.max(traceB.spanStart + 1, traceB.spanEnd))
+        : null;
+      const saeProbe = sae.probeContrastiveFeatures(
+        seqC.length ? seqC : (traceC.residByLayer?.[targetLayer] || []),
+        seqCPieces.length ? seqCPieces : traceC.tokenPieces,
+        seqB,
+        { thresholdSigma: tau, maxFeatures: 14 },
+      );
+      const topSaeFeatures = saeProbe.topFeatures.map((f) => ({
+        ...f,
+        isSaeFeature: true,
+        promotedWords: this._logitLensWordsForDirection(sae.getFeatureDirection(f.feature), 4),
+      }));
+      topNeurons = topSaeFeatures;
+      activeNeuronCount = saeProbe.activeFeatureCount;
+      peakLayer = targetLayer;
+      saeInfo = {
+        targetLayer,
+        dictionarySize: sae.dictSize,
+        topK: sae.topK,
+        fvePct: sae.trainStats.fvePct,
+        deadPct: sae.trainStats.deadPct,
+        elapsedMs: sae.trainStats.elapsedMs,
+        activeFeatureCount: saeProbe.activeFeatureCount,
+        activePct: saeProbe.activePct,
+        allActiveFeatures: saeProbe.allActiveFeatures,
+      };
+    }
 
     // Concept output readout & differential promoted vocabulary
     let mxL = -1e30;
@@ -3210,6 +3358,15 @@ export class KinderaBrowserEngine {
 
     return {
       ok: true,
+      basis: useSae ? "sae" : "ffn",
+      sae: saeInfo ? {
+        targetLayer: saeInfo.targetLayer,
+        dictionarySize: saeInfo.dictionarySize,
+        topK: saeInfo.topK,
+        fvePct: saeInfo.fvePct,
+        deadPct: saeInfo.deadPct,
+        elapsedMs: saeInfo.elapsedMs,
+      } : null,
       prompt: traceC.cleanPrompt,
       baselinePrompt: contrastive ? (baselinePrompt || "The thing was there today.") : "",
       thresholdSigma: tau,
@@ -3217,22 +3374,27 @@ export class KinderaBrowserEngine {
       totalLayers: NL,
       dModel: DM,
       dFfn: DH,
-      totalFfnNeurons: NL * DH,
+      totalFfnNeurons: useSae && saeInfo ? saeInfo.dictionarySize : NL * DH,
       activeNeuronCount,
-      activePct: Number(((100 * activeNeuronCount) / Math.max(1, NL * DH)).toFixed(3)),
+      activePct: useSae && saeInfo
+        ? saeInfo.activePct
+        : Number(((100 * activeNeuronCount) / Math.max(1, NL * DH)).toFixed(3)),
       peakLayer,
       tokens: traceC.tokenPieces,
       layers,
       topNeurons,
       promotedTokens,
       suppressedTokens,
-      _internalTrace: { nfC: traceC.nf, nfB: traceB ? traceB.nf : null },
+      _internalTrace: { nfC: traceC.nf, nfB: traceB ? traceB.nf : null, saeInfo },
     };
   }
 
   /**
-   * Surgical Concept Tensor Modification: boosts (`gain > 0`) or suppresses/ablates (`gain < 0`, `-1.0` = full zero-ablation)
-   * ONLY the sparse thresholded FFN feature columns `ffn{b}.W2[:, neuron]` (`z >= thresholdSigma`) and residual concept direction!
+   * Surgical Concept Tensor Modification:
+   * - `basis === "ffn"`: boosts or ablates thresholded FFN columns `ffn{b}.W2[:, neuron]`.
+   * - `basis === "sae"`: builds an orthonormal subspace `U_S = orth(W_dec[:, S])` from active Top-K SAE
+   *   dictionary latents and projects `W2 <- W2 + gain * U_S^T (U_S W2)` directly in weight space (leaving
+   *   orthogonal polysemantic directions untouched and `out0.Wo` completely unmodified!).
    */
   steerConceptCircuit({
     prompt = "The golden dragon guarded a glowing lantern by the sea.",
@@ -3241,8 +3403,11 @@ export class KinderaBrowserEngine {
     gain = 0.65,
     contrastive = true,
     maxNeuronsPerLayer = 32,
+    basis = "ffn",
+    saeLayer = null,
   } = {}) {
-    const { DM, DH, V } = this.spec;
+    const { DM, DH, NL, V } = this.spec;
+    const useSae = String(basis || "ffn").toLowerCase() === "sae";
     const g = Math.max(-1.0, Math.min(2.0, Number(gain ?? 0.65)));
     const capN = Math.max(1, Math.min(256, Math.round(Number(maxNeuronsPerLayer) || 32)));
     const before = this.probeConceptActivations({
@@ -3251,74 +3416,105 @@ export class KinderaBrowserEngine {
       thresholdSigma,
       contrastive,
       maxPerLayer: Math.max(capN, 24),
+      basis: useSae ? "sae" : "ffn",
+      saeLayer,
     });
 
     const modifiedTensors = [];
     let modifiedNeuronsCount = 0;
+    let subspaceRank = 0;
 
-    for (const layerObj of before.layers) {
-      const chosen = (layerObj.activeNeurons || []).slice(0, capN);
-      if (!chosen.length) continue;
-      const tKey = `ffn${layerObj.layer}.W2`;
-      const W2 = this.tensors[tKey];
-      if (!W2) continue;
-      if (!this.editAnchors.has(tKey)) {
-        const baseAnc = tKey === this.w2Key ? this.anchorW2 : W2;
-        this.editAnchors.set(tKey, baseAnc.slice());
-      }
-      for (const n of chosen) {
-        const colIdx = n.neuron;
-        const excess = Math.min(2.0, (n.z - before.thresholdSigma) / Math.max(0.5, before.thresholdSigma) + 0.40);
-        const mult = g <= -0.98
-          ? 0.0
-          : (g < 0 ? Math.max(0.0, 1.0 + g * Math.min(1.0, 0.75 * excess)) : (1.0 + g * 0.55 * excess));
-        for (let d = 0; d < DM; d++) {
-          W2[d * DH + colIdx] *= mult;
-        }
-        modifiedNeuronsCount++;
-      }
-      this.staticTensorStats.delete(tKey);
-      modifiedTensors.push(tKey);
-    }
+    if (useSae && before._internalTrace?.saeInfo) {
+      const sInfo = before._internalTrace.saeInfo;
+      const sae = this.getOrTrainTopKSae(sInfo.targetLayer, [prompt, baselinePrompt]);
+      const chosenFeats = (sInfo.allActiveFeatures || []).slice(0, Math.min(capN, 16));
+      const dirs = chosenFeats.map((f) => sae.getFeatureDirection(f.feature));
+      const { basisFlat, rank } = buildOrthonormalSubspace(dirs, DM);
+      subspaceRank = rank;
+      modifiedNeuronsCount = chosenFeats.length;
 
-    // Couple normalized concept direction `u = (nfC - nfB) / ||nfC - nfB||` into `out0.Wo` top concept-aligned vocabulary rows
-    const nfC = before._internalTrace?.nfC;
-    const nfB = before._internalTrace?.nfB;
-    const Wo = this.tensors["out0.Wo"];
-    if (Wo && nfC) {
-      const dir = new Float32Array(DM);
-      let dSq = 0.0;
-      for (let d = 0; d < DM; d++) {
-        const v = nfB ? (nfC[d] - nfB[d]) : nfC[d];
-        dir[d] = v;
-        dSq += v * v;
+      // Apply monosemantic subspace projection to layers [max(0, targetLayer - 1) .. min(NL - 1, targetLayer + 1)]
+      const lStart = Math.max(0, sInfo.targetLayer - 1);
+      const lEnd = Math.min(NL - 1, sInfo.targetLayer + 1);
+      for (let b = lStart; b <= lEnd && rank > 0; b++) {
+        const tKey = `ffn${b}.W2`;
+        const W2 = this.tensors[tKey];
+        if (!W2) continue;
+        if (!this.editAnchors.has(tKey)) {
+          const baseAnc = tKey === this.w2Key ? this.anchorW2 : W2;
+          this.editAnchors.set(tKey, baseAnc.slice());
+        }
+        projectFfnW2SubspaceInPlace(W2, DM, DH, basisFlat, rank, g);
+        this.staticTensorStats.delete(tKey);
+        modifiedTensors.push(tKey);
       }
-      if (dSq > 1e-10) {
-        if (!this.editAnchors.has("out0.Wo")) {
-          this.editAnchors.set("out0.Wo", this.anchorWo.slice());
+      // Invalidate SAE cache for downstream layers whose residual stream shifted
+      if (this._saeByLayer) this._saeByLayer.clear();
+    } else {
+      for (const layerObj of before.layers) {
+        const chosen = (layerObj.activeNeurons || []).slice(0, capN);
+        if (!chosen.length) continue;
+        const tKey = `ffn${layerObj.layer}.W2`;
+        const W2 = this.tensors[tKey];
+        if (!W2) continue;
+        if (!this.editAnchors.has(tKey)) {
+          const baseAnc = tKey === this.w2Key ? this.anchorW2 : W2;
+          this.editAnchors.set(tKey, baseAnc.slice());
         }
-        const inv = 1.0 / Math.sqrt(dSq);
-        for (let d = 0; d < DM; d++) dir[d] *= inv;
-        const dots = new Float32Array(V);
-        let pSq = 0.0;
-        for (let v = 0; v < V; v++) {
-          let s = 0.0;
-          const off = v * DM;
-          for (let d = 0; d < DM; d++) s += Wo[off + d] * dir[d];
-          dots[v] = s;
-          pSq += s * s;
-        }
-        const stdP = Math.sqrt(pSq / Math.max(1, V)) || 1e-6;
-        const cut = Math.min(before.thresholdSigma, 2.2) * stdP;
-        for (let v = 0; v < V; v++) {
-          if (dots[v] >= cut) {
-            const off = v * DM;
-            const alpha = g * 0.28 * dots[v];
-            for (let d = 0; d < DM; d++) Wo[off + d] += alpha * dir[d];
+        for (const n of chosen) {
+          const colIdx = n.neuron;
+          const excess = Math.min(2.0, (n.z - before.thresholdSigma) / Math.max(0.5, before.thresholdSigma) + 0.40);
+          const mult = g <= -0.98
+            ? 0.0
+            : (g < 0 ? Math.max(0.0, 1.0 + g * Math.min(1.0, 0.75 * excess)) : (1.0 + g * 0.55 * excess));
+          for (let d = 0; d < DM; d++) {
+            W2[d * DH + colIdx] *= mult;
           }
+          modifiedNeuronsCount++;
         }
-        this.staticTensorStats.delete("out0.Wo");
-        if (!modifiedTensors.includes("out0.Wo")) modifiedTensors.push("out0.Wo");
+        this.staticTensorStats.delete(tKey);
+        modifiedTensors.push(tKey);
+      }
+
+      // Couple normalized concept direction `u = (nfC - nfB) / ||nfC - nfB||` into `out0.Wo` top concept-aligned vocabulary rows
+      const nfC = before._internalTrace?.nfC;
+      const nfB = before._internalTrace?.nfB;
+      const Wo = this.tensors["out0.Wo"];
+      if (Wo && nfC) {
+        const dir = new Float32Array(DM);
+        let dSq = 0.0;
+        for (let d = 0; d < DM; d++) {
+          const v = nfB ? (nfC[d] - nfB[d]) : nfC[d];
+          dir[d] = v;
+          dSq += v * v;
+        }
+        if (dSq > 1e-10) {
+          if (!this.editAnchors.has("out0.Wo")) {
+            this.editAnchors.set("out0.Wo", this.anchorWo.slice());
+          }
+          const inv = 1.0 / Math.sqrt(dSq);
+          for (let d = 0; d < DM; d++) dir[d] *= inv;
+          const dots = new Float32Array(V);
+          let pSq = 0.0;
+          for (let v = 0; v < V; v++) {
+            let s = 0.0;
+            const off = v * DM;
+            for (let d = 0; d < DM; d++) s += Wo[off + d] * dir[d];
+            dots[v] = s;
+            pSq += s * s;
+          }
+          const stdP = Math.sqrt(pSq / Math.max(1, V)) || 1e-6;
+          const cut = Math.min(before.thresholdSigma, 2.2) * stdP;
+          for (let v = 0; v < V; v++) {
+            if (dots[v] >= cut) {
+              const off = v * DM;
+              const alpha = g * 0.28 * dots[v];
+              for (let d = 0; d < DM; d++) Wo[off + d] += alpha * dir[d];
+            }
+          }
+          this.staticTensorStats.delete("out0.Wo");
+          if (!modifiedTensors.includes("out0.Wo")) modifiedTensors.push("out0.Wo");
+        }
       }
     }
 
@@ -3347,12 +3543,16 @@ export class KinderaBrowserEngine {
       thresholdSigma,
       contrastive,
       maxPerLayer: 24,
+      basis: useSae ? "sae" : "ffn",
+      saeLayer,
     });
     delete before._internalTrace;
     delete after._internalTrace;
 
     return {
       ok: true,
+      basis: useSae ? "sae" : "ffn",
+      subspaceRank,
       prompt: before.prompt,
       gain: g,
       thresholdSigma: before.thresholdSigma,

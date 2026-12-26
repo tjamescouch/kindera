@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 500" width="1080" height="500" role="img" aria-labelledby="title desc">
+  <title id="title">Kindera Architecture: The Embodied Avatar and Her In-Browser WebGPU Brain</title>
+  <desc id="desc">Schematic diagram showing bidirectional perception, speech, motor proprioception, online reward plasticity, sleep consolidation, and live weight scanner surgery between the 3D VRM Avatar and the Selection-Calculus WebGPU Transformer.</desc>
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070d14"/>
+      <stop offset="100%" stop-color="#0b1420"/>
+    </linearGradient>
+    <linearGradient id="cardLeft" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f1b29"/>
+      <stop offset="100%" stop-color="#0b141f"/>
+    </linearGradient>
+    <linearGradient id="cardRight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0e1e28"/>
+      <stop offset="100%" stop-color="#0a151e"/>
+    </linearGradient>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2dd4bf"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#fbbf24"/>
+    </marker>
+    <marker id="arrowSky" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#60a5fa"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect x="0" y="0" width="1080" height="500" rx="14" fill="url(#bgGrad)" stroke="#1e293b" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="34" y="38" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-size="18" font-weight="700">KINDERA · THE EMBODIED AVATAR &amp; HER IN-BROWSER WEBGPU BRAIN</text>
+  <text x="34" y="58" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Single static browser tab · Zero Python/server required · .sel → WGSL WebGPU compute + online ΔW plasticity</text>
+
+  <!-- LEFT CONTAINER: THE AVATAR -->
+  <rect x="28" y="76" width="386" height="396" rx="12" fill="url(#cardLeft)" stroke="#334155" stroke-width="1.5"/>
+  <text x="48" y="104" fill="#e2e8f0" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="14" font-weight="700" letter-spacing="0.6">THE AVATAR (BODY, SENSES &amp; WORLD)</text>
+  <text x="48" y="122" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">avatar/index.html · Three.js VRM + Arena Curriculum</text>
+
+  <!-- Avatar Silhouette + Cortex Link Badge -->
+  <g transform="translate(48, 138)">
+    <rect x="0" y="0" width="346" height="92" rx="9" fill="#132234" stroke="#283c52" stroke-width="1"/>
+    <!-- Stylized human head & shoulders -->
+    <circle cx="44" cy="34" r="16" fill="#1e293b" stroke="#2dd4bf" stroke-width="1.6"/>
+    <circle cx="38.5" cy="32" r="2.2" fill="#b47b48"/>
+    <circle cx="49.5" cy="32" r="2.2" fill="#b47b48"/>
+    <path d="M 39 40 Q 44 43 49 40" fill="none" stroke="#cbd5e1" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M 20 76 C 22 57, 66 57, 68 76" fill="#1e293b" stroke="#2dd4bf" stroke-width="1.6"/>
+    <text x="86" y="27" fill="#f8fafc" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13.5" font-weight="700">3D VRM Humanoid Rig (Lily)</text>
+    <text x="86" y="46" fill="#cbd5e1" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="12">• Natural gaze, soft eyelids &amp; affective blendshapes</text>
+    <text x="86" y="64" fill="#cbd5e1" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="12">• WebSpeech waveform lip-sync &amp; spoken dialogue</text>
+    <text x="86" y="81" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">16 skeletal gestures (wave, nod, raise_right_hand…)</text>
+  </g>
+
+  <!-- Sensory & Curriculum Inputs -->
+  <g transform="translate(48, 244)">
+    <rect x="0" y="0" width="346" height="98" rx="9" fill="#111d2c" stroke="#283c52" stroke-width="1"/>
+    <text x="16" y="24" fill="#93c5fd" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13" font-weight="700">Sensory &amp; Developmental Inputs</text>
+    <text x="16" y="44" fill="#cbd5e1" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="12">• Direct face-to-face chat, voice &amp; ±ΔW user feedback</text>
+    <text x="16" y="63" fill="#cbd5e1" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="12">• Multi-game curriculum, Zork I &amp; Cycle Mode rotation</text>
+    <text x="16" y="82" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">◉ Visual Eye drop-target + Elo-scaled referee grading</text>
+  </g>
+
+  <!-- Weight Scanner Workstation -->
+  <g transform="translate(48, 356)">
+    <rect x="0" y="0" width="346" height="98" rx="9" fill="#111d2c" stroke="#2d4a53" stroke-width="1"/>
+    <text x="16" y="24" fill="#5eead4" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13" font-weight="700">Weight Scanner &amp; Circuit Microscope</text>
+    <text x="16" y="44" fill="#cbd5e1" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="12">• Concept Probe (FFN Columns &amp; Top-K SAE Dictionary)</text>
+    <text x="16" y="63" fill="#cbd5e1" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="12">• Sparse Subnetwork Graph + 2D Live Photo Filters</text>
+    <text x="16" y="82" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">avatar/weights.html · 1:1 float32 voxel inspection</text>
+  </g>
+
+  <!-- CENTER BRIDGE: BIDIRECTIONAL SENSORIMOTOR & PLASTICITY BUS -->
+  <!-- 1. Speech & Proprioceptive Motor Output (Brain -> Avatar) -->
+  <path d="M 604 176 L 424 176" fill="none" stroke="#2dd4bf" stroke-width="2.2" marker-end="url(#arrowTeal)"/>
+  <rect x="434" y="148" width="160" height="22" rx="5" fill="#0d2529" stroke="#14b8a6" stroke-width="0.9"/>
+  <text x="514" y="163" text-anchor="middle" fill="#99f6e4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">Speech + Motor Pose</text>
+  <text x="514" y="194" text-anchor="middle" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">out0.Wo &amp; motor0.Wm</text>
+
+  <!-- 2. Dialogue, Perception & Reward r (Avatar -> Brain) -->
+  <path d="M 424 292 L 604 292" fill="none" stroke="#60a5fa" stroke-width="2.2" marker-end="url(#arrowSky)"/>
+  <rect x="434" y="264" width="160" height="22" rx="5" fill="#102036" stroke="#3b82f6" stroke-width="0.9"/>
+  <text x="514" y="279" text-anchor="middle" fill="#bfdbfe" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">4096-BPE + Reward r</text>
+  <text x="514" y="310" text-anchor="middle" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">prompts, scores &amp; vision</text>
+
+  <!-- 3. Live W / A / dW Telemetry & Causal Weight Surgery (Bidirectional) -->
+  <path d="M 426 405 L 602 405" fill="none" stroke="#fbbf24" stroke-width="2" stroke-dasharray="5,4" marker-start="url(#arrowAmber)" marker-end="url(#arrowAmber)"/>
+  <rect x="430" y="377" width="168" height="22" rx="5" fill="#271e0d" stroke="#f59e0b" stroke-width="0.9"/>
+  <text x="514" y="392" text-anchor="middle" fill="#fde68a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">W · A · ΔW &amp; Surgery</text>
+  <text x="514" y="423" text-anchor="middle" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">boost, ablate, prune, filter</text>
+
+  <!-- RIGHT CONTAINER: THE AVATAR'S BRAIN -->
+  <rect x="614" y="76" width="438" height="396" rx="12" fill="url(#cardRight)" stroke="#2d4a53" stroke-width="1.5"/>
+  <text x="634" y="104" fill="#5eead4" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="14" font-weight="700" letter-spacing="0.6">THE AVATAR'S BRAIN (LIVE WEBGPU TRANSFORMER)</text>
+  <text x="634" y="122" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">web/webgpu-bpe-engine.mjs · bpe_step.sel → WGSL Shaders</text>
+
+  <!-- Forward Stack & Readout Heads -->
+  <g transform="translate(634, 138)">
+    <rect x="0" y="0" width="398" height="110" rx="9" fill="#10232e" stroke="#1f4454" stroke-width="1.2"/>
+    <text x="16" y="23" fill="#f8fafc" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13" font-weight="700">1. Causal Transformer Stack (1.87M Scratch → 84.29M Golden Lily)</text>
+    <!-- Pipeline blocks -->
+    <rect x="16" y="34" width="84" height="36" rx="6" fill="#0b1822" stroke="#334155"/>
+    <text x="58" y="50" text-anchor="middle" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">Em + P</text>
+    <text x="58" y="63" text-anchor="middle" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">4096 × 768</text>
+
+    <text x="108" y="56" text-anchor="middle" fill="#5eead4" font-family="ui-monospace, monospace" font-size="12">→</text>
+
+    <rect x="116" y="34" width="132" height="36" rx="6" fill="#0b1822" stroke="#2dd4bf" stroke-width="1.1"/>
+    <text x="182" y="50" text-anchor="middle" fill="#ccfbf1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">11× (Attn + FFN)</text>
+    <text x="182" y="63" text-anchor="middle" fill="#5eead4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">Prefix KV + ReLU W2</text>
+
+    <text x="256" y="56" text-anchor="middle" fill="#5eead4" font-family="ui-monospace, monospace" font-size="12">→</text>
+
+    <rect x="264" y="34" width="118" height="36" rx="6" fill="#0b1822" stroke="#38bdf8" stroke-width="1.1"/>
+    <text x="323" y="50" text-anchor="middle" fill="#e0f2fe" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">out0.Wo + Wm</text>
+    <text x="323" y="63" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">Words + Body Pose</text>
+
+    <text x="16" y="93" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">5 WGSL @compute pipelines: qkv_proj · attn_resid · ffn_out · ffn_resid · logits_out</text>
+  </g>
+
+  <!-- Online Wake Plasticity -->
+  <g transform="translate(634, 260)">
+    <rect x="0" y="0" width="398" height="90" rx="9" fill="#10202b" stroke="#284354" stroke-width="1"/>
+    <text x="16" y="23" fill="#fde68a" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13" font-weight="700">2. Wake-Phase Online Plasticity (Immediate ΔW)</text>
+    <text x="16" y="44" fill="#cbd5e1" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="12">• Single-turn REINFORCE policy gradient after graded turns &amp; thumbs ±ΔW</text>
+    <text x="16" y="63" fill="#cbd5e1" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="12">• Updates top FFN write matrix (ffn.W2), readout (out0.Wo) &amp; motor0.Wm</text>
+    <text x="16" y="80" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Proprioceptive Simon Says directly trains motor0.Wm joint projections</text>
+  </g>
+
+  <!-- Sleep Consolidation & Storage -->
+  <g transform="translate(634, 362)">
+    <rect x="0" y="0" width="398" height="92" rx="9" fill="#10202b" stroke="#284354" stroke-width="1"/>
+    <text x="16" y="23" fill="#a7f3d0" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13" font-weight="700">3. Sleep Consolidation &amp; Zero-Backend Persistence</text>
+    <text x="16" y="44" fill="#cbd5e1" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="12">• Distills evicted KV-cache dialogue into ffn.W2 + out0.Wo before KV flush</text>
+    <text x="16" y="63" fill="#cbd5e1" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="12">• Retains facts at 0 KV tokens (-1.88 nats/tok recall vs +0.085 collateral)</text>
+    <text x="16" y="80" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">File ▾ Menu: Hugging Face 84.29M stream ⇄ IndexedDB ⇄ .npz export</text>
+  </g>
+</svg>
