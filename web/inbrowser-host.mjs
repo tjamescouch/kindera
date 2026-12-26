@@ -22,7 +22,9 @@ import { loadCheckpointFromIdb, saveCheckpointToIdb, savePlasticityTensorsToIdb 
 import { KinderaBrowserEngine } from "./webgpu-bpe-engine.mjs";
 import { BrowserGameCoordinator } from "./browser-arena.mjs";
 
-const nativeFetch = window.fetch.bind(window);
+const nativeFetch = (typeof window !== "undefined" && window.fetch)
+  ? window.fetch.bind(window)
+  : (typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null);
 
 class InBrowserEventSource extends EventTarget {
   constructor(url) {
@@ -108,6 +110,62 @@ async function parseBodyJson(init) {
   return {};
 }
 
+/**
+ * Procedurally inspect browser & hardware memory capacity and flag `< 8 GB` devices loudly
+ * while keeping `>= 8 GB` devices calm and non-alarming.
+ */
+export function assessBrowserMemory(env = {}) {
+  const nav = env.nav || (typeof navigator !== "undefined" ? navigator : {});
+  const perf = env.perf || (typeof performance !== "undefined" ? performance : {});
+  const gpuMaxBuf = Number(env.gpuMaxBufferSize || 0);
+
+  const deviceRamGb = typeof nav.deviceMemory === "number" && Number.isFinite(nav.deviceMemory)
+    ? nav.deviceMemory
+    : null;
+  const mem = perf && perf.memory ? perf.memory : null;
+  const heapLimitGb = mem && typeof mem.jsHeapSizeLimit === "number"
+    ? mem.jsHeapSizeLimit / (1024 ** 3)
+    : null;
+  const heapUsedGb = mem && typeof mem.usedJSHeapSize === "number"
+    ? mem.usedJSHeapSize / (1024 ** 3)
+    : null;
+  const heapFreeGb = (heapLimitGb !== null && heapUsedGb !== null)
+    ? Math.max(0, heapLimitGb - heapUsedGb)
+    : null;
+  const isMobileUa = /iPhone|iPod|Android/i.test(String(nav.userAgent || ""));
+
+  // Note: Chromium clamps `navigator.deviceMemory` at 8 for `>= 8 GB` machines, so `< 8` (0.25..4)
+  // strictly identifies `< 8 GB` physical RAM; V8 also sets `jsHeapSizeLimit < 2.0 GB` on `< 8 GB` hosts.
+  const under8GbByDevice = deviceRamGb !== null && deviceRamGb < 8;
+  const under8GbByHeap = heapLimitGb !== null && heapLimitGb < 2.0;
+  const lowFreeHeap = heapFreeGb !== null && heapFreeGb < 0.85;
+  const lowGpuBuf = gpuMaxBuf > 0 && gpuMaxBuf < 256 * 1024 * 1024;
+  const mobileFallbackLow = deviceRamGb === null && heapLimitGb === null && isMobileUa;
+
+  const lowMemory = Boolean(under8GbByDevice || under8GbByHeap || lowFreeHeap || lowGpuBuf || mobileFallbackLow);
+
+  const parts = [];
+  if (deviceRamGb !== null) {
+    parts.push(deviceRamGb >= 8 ? "≥ 8 GB RAM" : `${deviceRamGb} GB RAM (< 8 GB)`);
+  }
+  if (heapFreeGb !== null && heapLimitGb !== null) {
+    parts.push(`${heapFreeGb.toFixed(1)} / ${heapLimitGb.toFixed(1)} GB JS heap free`);
+  }
+  if (gpuMaxBuf > 0) {
+    parts.push(`${(gpuMaxBuf / (1024 ** 3)).toFixed(2)} GB WebGPU max buffer`);
+  }
+  const summary = parts.length ? parts.join(" · ") : (isMobileUa ? "Mobile browser (< 8 GB likely)" : "Desktop browser (≥ 8 GB assumed)");
+
+  return {
+    lowMemory,
+    thresholdGb: 8,
+    deviceRamGb,
+    heapLimitGb,
+    heapFreeGb,
+    summary,
+  };
+}
+
 // Share runtime across parent `index.html` and embedded `<iframe src="./weights.html">`!
 export async function bootKinderaInBrowser() {
   if (window.__KINDERA_WEB_RUNTIME__) return window.__KINDERA_WEB_RUNTIME__;
@@ -165,6 +223,21 @@ export async function bootKinderaInBrowser() {
   };
 
   async function loadNpzBlobIntoRuntime(fileOrBlob, filename = "lily_checkpoint.npz", persistIdb = true) {
+    const memCheck = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
+    const sizeBytes = Number(fileOrBlob?.size || fileOrBlob?.byteLength || 0);
+    const neededGb = (sizeBytes * 1.6) / (1024 ** 3);
+    if (typeof window !== "undefined" && typeof window.confirm === "function") {
+      if (memCheck.lowMemory || (memCheck.heapFreeGb !== null && neededGb > memCheck.heapFreeGb)) {
+        const proceed = window.confirm(
+          `LOW MEMORY WARNING: ${memCheck.summary}.\n\n` +
+          `Loading ${filename} (${(sizeBytes / (1024 ** 2)).toFixed(0)} MB) requires ~${neededGb.toFixed(2)} GB of working browser memory and at least 8 GB of system RAM. Do not continue unless you have sufficient memory.\n\nProceed anyway?`
+        );
+        if (!proceed) {
+          updateHudPill();
+          return null;
+        }
+      }
+    }
     updateHudPill(`⏳ Loading ${filename}…`);
     const { tensors, shapes } = await loadNpzTensors(fileOrBlob, ({ loaded, total }) => {
       if (loaded % 8 === 0 || loaded === total) {
@@ -452,36 +525,68 @@ export async function bootKinderaInBrowser() {
 
   const isScannerIframe = window.parent !== window || /weights\.html/i.test(window.location.pathname);
 
-  // 4. Mount top-bar Pure-Browser Checkpoint Pill + Big Red Local Memory & CPU Warning Button (top-level page only)!
+  // 4. Mount top-bar Pure-Browser Checkpoint Pill + Procedural Memory-Aware Start Card (top-level page only)!
   const mountCheckpointToolbar = () => {
     if (isScannerIframe || document.getElementById("kw-ckpt-bar") || !document.body) return;
 
+    const memStatus = assessBrowserMemory({
+      gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0,
+    });
+
     const playOverlay = document.getElementById("yt-play-overlay");
-    if (playOverlay && !document.getElementById("kw-red-compute-card")) {
+    if (playOverlay && !document.getElementById("kw-compute-card")) {
       const oldBtn = document.getElementById("yt-play-btn");
       if (oldBtn) oldBtn.style.display = "none";
       const card = document.createElement("div");
-      card.id = "kw-red-compute-card";
-      card.style.cssText = [
-        "display:flex", "flex-direction:column", "align-items:center", "gap:12px",
-        "max-width:460px", "margin:16px", "padding:22px 24px", "border-radius:16px",
-        "background:rgba(15,6,10,0.93)", "border:2px solid #ef4444",
-        "box-shadow:0 0 42px rgba(239,68,68,0.45), 0 12px 32px rgba(0,0,0,0.78)",
-        "backdrop-filter:blur(10px)", "text-align:center",
-        "font:600 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace", "color:#fee2e2",
-      ].join(";");
-      card.innerHTML = `
-        <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#fca5a5">⚠️ Pure-Browser Neural Runtime</div>
-        <button id="kw-big-red-btn" type="button" style="cursor:pointer;width:100%;padding:15px 20px;border-radius:12px;border:2px solid #fecaca;background:linear-gradient(180deg,#ef4444 0%,#b91c1c 100%);color:#ffffff;font:800 14.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.03em;box-shadow:0 6px 24px rgba(239,68,68,0.55)">
-          🚨 LAUNCH IN-BROWSER BRAIN<br/>
-          <span style="font-size:11.5px;font-weight:700;color:#ffe4e6">Uses Local Memory (RAM) &amp; CPU / WebGPU</span>
-        </button>
-        <div style="font-size:11px;color:#fecdd3;opacity:0.92">
-          Runs Lily's transformer, online ΔW training, Sleep Consolidation, and Neural CT scanner directly inside this browser tab.
-        </div>
-      `;
+      card.id = "kw-compute-card";
+
+      if (memStatus.lowMemory) {
+        // LOUD warning ONLY when procedural check detects < 8 GB RAM or constrained browser heap!
+        card.style.cssText = [
+          "display:flex", "flex-direction:column", "align-items:center", "gap:12px",
+          "max-width:460px", "margin:16px", "padding:22px 24px", "border-radius:14px",
+          "background:rgba(24,10,12,0.95)", "border:2px solid #f59e0b",
+          "box-shadow:0 12px 36px rgba(0,0,0,0.78), 0 0 28px rgba(245,158,11,0.28)",
+          "backdrop-filter:blur(10px)", "text-align:center",
+          "font:500 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace", "color:#fef3c7",
+        ].join(";");
+        card.innerHTML = `
+          <div style="font-size:12px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#fbbf24">
+            ⚠️ Low Memory Detected (&lt; 8 GB Recommended)
+          </div>
+          <div style="font-size:12px;color:#fde68a;background:rgba(120,53,15,0.45);border:1px solid rgba(251,191,36,0.45);padding:8px 12px;border-radius:8px;width:100%">
+            <b>Detected:</b> ${memStatus.summary}<br/>
+            Do not use this if you do not have sufficient memory (8 GB+ RAM recommended). Running local weights may freeze or crash your browser tab.
+          </div>
+          <button id="kw-start-btn" type="button" style="cursor:pointer;width:100%;padding:11px 18px;border-radius:10px;border:1px solid rgba(251,191,36,0.65);background:rgba(146,64,14,0.65);color:#fef3c7;font:700 12.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace">
+            Continue Anyway (Low-Memory Device)
+          </button>
+        `;
+      } else {
+        // Calm, native dark-teal Kindera card when >= 8 GB memory is available (zero alarming virus-popup look!)
+        card.style.cssText = [
+          "display:flex", "flex-direction:column", "align-items:center", "gap:11px",
+          "max-width:430px", "margin:16px", "padding:20px 24px", "border-radius:14px",
+          "background:rgba(7,16,24,0.90)", "border:1px solid rgba(45,212,191,0.38)",
+          "box-shadow:0 14px 36px rgba(0,0,0,0.65)",
+          "backdrop-filter:blur(10px)", "text-align:center",
+          "font:500 12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace", "color:#cbd5e1",
+        ].join(";");
+        card.innerHTML = `
+          <button id="kw-start-btn" type="button" style="cursor:pointer;width:100%;padding:12px 18px;border-radius:10px;border:1px solid rgba(45,212,191,0.62);background:linear-gradient(180deg,rgba(13,148,136,0.42) 0%,rgba(15,118,110,0.32) 100%);color:#ecfeff;font:700 13.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em">
+            ▶ Start Kindera in Browser
+          </button>
+          <div style="font-size:11px;color:#94a3b8">
+            Runs locally in browser memory &amp; WebGPU. Do not use this if you do not have sufficient memory (8 GB+ RAM recommended).
+          </div>
+          <div style="font-size:10.2px;color:#5eead4;opacity:0.85">
+            Memory check: ${memStatus.summary} ✓
+          </div>
+        `;
+      }
+
       playOverlay.appendChild(card);
-      document.getElementById("kw-big-red-btn")?.addEventListener("click", (ev) => {
+      document.getElementById("kw-start-btn")?.addEventListener("click", (ev) => {
         ev.stopPropagation();
         if (oldBtn) oldBtn.click();
         else playOverlay.classList.add("dismissed");
@@ -494,14 +599,18 @@ export async function bootKinderaInBrowser() {
       "position:fixed", "top:8px", "left:10px", "z-index:9999",
       "display:flex", "align-items:center", "gap:6px", "flex-wrap:wrap",
       "padding:5px 10px", "border-radius:999px",
-      "background:rgba(7,16,24,0.90)", "border:1px solid rgba(239,68,68,0.55)",
+      "background:rgba(7,16,24,0.88)",
+      memStatus.lowMemory ? "border:1px solid rgba(245,158,11,0.75)" : "border:1px solid rgba(45,212,191,0.42)",
       "backdrop-filter:blur(8px)", "font:600 11px ui-monospace,Menlo,monospace",
       "color:#ccfbf1", "box-shadow:0 4px 18px rgba(0,0,0,0.45)",
     ].join(";");
+    const lowMemPill = memStatus.lowMemory
+      ? `<span style="padding:2px 8px;border-radius:999px;background:rgba(180,83,9,0.75);border:1px solid #fbbf24;color:#fef3c7;font-weight:700" title="Less than 8 GB RAM detected (${memStatus.summary}). Do not load large checkpoints without sufficient memory.">⚠️ Low RAM (&lt;8 GB)</span>`
+      : "";
     bar.innerHTML = `
-      <span style="padding:2px 8px;border-radius:999px;background:linear-gradient(180deg,#dc2626,#991b1b);border:1px solid #fca5a5;color:#fff;font-weight:800" title="This static web build runs neural inference and online training locally using your browser's RAM, CPU, and WebGPU">🔴 Uses Local RAM &amp; CPU</span>
-      <span id="kw-ckpt-label" title="Pure-Browser Selection Calculus WebGPU Runtime (zero Python/Node servers!)">⏳ Initializing…</span>
-      <label style="cursor:pointer;padding:2px 8px;border-radius:999px;background:rgba(20,184,166,0.25);border:1px solid #2dd4bf;color:#f0fdfa" title="Load or drag-and-drop any trained Lily .npz checkpoint (23M, 84M, 202M, 382M) into WebGPU + IndexedDB">
+      ${lowMemPill}
+      <span id="kw-ckpt-label" title="Pure-Browser Selection Calculus WebGPU Runtime (${memStatus.summary})">⏳ Initializing…</span>
+      <label style="cursor:pointer;padding:2px 8px;border-radius:999px;background:rgba(20,184,166,0.25);border:1px solid #2dd4bf;color:#f0fdfa" title="Load or drag-and-drop any trained Lily .npz checkpoint (23M, 84M, 202M, 382M) into WebGPU + IndexedDB (8 GB+ RAM recommended)">
         📂 Load .npz
         <input id="kw-ckpt-input" type="file" accept=".npz" style="display:none" />
       </label>
