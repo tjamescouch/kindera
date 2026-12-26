@@ -24,7 +24,7 @@ import { zorkPlayer } from "./games/zork-player.js";
 import { arenaPlayer, type ArenaGameKey } from "./games/arena-player.js";
 import { chatPlayer } from "./games/chat-player.js";
 import { corpusPlayer, VALID_CORPUS_MODES, type CorpusModeKey } from "./games/corpus-player.js";
-import { fetchAndBroadcastMechInterp, resetLiveWeightsToAnchor } from "./games/mech-bridge.js";
+import { fetchAndBroadcastMechInterp, resetLiveWeightsToAnchor, setImpactTrackingEnabled } from "./games/mech-bridge.js";
 import { DEFAULT_SYSTEM_PROMPT, getSystemPrompt, resetSystemPrompt, setSystemPrompt } from "./games/system-prompt-store.js";
 import {
   detectMacVoice,
@@ -590,6 +590,23 @@ export function startBodyServer(port: number): void {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         res.end(JSON.stringify(snapped || { ok: false }));
       })();
+      return;
+    }
+
+    if (url === "/mech/impact-tracking" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 4096) req.destroy(); });
+      req.on("end", async () => {
+        try {
+          const parsed = JSON.parse(body || "{}");
+          const snapped = await setImpactTrackingEnabled(Boolean(parsed.enabled), Boolean(parsed.reset_counters));
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify(snapped || { ok: false }));
+        } catch (err: unknown) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+        }
+      });
       return;
     }
 

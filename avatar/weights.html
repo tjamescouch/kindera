@@ -267,7 +267,8 @@
       <button class="btn active" id="btn-live-poll" title="Continuously refresh active slice while Lily thinks, speaks, and plays">⟳ Live Follow: ON</button>
       <button class="btn" id="btn-bg-play" title="Run or pause background neural game turns while watching the CT Scanner">▶ Background Play</button>
       <button class="btn" id="btn-refresh" title="Reload active tensor slice from live model RAM">↻ Reload</button>
-      <button class="btn" id="btn-reset-dw" title="Reset online ΔW weights back to Round-24 checkpoint anchor">↺ Reset ΔW</button>
+      <button class="btn" id="btn-ct-impact-toggle" title="Enable or disable live running ΔW norm, total weight norm, and energy impact tracking (off by default)">📊 Impact: Off</button>
+      <button class="btn" id="btn-reset-dw" title="Reset online ΔW weights back to checkpoint anchor">↺ Reset ΔW</button>
       <button class="btn amber" id="btn-expand-full" title="Toggle between split-screen alongside Lily and full-page CT workstation">⛶ Full Page</button>
       <a href="/" id="hdr-back-link" class="btn amber" title="Return to live voiced game & 3D avatar dashboard">← Game Dashboard</a>
     </div>
@@ -301,6 +302,15 @@
 
   <!-- Center Column: Interactive Axial CT Canvas -->
   <main id="center-pane">
+    <div id="ct-impact-bar" style="display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 12px;background:#06131c;border-bottom:1px solid rgba(45,212,191,.35);font-size:11px;color:#e2e8f0">
+      <b style="color:#5eead4">⚡ Running Training Impact:</b>
+      <span class="ctrl-grp" id="cti-delta">Δ ‖ΔW‖_F: 0.000000</span>
+      <span class="ctrl-grp" id="cti-wnorm">‖W‖_F: —</span>
+      <span class="ctrl-grp" id="cti-energy">Net Energy ‖ΔW‖²: 0.000e+0</span>
+      <span class="ctrl-grp" id="cti-path">Path Energy ∑‖δW‖²: 0.000e+0</span>
+      <span class="ctrl-grp" id="cti-rel">Shift: 0.00 ppm</span>
+      <span class="ctrl-grp" id="cti-srank">Stable Rank: 0.00</span>
+    </div>
     <div id="axial-bar">
       <div class="ctrl-grp">
         <span class="ctrl-lbl">MPR Plane</span>
@@ -2313,8 +2323,56 @@
 
   document.getElementById("btn-reset-dw").addEventListener("click", async () => {
     await fetch("/mech/reset", { method: "POST" });
+    await refreshCtImpactBar();
     await loadCatalog();
     await fetchActiveSlice({ resetCamera: false, autoWindow: true });
+  });
+
+  async function refreshCtImpactBar(mechPayload = null) {
+    try {
+      const m = mechPayload || await (await fetch("/mech/state")).json();
+      if (!m || !m.ok) return;
+      const btnI = document.getElementById("btn-ct-impact-toggle");
+      const barI = document.getElementById("ct-impact-bar");
+      const on = Boolean(m.impact_tracking_enabled);
+      if (btnI) {
+        btnI.dataset.enabled = on ? "1" : "0";
+        btnI.classList.toggle("active", on);
+        btnI.textContent = on ? "📊 Impact: On" : "📊 Impact: Off";
+      }
+      if (barI) {
+        if (on && m.impact_metrics) {
+          const im = m.impact_metrics;
+          barI.style.display = "flex";
+          const ds = Number(im.weight_norm_shift ?? 0);
+          document.getElementById("cti-delta").textContent = `Δ ‖ΔW‖_F: ${Number(im.running_delta_norm ?? 0).toFixed(6)}`;
+          document.getElementById("cti-wnorm").textContent = `‖W‖_F: ${Number(im.running_weight_norm ?? 0).toFixed(3)} (${ds >= 0 ? "+" : ""}${ds.toFixed(5)})`;
+          document.getElementById("cti-energy").textContent = `Net Energy ‖ΔW‖²: ${Number(im.running_net_energy ?? 0).toExponential(3)}`;
+          document.getElementById("cti-path").textContent = `Path Energy ∑‖δW‖²: ${Number(im.running_path_energy ?? 0).toExponential(3)} (∑‖δW‖=${Number(im.running_path_length ?? 0).toFixed(4)})`;
+          document.getElementById("cti-rel").textContent = `Shift: ${Number(im.relative_impact_ppm ?? 0).toFixed(2)} ppm (${Number(im.relative_impact_pct ?? 0).toFixed(5)}%)`;
+          document.getElementById("cti-srank").textContent = `Stable Rank: ${Number(im.delta_wo_stable_rank ?? 0).toFixed(2)}`;
+        } else {
+          barI.style.display = "none";
+        }
+      }
+    } catch {}
+  }
+
+  const btnCtImpact = document.getElementById("btn-ct-impact-toggle");
+  if (btnCtImpact) {
+    btnCtImpact.addEventListener("click", async () => {
+      const nextOn = btnCtImpact.dataset.enabled !== "1";
+      const r = await fetch("/mech/impact-tracking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: nextOn }),
+      });
+      if (r.ok) await refreshCtImpactBar(await r.json());
+    });
+  }
+  void refreshCtImpactBar();
+  window.addEventListener("message", (ev) => {
+    if (ev.data && ev.data.type === "kindera-mech-update") void refreshCtImpactBar();
   });
 
   // Neural Brush UI bindings
