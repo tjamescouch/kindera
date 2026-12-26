@@ -3230,7 +3230,7 @@ function setWorkspaceView(view) {
 
   if (ctTabActive) {
     if (ctFrame && !ctFrame.getAttribute("src")) {
-      ctFrame.setAttribute("src", "/weights?embed=1&v=" + Date.now());
+      ctFrame.setAttribute("src", "./weights.html?embed=1&v=" + Date.now());
     }
   } else if (ctxTabActive) {
     void refreshContextInspector();
