@@ -1,6 +1,6 @@
 {
   "schema": "kindera.web_engine_benchmark.v1",
-  "reproduce_command": "node results/benchmark_web_engine.mjs",
+  "reproduce_command": "node results/02-webgpu-engine-benchmarks/benchmark_web_engine.mjs",
   "environment": {
     "node": "v25.7.0",
     "platform": "darwin-arm64",
@@ -22,7 +22,7 @@
       "NL": 4
     },
     "calibrated_context_L": 256,
-    "init_ms": 93.882
+    "init_ms": 91.338
   },
   "wgsl_shader_inventory": {
     "source_sel": "web/sel/bpe_step.sel",
@@ -42,19 +42,19 @@
   },
   "measurements": {
     "posenc_horizon_calibration_ms": 0.0001,
-    "online_reinforce_update_ms": 25.166,
+    "online_reinforce_update_ms": 24.43,
     "target_option_logprob_before": -8.27359,
     "target_option_logprob_after": -8.1983,
     "online_delta_l2_norm": 0.012328,
-    "evicted_kv_distillation_ms": 654.127,
+    "evicted_kv_distillation_ms": 619.647,
     "evicted_kv_tokens_distilled": 57,
     "evicted_kv_nll_before": 8.4142,
     "evicted_kv_nll_after": 4.1523,
     "kv_cache_tokens_after_flush": 0,
     "npz_archive_bytes": 7496930,
-    "npz_export_ms": 18.411,
-    "npz_parse_ms": 1.29,
-    "npz_parse_throughput_mib_per_s": 5543.6,
+    "npz_export_ms": 18.775,
+    "npz_parse_ms": 1.275,
+    "npz_parse_throughput_mib_per_s": 5609,
     "parsed_tensor_count": 35
   }
 }
