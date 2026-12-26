@@ -28,6 +28,11 @@ import { applyGameRewardWeightUpdate, fetchAndBroadcastMechInterp } from "./mech
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
 export type ArenaGameKey =
+  | "preschool_animals"
+  | "preschool_colors"
+  | "preschool_foods"
+  | "preschool_things"
+  | "word_count"
   | "telephone"
   | "word_bag"
   | "synonyms_antonyms"
@@ -107,6 +112,7 @@ interface ArenaDaemonResponse {
   games_per_sec?: number;
   saved_new_trajectories?: number;
   target_text?: string;
+  auto_sleep_triggered?: boolean;
   error?: string;
 }
 
@@ -142,6 +148,16 @@ function publishAvatarMood(
 
 function gameTitle(key: ArenaGameKey): string {
   switch (key) {
+    case "preschool_animals":
+      return "PRESCHOOL SET: ANIMALS";
+    case "preschool_colors":
+      return "PRESCHOOL SET: COLORS & SHAPES";
+    case "preschool_foods":
+      return "PRESCHOOL SET: FOODS & FRUITS";
+    case "preschool_things":
+      return "PRESCHOOL SET: EVERYDAY THINGS";
+    case "word_count":
+      return "COUNTING: WORDS IN A SENTENCE";
     case "telephone":
       return "TELEPHONE: REPEAT AFTER ME";
     case "word_bag":
@@ -168,6 +184,23 @@ function gameTitle(key: ArenaGameKey): string {
 }
 
 function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Record<string, unknown>): string[] {
+  if (key.startsWith("preschool_")) {
+    const ch = Array.isArray(board.choices) ? (board.choices as string[]) : [];
+    return [
+      ...ch.map((w) => `${w} belongs in this set!`),
+      "!rung+ (Graduate Set Rung)",
+      "!rung0 (Easy 4-Choice Set)",
+    ];
+  }
+  if (key === "word_count") {
+    return [
+      "Count words!",
+      "count: Warm lanterns glowed beside the quiet harbor.",
+      "count: Two little rabbits hopped across the sunny meadow.",
+      "!rung+ (Longer Sentences)",
+      "!rung0 (Short 3-5 Word Sentences)",
+    ];
+  }
   if (key === "telephone") {
     return [
       "Repeat sentence!",
@@ -425,7 +458,7 @@ class ArenaGameController {
       }
     }
     if (!preserveAuto) {
-      this.setAutoPlay(false);
+      this.setAutoPlay(false, 600, false);
     }
     await this.ensureDaemon();
     const snap = await this.sendReq({ op: "start_match", game: gameKey });
@@ -443,7 +476,7 @@ class ArenaGameController {
     return this.start(this.state.gameKey, true);
   }
 
-  setAutoPlay(enabled: boolean, initialDelayMs = 600): ArenaGameState {
+  setAutoPlay(enabled: boolean, initialDelayMs = 600, emit = true): ArenaGameState {
     if (!enabled && this.zipping) {
       this.zipCancelRequested = true;
     }
@@ -470,7 +503,9 @@ class ArenaGameController {
         this.watchdogTimer.unref?.();
       }
     }
-    this.emitState();
+    if (emit) {
+      this.emitState();
+    }
     return this.state;
   }
 
@@ -622,6 +657,26 @@ class ArenaGameController {
                 { role: "assistant", content: "golden, mossy" },
                 { role: "user", content: prompt },
               ]
+            : this.state.gameKey === "word_count"
+            ? [
+                ...sysPrefix,
+                { role: "user", content: "Counting — how many words are in this sentence: \"Warm lanterns glowed beside the harbor.\"? State the exact word count clearly." },
+                { role: "assistant", content: "There are 6 words in that sentence!" },
+                { role: "user", content: "Counting — how many words are in this sentence: \"Two quiet owls rested.\"? State the exact word count clearly." },
+                { role: "assistant", content: "There are 4 words in that sentence!" },
+                ...threadedDialogue,
+                { role: "user", content: prompt },
+              ]
+            : this.state.gameKey.startsWith("preschool_")
+            ? [
+                ...sysPrefix,
+                { role: "user", content: "Animals Set: Name a word in the Animals set! Choices: rabbit, table, blue, cloud." },
+                { role: "assistant", content: "A rabbit is an animal!" },
+                { role: "user", content: "Colors Set: Name a word in the Colors set! Choices: green, puppy, spoon, river." },
+                { role: "assistant", content: "Green is a color!" },
+                ...threadedDialogue,
+                { role: "user", content: prompt },
+              ]
             : this.state.gameKey === "synonyms_antonyms"
             ? [
                 ...sysPrefix,
@@ -724,6 +779,25 @@ class ArenaGameController {
       }
       this.applyDaemonSnapshot(snap, stepKey);
       this.emitState();
+
+      if (snap.auto_sleep_triggered) {
+        bodyStream.publish({
+          type: "sleep",
+          sleeping: true,
+          auto: true,
+          reason: "arena_ring_eviction",
+          ts: new Date().toISOString(),
+        } as any);
+        setTimeout(() => {
+          bodyStream.publish({
+            type: "sleep",
+            sleeping: false,
+            auto: true,
+            reason: "arena_ring_eviction_consolidated",
+            ts: new Date().toISOString(),
+          } as any);
+        }, 750);
+      }
 
       const spk = snap.last_speaker || "narrator";
       const speech = snap.last_speech || "";

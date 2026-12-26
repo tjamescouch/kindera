@@ -23,6 +23,7 @@ import { bodyStream, type VoiceSpeaker } from "./body-stream.js";
 import { zorkPlayer } from "./games/zork-player.js";
 import { arenaPlayer, type ArenaGameKey } from "./games/arena-player.js";
 import { chatPlayer } from "./games/chat-player.js";
+import { corpusPlayer, VALID_CORPUS_MODES, type CorpusModeKey } from "./games/corpus-player.js";
 import { fetchAndBroadcastMechInterp, resetLiveWeightsToAnchor } from "./games/mech-bridge.js";
 import {
   detectMacVoice,
@@ -38,6 +39,11 @@ import { Logger } from "./logger.js";
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const SERVER_BOOT_ID = String(Date.now());
 const VALID_ARENA_MODES = new Set<ArenaGameKey>([
+  "preschool_animals",
+  "preschool_colors",
+  "preschool_foods",
+  "preschool_things",
+  "word_count",
   "telephone",
   "word_bag",
   "synonyms_antonyms",
@@ -50,13 +56,15 @@ const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   "truth_and_deception",
   "simple_negotiation",
 ]);
-let activeGameMode: "chat" | "zork" | ArenaGameKey = "chat";
+let activeGameMode: "chat" | "zork" | ArenaGameKey | CorpusModeKey = "chat";
 let forcedSleepActive = false;
 let forcedSleepWakeTimer: ReturnType<typeof setTimeout> | null = null;
 
 function currentGameState(): unknown {
   if (activeGameMode === "chat") return chatPlayer.getState();
-  return activeGameMode === "zork" ? zorkPlayer.getState() : arenaPlayer.getState();
+  if (activeGameMode === "zork") return zorkPlayer.getState();
+  if (VALID_CORPUS_MODES.has(activeGameMode as CorpusModeKey)) return corpusPlayer.getState();
+  return arenaPlayer.getState();
 }
 
 function avatarHtml(pageFile = "index.html"): string {
@@ -442,12 +450,19 @@ export function startBodyServer(port: number): void {
       req.on("data", (c: Buffer) => { body += c; if (body.length > 8192) req.destroy(); });
       req.on("end", async () => {
         try {
-          const { action, hint, mode, episodes, reward } = JSON.parse(body || "{}");
-          if (mode === "chat" || mode === "zork" || VALID_ARENA_MODES.has(mode as ArenaGameKey)) {
+          const { action, hint, mode, episodes, durationSec, reward } = JSON.parse(body || "{}");
+          if (
+            mode === "chat" ||
+            mode === "zork" ||
+            VALID_ARENA_MODES.has(mode as ArenaGameKey) ||
+            VALID_CORPUS_MODES.has(mode as CorpusModeKey)
+          ) {
             if (mode !== activeGameMode) {
-              zorkPlayer.setAutoPlay(false);
-              arenaPlayer.setAutoPlay(false);
-              activeGameMode = mode as "chat" | "zork" | ArenaGameKey;
+              // Quietly stop background auto-timers WITHOUT emitting stale Zork or old-game SSE frames!
+              zorkPlayer.setAutoPlay(false, false);
+              arenaPlayer.setAutoPlay(false, 600, false);
+              corpusPlayer.stop();
+              activeGameMode = mode as "chat" | "zork" | ArenaGameKey | CorpusModeKey;
             }
           }
 
@@ -491,10 +506,32 @@ export function startBodyServer(port: number): void {
             } else if (action === "step") {
               st = await zorkPlayer.step(typeof hint === "string" ? hint : undefined);
             } else if (action === "turbo") {
-              st = await zorkPlayer.turboZip(typeof episodes === "number" ? episodes : 25, true);
+              st = await zorkPlayer.turboZip(typeof episodes === "number" ? episodes : 500, true);
+            }
+          } else if (VALID_CORPUS_MODES.has(activeGameMode as CorpusModeKey)) {
+            const cKey = activeGameMode as CorpusModeKey;
+            const reqDur =
+              typeof durationSec === "number"
+                ? durationSec
+                : typeof episodes === "number"
+                  ? episodes
+                  : 30;
+            if (action === "switch" || action === "start" || action === "auto") {
+              st = await corpusPlayer.selectCorpus(cKey);
+            } else if (action === "step") {
+              st = await corpusPlayer.stepOnePassage(cKey);
+            } else if (action === "turbo" || action === "train_time") {
+              st = await corpusPlayer.trainForDuration(reqDur, cKey);
+            } else if (action === "pause" || action === "stop") {
+              st = corpusPlayer.stop();
+            } else if (action === "reset") {
+              corpusPlayer.stop();
+              st = await corpusPlayer.selectCorpus(cKey);
+            } else {
+              st = corpusPlayer.getState();
             }
           } else {
-            const arenaKey: ArenaGameKey = activeGameMode;
+            const arenaKey: ArenaGameKey = activeGameMode as ArenaGameKey;
             if (action === "start" || action === "reset") {
               st = await arenaPlayer.start(arenaKey, true);
             } else if (action === "switch") {
@@ -516,7 +553,7 @@ export function startBodyServer(port: number): void {
             } else if (action === "step") {
               st = await arenaPlayer.step(typeof hint === "string" ? hint : undefined);
             } else if (action === "turbo") {
-              st = await arenaPlayer.turboZip(typeof episodes === "number" ? episodes : 25, arenaKey, true);
+              st = await arenaPlayer.turboZip(typeof episodes === "number" ? episodes : 500, arenaKey, true);
             }
           }
           res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
