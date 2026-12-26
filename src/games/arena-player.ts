@@ -472,6 +472,7 @@ class ArenaGameController {
 
       let booted = false;
       lineReader.on("line", (line) => {
+        if (this.proc !== child) return;
         const trimmed = line.trim();
         if (!trimmed) return;
         try {
@@ -491,6 +492,7 @@ class ArenaGameController {
         if (!booted) reject(err);
       });
       child.on("close", () => {
+        if (this.proc !== child) return;
         this.proc = null;
         this.rl = null;
         const drained = this.pendingResolvers.splice(0);
