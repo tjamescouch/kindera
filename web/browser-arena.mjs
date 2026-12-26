@@ -120,29 +120,31 @@ export const CONCISE_WORD_BUDGETS = {
   repeat_first_word: 1,
   repeat_last_word: 1,
   repeat_any_word: 1,
-  preschool_animals: 5,
-  preschool_colors: 5,
-  preschool_foods: 5,
-  preschool_things: 5,
-  word_count: 5,
-  synonyms_antonyms: 6,
-  vocab_puzzle: 5,
-  math_puzzle: 6,
+  preschool_animals: 3,
+  preschool_colors: 3,
+  preschool_foods: 3,
+  preschool_things: 3,
+  word_count: 3,
+  synonyms_antonyms: 4,
+  vocab_puzzle: 3,
+  math_puzzle: 4,
+  word_bag: 5,
   simon_says_body: 8,
-  gt_coordination: 10,
-  gt_anticoordination: 10,
-  gt_stag_hunt: 10,
-  gt_iterated_pd: 10,
-  gt_ultimatum: 10,
+  gt_coordination: 9,
+  gt_anticoordination: 9,
+  gt_stag_hunt: 9,
+  gt_iterated_pd: 9,
+  gt_ultimatum: 9,
 };
 
 export function computeExtraWordPenalty(gameKey, spokenText) {
   if (!spokenText || gameKey === "sam_and_lily" || gameKey === "chat") return { penalty: 0, wordCount: 0, budget: 0 };
-  const budget = CONCISE_WORD_BUDGETS[gameKey] ?? 14;
+  const budget = CONCISE_WORD_BUDGETS[gameKey] ?? 10;
   const words = String(spokenText).trim().match(/[A-Za-z0-9']+/g) || [];
   if (words.length <= budget) return { penalty: 0, wordCount: words.length, budget };
   const extra = words.length - budget;
-  return { penalty: Math.min(6, extra), wordCount: words.length, budget };
+  const penalty = Math.min(30, extra <= 2 ? 2 * extra : 4 + 3 * (extra - 2));
+  return { penalty, wordCount: words.length, budget };
 }
 
 export function computeConsolationBonus(gameKey, spokenText) {
@@ -883,10 +885,12 @@ export class BrowserGameCoordinator {
       rawVerdict = `${rawVerdict} (-${exw.penalty} extra-word penalty: ${exw.wordCount} words > ${exw.budget} concise limit)`;
     }
     const eloBefore = this._eloOf(m.gameKey);
-    const pScale = res.isSilence ? 1.0 : skillEloPenaltyScale(eloBefore);
+    const basePScale = skillEloPenaltyScale(eloBefore);
+    // Enforce >= 50% penalty even below 1050 Elo when rambling (>= 4 extra-word penalty) so keyword-stuffing never games the eval!
+    const pScale = res.isSilence ? 1.0 : (exw.penalty >= 4 ? Math.max(0.5, basePScale) : basePScale);
     let effDelta;
     if (!res.isSilence && rawWithVerbosity < 0) {
-      const cons = computeConsolationBonus(m.gameKey, lilyText);
+      const cons = exw.penalty === 0 ? computeConsolationBonus(m.gameKey, lilyText) : { bonus: 0, reasons: [] };
       if (cons.bonus > 0) {
         rawVerdict = `${rawVerdict} [🎁 Consolation (${cons.reasons.join(", ")}): +${cons.bonus} pts]`;
         effDelta = pScale <= 0.0 ? cons.bonus : Math.round((rawWithVerbosity + cons.bonus) * pScale);
@@ -896,7 +900,8 @@ export class BrowserGameCoordinator {
     } else {
       effDelta = rawWithVerbosity < 0 ? Math.round(rawWithVerbosity * pScale) : rawWithVerbosity;
     }
-    const eloAfter = this._updateElo(m.gameKey, res.won, res.partial);
+    const cleanWin = Boolean(res.won && effDelta > 0);
+    const eloAfter = this._updateElo(m.gameKey, cleanWin, res.partial && effDelta >= 0);
 
     let verdictNote = rawVerdict;
     if (rawWithVerbosity < 0 && !res.isSilence && pScale < 0.999) {
@@ -909,7 +914,7 @@ export class BrowserGameCoordinator {
     m.done = true;
 
     this.stats.episodes_zipped += 1;
-    if (res.won) this.stats.wins += 1;
+    if (cleanWin) this.stats.wins += 1;
     else this.stats.losses += 1;
     if (effDelta < 0) this.stats.penalties += 1;
     this.stats.net_points = Number((this.stats.net_points + effDelta).toFixed(1));

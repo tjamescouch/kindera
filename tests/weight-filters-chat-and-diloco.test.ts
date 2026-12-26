@@ -157,4 +157,21 @@ test("Pure-Browser Direct Chat, Loaded .npz Free-Form Arena, Weight Filter Lab (
   });
   assert.equal(rollbackRes.ok, false);
   assert.equal(rollbackRes.canaryRolledBack, true);
+
+  // 5. Steeper progressive extra-word verbosity penalty wipes out false-positive keyword-stuffing wins (even at 800 Beginner Elo!)
+  const exPen = arenaMod.computeExtraWordPenalty("preschool_animals", "dog cat bird fish horse cow sheep goat pig duck");
+  assert.equal(exPen.budget, 3);
+  assert.ok(exPen.penalty >= 19, `expected steep >=19 verbosity penalty for 7 extra words, got ${exPen.penalty}`);
+
+  const coordRamble = new arenaMod.BrowserGameCoordinator(engine, {});
+  coordRamble.startArenaMatch("preschool_animals", false);
+  await coordRamble.stepArenaMatch("", false);
+  const tgtWord = coordRamble.currentMatch.scenario.targetUtterance;
+  const rambleSnap = await coordRamble.stepArenaMatch(`${tgtWord} plus nine extra rambling filler words right here today`, false);
+  assert.ok(rambleSnap.score_delta < 0, `expected net negative score on rambling keyword-stuffed answer even at Beginner Elo, got ${rambleSnap.score_delta}`);
+  assert.equal(coordRamble.stats.wins, 0);
+
+  // 6. Verify black hair luminance-desaturated shader is compiled into avatar/index.html
+  const idxHtml = readFileSync(join(rootDir, "avatar", "index.html"), "utf-8");
+  assert.ok(idxHtml.includes("kindera-black-hair-v1"));
 });
