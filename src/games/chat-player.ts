@@ -268,17 +268,19 @@ class DirectChatController {
       let lilyThought = "";
       if (globalCotEnabled) {
         try {
+          const cotMessages = apiMessages.map((m, idx) =>
+            idx === apiMessages.length - 1 && m.role === "user"
+              ? { role: "user", content: `${m.content} (Think quietly step by step in one short sentence to find the accurate answer.)` }
+              : m
+          );
           const cotResp = await fetch(`${bbtBaseUrl()}/chat/completions`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               model: "bigger-lily-202m",
-              messages: [
-                ...apiMessages,
-                { role: "user", content: "Think quietly step by step in one short sentence about how you want to answer." },
-              ],
-              temperature: 0.36,
-              top_p: 0.90,
+              messages: cotMessages,
+              temperature: 0.32,
+              top_p: 0.88,
               max_tokens: 26,
               stream: false,
             }),
@@ -290,12 +292,13 @@ class DirectChatController {
         } catch { /* fallback to direct reply */ }
       }
 
+      // Keep the real user question as the final user turn (no fake prior assistant turn that blocks repeating the right answer!)
       const finalMessages = lilyThought
-        ? [
-            ...apiMessages,
-            { role: "assistant", content: `(Thinking: ${lilyThought})` },
-            { role: "user", content: "Now speak your concise, natural reply directly to me." },
-          ]
+        ? apiMessages.map((m, idx) =>
+            idx === apiMessages.length - 1 && m.role === "user"
+              ? { role: "user", content: `${m.content} [Answer note: ${lilyThought}]` }
+              : m
+          )
         : apiMessages;
 
       const resp = await fetch(`${bbtBaseUrl()}/chat/completions`, {
@@ -304,8 +307,8 @@ class DirectChatController {
         body: JSON.stringify({
           model: "bigger-lily-202m",
           messages: finalMessages,
-          temperature: 0.72,
-          top_p: 0.92,
+          temperature: lilyThought ? 0.38 : 0.72,
+          top_p: lilyThought ? 0.88 : 0.92,
           max_tokens: 48,
           stream: false,
         }),

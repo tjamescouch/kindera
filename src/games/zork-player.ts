@@ -539,6 +539,13 @@ class ZorkGameController {
     let lilyThought = "";
     if (isGlobalCotEnabled()) {
       try {
+        const cotZorkMsgs = [
+          ...zorkHistoryMsgs.slice(0, -1),
+          {
+            role: "user",
+            content: `${promptForLily} (Think quietly step by step in one short sentence about which Zork move from [${optionsPreview}] works best.)`,
+          },
+        ];
         const cotResp = await fetch(`${baseUrl}/chat/completions`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -546,16 +553,10 @@ class ZorkGameController {
           body: JSON.stringify({
             model: "bigger-lily-202m",
             stream: false,
-            temperature: 0.34,
-            top_p: 0.90,
+            temperature: 0.32,
+            top_p: 0.88,
             max_tokens: 26,
-            messages: [
-              ...zorkHistoryMsgs,
-              {
-                role: "user",
-                content: `Think quietly step by step in one short sentence about which Zork move (${optionsPreview}) makes the most sense in ${room}.`,
-              },
-            ],
+            messages: cotZorkMsgs,
           }),
         });
         if (cotResp.ok) {
@@ -572,9 +573,8 @@ class ZorkGameController {
 
     const finalZorkMsgs = lilyThought
       ? [
-          ...zorkHistoryMsgs,
-          { role: "assistant", content: `(Thinking: ${lilyThought})` },
-          { role: "user", content: "Now speak your concise, cheerful Zork move sentence directly to me." },
+          ...zorkHistoryMsgs.slice(0, -1),
+          { role: "user", content: `${promptForLily} [Answer note: ${lilyThought}]` },
         ]
       : zorkHistoryMsgs;
 
@@ -587,8 +587,8 @@ class ZorkGameController {
         body: JSON.stringify({
           model: "bigger-lily-202m",
           stream: false,
-          temperature: 0.72,
-          top_p: 0.92,
+          temperature: lilyThought ? 0.38 : 0.72,
+          top_p: lilyThought ? 0.88 : 0.92,
           max_tokens: 44,
           messages: finalZorkMsgs,
         }),

@@ -1703,17 +1703,26 @@ export class KinderaBrowserEngine {
       const thought = `Cue: "${lastUser.slice(0, 68)}${lastUser.length > 68 ? "…" : ""}" -> plan concise spoken reply${budgetNote}.`;
       return { thought, reply };
     }
-    const thoughtMsgs = [
-      ...messages,
-      {
-        role: "system",
-        content: "Think step-by-step in one brief inner reasoning note before speaking aloud.",
-      },
-    ];
+    const baseMsgs = Array.isArray(messages) ? messages.map((m) => ({ ...m })) : [];
+    const appendToLastUser = (arr, suffix) => {
+      const out = arr.map((m) => ({ ...m }));
+      for (let i = out.length - 1; i >= 0; i--) {
+        if (out[i].role === "user") {
+          out[i].content = `${String(out[i].content || "").trim()} ${suffix}`.trim();
+          return out;
+        }
+      }
+      out.push({ role: "user", content: suffix.trim() });
+      return out;
+    };
+    const thoughtMsgs = appendToLastUser(
+      baseMsgs,
+      "(Think step by step in one brief sentence to find the exact right answer.)",
+    );
     let thought = (await this.generateReply(thoughtMsgs, {
       maxNewTokens: maxThoughtTokens,
-      temperature: Math.max(0.15, temperature * 0.85),
-      topP,
+      temperature: Math.max(0.15, Math.min(0.28, temperature * 0.65)),
+      topP: Math.min(topP, 0.88),
     })).trim();
     if (!thought) {
       thought = conciseBudget > 0
@@ -1721,16 +1730,17 @@ export class KinderaBrowserEngine {
         : "Formulate direct, natural response.";
     }
     const budgetCue = conciseBudget > 0
-      ? ` Now give ONLY your final spoken answer in at most ${conciseBudget} words.`
-      : " Now give ONLY your concise final spoken answer.";
-    const replyMsgs = [
-      ...messages,
-      {
-        role: "system",
-        content: `Inner Chain-of-Thought: ${thought}${budgetCue}`,
-      },
-    ];
-    const reply = await this.generateReply(replyMsgs, { maxNewTokens, temperature, topP });
+      ? `Reply in at most ${conciseBudget} words.`
+      : "Give the direct concise answer.";
+    const replyMsgs = appendToLastUser(
+      baseMsgs,
+      `[Answer note: ${thought}] ${budgetCue}`,
+    );
+    const reply = await this.generateReply(replyMsgs, {
+      maxNewTokens,
+      temperature: Math.max(0.15, Math.min(temperature, 0.30)),
+      topP: Math.min(topP, 0.88),
+    });
     return { thought, reply };
   }
 
