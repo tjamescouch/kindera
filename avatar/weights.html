@@ -259,6 +259,29 @@
     border: 1px solid var(--border-hi); border-radius: 4px;
     padding: 4px 7px; font: 11.5px var(--mono);
   }
+  /* Minimal Decluttered Default UI — advanced bells & whistles tucked behind ⚙️ Advanced */
+  body:not(.adv-open) .adv-only { display: none !important; }
+  body:not(.adv-open) .dicom-tr,
+  body:not(.adv-open) .dicom-bl,
+  body:not(.adv-open) #colorbar-wrap { display: none !important; }
+  body:not(.adv-open) .dicom-tl {
+    background: rgba(5, 10, 16, 0.72); border: 1px solid rgba(36, 75, 102, 0.45);
+    border-radius: 6px; margin: 8px; padding: 5px 9px;
+  }
+  body:not(.adv-open) #ov-numel,
+  body:not(.adv-open) #ov-note,
+  body:not(.adv-open) #ov-probe-norms { display: none; }
+  details.adv-drawer {
+    border-top: 1px solid var(--border); background: #050a10;
+  }
+  details.adv-drawer > summary {
+    padding: 9px 12px; cursor: pointer; font-size: 10.5px; font-weight: 700;
+    color: var(--muted); letter-spacing: .05em; text-transform: uppercase;
+    list-style: none; display: flex; justify-content: space-between; align-items: center;
+  }
+  details.adv-drawer > summary::-webkit-details-marker { display: none; }
+  details.adv-drawer > summary:hover { color: var(--text); background: #09131e; }
+  details.adv-drawer[open] > summary { color: var(--accent); border-bottom: 1px solid var(--border); }
 </style>
 </head>
 <body>
@@ -266,50 +289,51 @@
   <header>
     <div class="brand">
       <span style="font-size:16px">🩻</span>
-      <span>KINDERA NEURAL CT</span>
+      <span>WEIGHT SCANNER</span>
       <span class="brand-badge" id="hdr-model">Connecting…</span>
     </div>
     <div class="hdr-stats">
-      <span>Tensors: <b id="hdr-tensors">—</b></span>
-      <span>Total Weights: <b id="hdr-params">—</b></span>
-      <span>Arch: <b id="hdr-arch">—</b></span>
-      <span>Online ΔW Updates: <b id="hdr-updates" style="color:#6ee7b7">0</b></span>
-      <span id="hdr-live-pulse" style="color:#38bdf8;font-weight:700">● LIVE STREAM</span>
+      <span class="adv-only">Tensors: <b id="hdr-tensors">—</b></span>
+      <span>Weights: <b id="hdr-params">—</b></span>
+      <span class="adv-only">Arch: <b id="hdr-arch">—</b></span>
+      <span>Edits: <b id="hdr-updates" style="color:#6ee7b7">0</b></span>
+      <span class="adv-only" id="hdr-live-pulse" style="color:#38bdf8;font-weight:700">● LIVE STREAM</span>
     </div>
     <div class="hdr-actions">
-      <button class="btn active" id="btn-live-poll" title="Continuously refresh active slice while Lily thinks, speaks, and plays">⟳ Live Follow: ON</button>
-      <button class="btn" id="btn-bg-play" title="Run or pause background neural game turns while watching the CT Scanner">▶ Background Play</button>
+      <button class="btn adv-only active" id="btn-live-poll" title="Continuously refresh active slice while Lily thinks, speaks, and plays">⟳ Live Follow: ON</button>
+      <button class="btn adv-only" id="btn-bg-play" title="Run or pause background neural game turns while watching the CT Scanner">▶ Background Play</button>
       <button class="btn" id="btn-refresh" title="Reload active tensor slice from live model RAM">↻ Reload</button>
-      <button class="btn" id="btn-ct-impact-toggle" title="Enable or disable live running ΔW norm, total weight norm, and spectral energy tracking (off by default)">⚡ Energy &amp; Norm: Off</button>
-      <button class="btn" id="btn-reset-dw" title="Reset online ΔW weights back to checkpoint anchor">↺ Reset ΔW</button>
+      <button class="btn adv-only" id="btn-ct-impact-toggle" title="Enable or disable live running ΔW norm, total weight norm, and spectral energy tracking (off by default)">⚡ Energy &amp; Norm: Off</button>
+      <button class="btn" id="btn-reset-dw" title="Revert all edited &amp; filtered weights back to original checkpoint">↺ Revert All</button>
+      <button class="btn" id="btn-adv-toggle" title="Show or hide advanced radiology &amp; brush controls">⚙️ Advanced</button>
       <button class="btn amber" id="btn-expand-full" title="Toggle between split-screen alongside Lily and full-page CT workstation">⛶ Full Page</button>
-      <a href="/" id="hdr-back-link" class="btn amber" title="Return to live voiced game & 3D avatar dashboard">← Game Dashboard</a>
+      <a href="/" id="hdr-back-link" class="btn amber" title="Return to live voiced game & 3D avatar dashboard">← Dashboard</a>
     </div>
   </header>
 
   <!-- Left Column: CT Series & Tensor Stack -->
   <aside id="sidebar-left">
     <div class="sec-hdr">
-      <span>CT Series · Parameter Stack</span>
+      <span>Weight Tensors</span>
       <span id="list-count">—</span>
     </div>
     <div id="series-tabs">
       <button class="s-tab active" data-grp="all">All</button>
-      <button class="s-tab" data-grp="act" style="color:#fde68a;border-color:rgba(251,191,36,.4)">⚡ All Act</button>
-      <button class="s-tab" data-grp="act_resid">⚡ Resid</button>
-      <button class="s-tab" data-grp="act_attn">⚡ Attn Map</button>
-      <button class="s-tab" data-grp="act_ffn">⚡ FFN ReLU</button>
-      <button class="s-tab" data-grp="W2">FFN W2</button>
       <button class="s-tab" data-grp="W1">FFN W1</button>
-      <button class="s-tab" data-grp="Wq">Wq</button>
-      <button class="s-tab" data-grp="Wk">Wk</button>
-      <button class="s-tab" data-grp="Wv">Wv</button>
-      <button class="s-tab" data-grp="Wo">Wo</button>
-      <button class="s-tab" data-grp="bias">Biases</button>
+      <button class="s-tab" data-grp="W2">FFN W2</button>
+      <button class="s-tab" data-grp="Wq">Attn</button>
       <button class="s-tab" data-grp="io">Embed/Out</button>
-      <button class="s-tab" data-grp="dw">Live ΔW</button>
+      <button class="s-tab" data-grp="dw">Edited</button>
+      <button class="s-tab adv-only" data-grp="act" style="color:#fde68a;border-color:rgba(251,191,36,.4)">⚡ All Act</button>
+      <button class="s-tab adv-only" data-grp="act_resid">⚡ Resid</button>
+      <button class="s-tab adv-only" data-grp="act_attn">⚡ Attn Map</button>
+      <button class="s-tab adv-only" data-grp="act_ffn">⚡ FFN ReLU</button>
+      <button class="s-tab adv-only" data-grp="Wk">Wk</button>
+      <button class="s-tab adv-only" data-grp="Wv">Wv</button>
+      <button class="s-tab adv-only" data-grp="Wo">Wo</button>
+      <button class="s-tab adv-only" data-grp="bias">Biases</button>
     </div>
-    <input id="search-box" type="text" placeholder="Filter tensor (e.g. ffn23, attn5.Wo, out0)…" />
+    <input id="search-box" type="text" placeholder="Search tensor (e.g. ffn6, attn2, out0)…" />
     <div id="tensor-list"></div>
   </aside>
 
@@ -326,6 +350,23 @@
     </div>
     <div id="axial-bar">
       <div class="ctrl-grp">
+        <span class="ctrl-lbl">View</span>
+        <button class="btn active" data-viewmode="matrix" style="padding:2px 8px" title="2D weight matrix (click any weight to extract its sparse connections)">🩻 Matrix</button>
+        <button class="btn" data-viewmode="masked" style="padding:2px 8px" title="Hide all weights below threshold |W| < τ so only the sparse skeleton glows">✨ Sparsified</button>
+        <button class="btn" data-viewmode="graph" style="padding:2px 8px" title="Interactive extracted sparse neural network graph around clicked weight">🕸️ Sparse Network</button>
+      </div>
+
+      <div class="ctrl-grp">
+        <span class="ctrl-lbl" id="slice-axis-lbl">Layer</span>
+        <button class="btn" id="btn-z-prev" style="padding:1px 6px" title="Previous layer ([)">◀</button>
+        <input id="z-slider" type="range" min="0" max="10" step="1" value="10" style="width:94px" />
+        <button class="btn" id="btn-z-next" style="padding:1px 6px" title="Next layer (])">▶</button>
+        <b id="z-lbl" style="min-width:46px;text-align:center;color:#7dd3fc">—</b>
+      </div>
+
+      <button class="btn" id="btn-fit" style="padding:2px 8px" title="Fit matrix in viewport">Fit</button>
+
+      <div class="ctrl-grp adv-only">
         <span class="ctrl-lbl">MPR Plane</span>
         <button class="btn active" data-plane="axial" style="padding:2px 7px" title="Axial XY slice (Rows × Cols at Layer Z)">Axial XY</button>
         <button class="btn" data-plane="coronal" style="padding:2px 7px" title="Coronal ZY reformat (24 Layers × Output Rows at Col X)">Coronal ZY</button>
@@ -333,48 +374,39 @@
         <button class="btn" data-plane="tri" style="padding:2px 7px" title="Synchronized 3-Pane Axial + Coronal + Sagittal Multiplanar Reformat">⊞ Tri-MPR</button>
       </div>
 
-      <div class="ctrl-grp">
-        <span class="ctrl-lbl" id="slice-axis-lbl">Axial Z</span>
-        <button class="btn" id="btn-z-prev" style="padding:1px 6px" title="Previous slice ([)">◀</button>
-        <input id="z-slider" type="range" min="0" max="10" step="1" value="10" style="width:104px" />
-        <button class="btn" id="btn-z-next" style="padding:1px 6px" title="Next slice (])">▶</button>
-        <b id="z-lbl" style="min-width:50px;text-align:center;color:#7dd3fc">—</b>
-      </div>
+      <button class="btn adv-only" id="btn-axial-impact-toggle" style="padding:2px 8px;border-color:rgba(94,234,212,.45);color:#99f6e4">⚡ Energy &amp; Norm: Off</button>
 
-      <button class="btn" id="btn-axial-impact-toggle" style="padding:2px 8px;border-color:rgba(94,234,212,.45);color:#99f6e4" title="Enable or disable live running ΔW norm, total weight norm, and spectral energy tracking (off by default)">⚡ Energy &amp; Norm: Off</button>
-
-      <div class="ctrl-grp" id="head-grp" style="opacity:.45">
+      <div class="ctrl-grp adv-only" id="head-grp" style="opacity:.45">
         <span class="ctrl-lbl">Head</span>
         <button class="btn" id="btn-head-all" style="padding:1px 6px">All</button>
         <input id="head-slider" type="range" min="-1" max="31" step="1" value="-1" style="width:88px" />
         <b id="head-lbl" style="min-width:42px;text-align:center">Mosaic</b>
       </div>
 
-      <div class="ctrl-grp">
+      <div class="ctrl-grp adv-only">
         <span class="ctrl-lbl">Signal</span>
-        <button class="btn active" id="btn-mode-w" style="padding:2px 7px">W (Weights)</button>
-        <button class="btn" id="btn-mode-dw" style="padding:2px 7px">ΔW (Plasticity)</button>
+        <button class="btn active" id="btn-mode-w" style="padding:2px 7px">W</button>
+        <button class="btn" id="btn-mode-dw" style="padding:2px 7px">ΔW</button>
       </div>
 
-      <div class="ctrl-grp">
+      <div class="ctrl-grp adv-only">
         <span class="ctrl-lbl">Res</span>
-        <button class="btn active" data-stride="1" style="padding:2px 7px" title="100% full-resolution IEEE-754 float32 matrix">1:1 Full</button>
-        <button class="btn" data-stride="2" style="padding:2px 7px" title="2× strided fast preview">2×</button>
-        <button class="btn" data-stride="4" style="padding:2px 7px" title="4× strided overview">4×</button>
+        <button class="btn active" data-stride="1" style="padding:2px 7px">1:1</button>
+        <button class="btn" data-stride="2" style="padding:2px 7px">2×</button>
+        <button class="btn" data-stride="4" style="padding:2px 7px">4×</button>
       </div>
 
-      <div class="ctrl-grp">
-        <span class="ctrl-lbl">Edit</span>
-        <button class="btn active" data-tool="pan" style="padding:2px 7px" title="Pan viewport or click any weight cell to connect the dots (P)">🖐 Pan</button>
-        <button class="btn" data-tool="connect" style="padding:2px 7px" title="Click or scrub any weight cell to connect the dots across co-activated synapses (C)">🕸️ Connect</button>
-        <button class="btn" data-tool="excite" style="padding:2px 7px" title="Paint excitatory (+Δ) stimulus onto weights or activations (E)">➕ Excite</button>
-        <button class="btn" data-tool="inhibit" style="padding:2px 7px" title="Paint inhibitory (−Δ) suppression onto weights or activations (I)">➖ Inhibit</button>
+      <div class="ctrl-grp adv-only">
+        <span class="ctrl-lbl">Tool</span>
+        <button class="btn active" data-tool="pan" style="padding:2px 7px">🖐 Pan</button>
+        <button class="btn" data-tool="connect" style="padding:2px 7px">🕸️ Connect</button>
+        <button class="btn" data-tool="excite" style="padding:2px 7px">➕ Excite</button>
+        <button class="btn" data-tool="inhibit" style="padding:2px 7px">➖ Inhibit</button>
       </div>
 
-      <div class="ctrl-grp">
-        <button class="btn" id="btn-fit" style="padding:2px 7px" title="Fit entire matrix in viewport">Fit</button>
-        <button class="btn" id="btn-1to1" style="padding:2px 7px" title="Exact 1 screen pixel = 1 weight float">1px=1w</button>
-        <button class="btn" id="btn-wheel-mode" style="padding:2px 7px" title="Toggle mouse wheel between axial Z-slice scrolling and zoom">🖱 Wheel: Z-Slice</button>
+      <div class="ctrl-grp adv-only">
+        <button class="btn" id="btn-1to1" style="padding:2px 7px">1px=1w</button>
+        <button class="btn" id="btn-wheel-mode" style="padding:2px 7px">🖱 Wheel: Z-Slice</button>
       </div>
     </div>
 
@@ -409,181 +441,190 @@
     </div>
   </main>
 
-  <!-- Right Column: Neural Brush, CT Windowing (WW / WL), Histogram & Voxel Loupe -->
+  <!-- Right Column: Clean 2-Card Layout (Sparse Network + Photo Filters), with Advanced Tools Collapsed -->
   <aside id="sidebar-right">
-    <div class="sec-hdr" style="color:#a7f3d0">
-      <span>✎ Neural Brush · Excite / Inhibit</span>
-      <button class="btn" id="btn-revert-tensor" style="padding:1px 6px;font-size:10px" title="Revert active tensor back to original checkpoint weights">↺ Revert</button>
+    <div class="sec-hdr" style="color:#fde68a">
+      <span>🕸️ Sparse Network Extractor</span>
+      <button class="btn" id="btn-clear-dots" style="padding:1px 6px;font-size:10px" title="Clear extracted network (Esc)">✕ Clear</button>
     </div>
-    <div class="r-block" style="background:rgba(8,18,27,.72)">
-      <div style="display:grid;grid-template-columns:1fr 1.15fr 1.1fr 1.1fr;gap:4px;margin-bottom:9px">
-        <button class="btn active" data-tool="pan" style="justify-content:center;padding:4px 5px">🖐 Pan</button>
-        <button class="btn" data-tool="connect" style="justify-content:center;padding:4px 5px">🕸️ Dots</button>
-        <button class="btn" data-tool="excite" style="justify-content:center;padding:4px 5px">➕ Excite</button>
-        <button class="btn" data-tool="inhibit" style="justify-content:center;padding:4px 5px">➖ Inhibit</button>
-      </div>
-
-      <div class="wl-row">
-        <div class="wl-top">
-          <span>Brush Radius (<b>px</b>)</span>
-          <input id="brush-rad-num" class="wl-num" type="number" min="1" max="256" step="1" value="28" style="width:78px" />
-        </div>
-        <input id="brush-rad-slider" type="range" min="1" max="256" step="1" value="28" />
-      </div>
-
+    <div class="r-block" style="background:rgba(10,16,24,.88)">
       <div class="wl-row" style="margin-bottom:7px">
         <div class="wl-top">
-          <span>Intensity (<b id="brush-delta-lbl" style="color:#6ee7b7">+0.45σ</b>)</span>
-          <input id="brush-int-num" class="wl-num" type="number" min="0.02" max="3.00" step="0.05" value="0.45" style="width:78px" />
+          <span style="font-size:10.5px;color:var(--muted)">Threshold <b id="sparse-tau-lbl" style="color:#fde68a">|W| ≥ 2.0σ</b></span>
+          <span id="sparse-pct-lbl" style="font-size:10px;color:#7dd3fc">—</span>
         </div>
-        <input id="brush-int-slider" type="range" min="2" max="300" step="1" value="45" />
+        <input id="sparse-tau-slider" type="range" min="80" max="420" step="10" value="200" />
       </div>
-
-      <div style="display:flex;gap:6px;align-items:center;justify-content:space-between">
-        <select id="brush-falloff" class="sel" style="flex:1;padding:3px 6px;font-size:10.8px">
-          <option value="smooth">🟢 Smooth Dome Falloff</option>
-          <option value="hard">⚪ Uniform Hard Disc</option>
-        </select>
-        <span id="brush-edit-badge" style="font-size:10px;color:var(--muted);white-space:nowrap">‖ΔW‖₂: 0.0000</span>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:7px;flex-wrap:wrap">
+        <label style="display:flex;align-items:center;gap:4px;font-size:10.5px;cursor:pointer;color:#bae6fd" title="Hide sub-threshold background weights on the matrix when a weight is clicked">
+          <input type="checkbox" id="sparse-mask-chk" checked /> Mask &lt; τ
+        </label>
+        <label style="display:flex;align-items:center;gap:4px;font-size:10.5px;cursor:pointer;color:#c4b5fd" title="Include 2nd-hop connected synapses above threshold">
+          <input type="checkbox" id="dots-2hop-chk" checked /> 2-Hop
+        </label>
+        <span style="font-size:10px;color:var(--muted)">Cap <b id="dots-k-lbl">10</b></span>
+        <input id="dots-k-slider" type="range" min="4" max="24" step="1" value="10" style="width:54px" />
       </div>
-      <div style="font-size:9.8px;color:var(--muted);margin-top:5px">
-        Keys: <b>C</b> Connect Dots · <b>E</b> Excite · <b>I</b> Inhibit · <b>P</b> Pan · <b>Click</b> matrix cell traces circuit
+      <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:5px;margin-bottom:7px">
+        <button class="btn" id="btn-open-sparse-graph" style="justify-content:center;padding:4px 6px;border-color:rgba(56,189,248,.5);color:#7dd3fc">🕸️ Show Sparse Graph</button>
+        <button class="btn" id="btn-prune-to-tau" style="justify-content:center;padding:4px 6px;border-color:rgba(251,191,36,.45);color:#fde68a" title="Zero out weak weights below threshold in the live model">✂️ Prune Model</button>
       </div>
+      <div id="dots-summary" style="font-size:10.5px;color:var(--muted);margin-bottom:5px;line-height:1.42">
+        Click any weight on the matrix to extract its connected sparse subnetwork above <b>|W| ≥ τ</b>.
+      </div>
+      <div id="dots-tokens-box" style="font-size:10px;margin-bottom:5px;line-height:1.45"></div>
+      <div id="dots-node-list" style="max-height:142px;overflow-y:auto"></div>
     </div>
 
     <div class="sec-hdr" style="color:#c4b5fd">
-      <span>🎛️ Weight Filter Lab · Sharpen / Dull</span>
-      <button class="btn" id="btn-revert-all-filters" style="padding:1px 6px;font-size:10px" title="Revert all filtered &amp; edited tensors back to exact checkpoint weights">↺ All</button>
+      <span>🎛️ Photo Filters (Live Weights)</span>
+      <button class="btn" id="btn-revert-all-filters" style="padding:1px 6px;font-size:10px" title="Revert all filtered &amp; edited tensors back to exact checkpoint weights">↺ Revert</button>
     </div>
     <div class="r-block" style="background:rgba(13,15,28,.84)">
       <div style="display:flex;gap:5px;margin-bottom:6px">
-        <select id="wf-family" class="sel" style="flex:1.35;padding:3px 6px;font-size:10.8px" title="Choose mathematical weight filter">
-          <option value="contrast">⚡ Power-Law Contrast (|w|^γ)</option>
-          <option value="spectral">🌈 Spectral SVD Modes (Principal)</option>
-          <option value="spatial">🩻 2D Unsharp / Gaussian Blur</option>
-          <option value="threshold">✂️ Soft-Threshold Sparsity Gate</option>
+        <select id="wf-family" class="sel" style="flex:1.45;padding:4px 6px;font-size:10.8px" title="Choose photo-editing or spectral filter to apply directly to live neural weights">
+          <option value="contrast">Contrast (S-Curve)</option>
+          <option value="spatial">Sharpen / Gaussian Blur</option>
+          <option value="edge_sobel">Edge Detect · Sobel</option>
+          <option value="edge_laplacian">Edge Detect · Laplacian</option>
+          <option value="emboss">Emboss Relief</option>
+          <option value="posterize">Posterize (Quantize)</option>
+          <option value="median_denoise">Median Denoise (3×3)</option>
+          <option value="exposure">Exposure (EV Gain)</option>
+          <option value="invert">Invert (Photo Negative)</option>
+          <option value="threshold">Sparsify Gate</option>
+          <option value="spectral">Spectral SVD Rank</option>
         </select>
-        <select id="wf-scope" class="sel" style="flex:1;padding:3px 6px;font-size:10.8px" title="Which weights to filter">
-          <option value="tensor">Active Tensor</option>
-          <option value="layer">Active Layer</option>
-          <option value="all_ffn">All FFN Layers</option>
-          <option value="all_attn">All Attn Layers</option>
+        <select id="wf-scope" class="sel" style="flex:0.95;padding:4px 6px;font-size:10.8px" title="Which weights to filter">
+          <option value="tensor">This Tensor</option>
+          <option value="layer">This Layer</option>
+          <option value="all_ffn">All FFN</option>
+          <option value="all_attn">All Attn</option>
         </select>
       </div>
       <div class="wl-row" style="margin-bottom:6px">
         <div class="wl-top">
-          <span style="font-size:10.5px">Dull ◀ <b id="wf-str-lbl" style="color:#c4b5fd">+0.45 Sharpen</b> ▶</span>
-          <label style="display:flex;align-items:center;gap:3px;font-size:10px;cursor:pointer;color:#a7f3d0" title="Rescale post-filter tensor to preserve exact Frobenius norm ‖W‖_F so logits don't explode">
-            <input type="checkbox" id="wf-norm-chk" checked /> Keep ‖W‖_F
+          <span style="font-size:10.5px">Amount: <b id="wf-str-lbl" style="color:#c4b5fd">+0.45</b></span>
+          <label style="display:flex;align-items:center;gap:3px;font-size:10px;cursor:pointer;color:#a7f3d0" title="Rescale post-filter tensor to preserve Frobenius norm ‖W‖_F so output logits stay calibrated">
+            <input type="checkbox" id="wf-norm-chk" checked /> Keep ‖W‖
           </label>
         </div>
         <input id="wf-str-slider" type="range" min="-100" max="100" step="5" value="45" />
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:5px">
-        <button class="btn" id="btn-wf-dull" style="justify-content:center;padding:4px 5px;border-color:rgba(251,191,36,.45);color:#fde68a">🌫️ Dull -0.45</button>
-        <button class="btn" id="btn-wf-sharpen" style="justify-content:center;padding:4px 5px;border-color:rgba(167,139,250,.55);color:#ddd6fe">🔪 Sharp +0.45</button>
-        <button class="btn active" id="btn-wf-apply" style="justify-content:center;padding:4px 5px">⚡ Apply</button>
+        <button class="btn" id="btn-wf-dull" style="justify-content:center;padding:4px 5px;border-color:rgba(251,191,36,.45);color:#fde68a">−0.45</button>
+        <button class="btn" id="btn-wf-sharpen" style="justify-content:center;padding:4px 5px;border-color:rgba(167,139,250,.55);color:#ddd6fe">+0.45</button>
+        <button class="btn active" id="btn-wf-apply" style="justify-content:center;padding:4px 5px">Apply Filter</button>
       </div>
       <div id="wf-readout" style="font-size:10px;color:var(--muted);margin-top:6px;line-height:1.4">
-        Sharpen amplifies dominant circuits &amp; sparsity; Dull smooths peaks toward uniform magnitude.
+        Apply any photo filter to live weights, then switch to <b>Game</b> to hear the effect on Lily.
       </div>
     </div>
 
-    <div class="sec-hdr" style="color:#fde68a">
-      <span>🕸️ Connect-the-Dots · Circuit Trace</span>
-      <button class="btn" id="btn-clear-dots" style="padding:1px 6px;font-size:10px" title="Clear pinned circuit constellation (Esc)">✕ Clear</button>
-    </div>
-    <div class="r-block" style="background:rgba(12,18,26,.82)">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
-        <span style="font-size:10.5px;color:var(--muted)">Top-<b id="dots-k-lbl" style="color:#fde68a">8</b> Synapses</span>
-        <input id="dots-k-slider" type="range" min="3" max="20" step="1" value="8" style="flex:1" />
-        <label style="display:flex;align-items:center;gap:3px;font-size:10.5px;cursor:pointer;color:#bae6fd" title="Draw 2nd-hop cross-synapse & cosine-twin bridges">
-          <input type="checkbox" id="dots-2hop-chk" checked /> 2-Hop Web
-        </label>
-      </div>
-      <div id="dots-summary" style="font-size:10.5px;color:var(--muted);margin-bottom:5px">
-        Click any weight cell on the matrix to connect its strongest fan-in, fan-out, and 2-hop co-activated synapses.
-      </div>
-      <div id="dots-node-list" style="max-height:132px;overflow-y:auto"></div>
-    </div>
-
-    <div class="sec-hdr">
-      <span>CT Windowing · Width &amp; Level</span>
-      <button class="btn" id="btn-zero-wl" style="padding:1px 6px;font-size:10px">WL = 0</button>
-    </div>
-    <div class="r-block">
-      <div class="wl-row">
-        <div class="wl-top">
-          <span>Window Level (<b>WL</b> / Center)</span>
-          <input id="wl-num" class="wl-num" type="number" step="0.0001" value="0" />
+    <details class="adv-drawer" id="adv-tools-drawer">
+      <summary><span>⚙️ More Tools (Brush, Contrast Window, Loupe)</span><span>▾</span></summary>
+      <div>
+        <div class="sec-hdr" style="color:#a7f3d0">
+          <span>✎ Neural Brush · Excite / Inhibit</span>
+          <button class="btn" id="btn-revert-tensor" style="padding:1px 6px;font-size:10px">↺ Tensor</button>
         </div>
-        <input id="wl-slider" type="range" min="-1000" max="1000" step="1" value="0" />
-      </div>
-
-      <div class="wl-row" style="margin-bottom:6px">
-        <div class="wl-top">
-          <span>Window Width (<b>WW</b> / Contrast)</span>
-          <input id="ww-num" class="wl-num" type="number" step="0.0001" min="0.0000001" value="0.12" />
+        <div class="r-block" style="background:rgba(8,18,27,.72)">
+          <div style="display:grid;grid-template-columns:1fr 1.15fr 1.1fr 1.1fr;gap:4px;margin-bottom:9px">
+            <button class="btn active" data-tool="pan" style="justify-content:center;padding:4px 5px">🖐 Pan</button>
+            <button class="btn" data-tool="connect" style="justify-content:center;padding:4px 5px">🕸️ Dots</button>
+            <button class="btn" data-tool="excite" style="justify-content:center;padding:4px 5px">➕ Excite</button>
+            <button class="btn" data-tool="inhibit" style="justify-content:center;padding:4px 5px">➖ Inhibit</button>
+          </div>
+          <div class="wl-row">
+            <div class="wl-top">
+              <span>Brush Radius (<b>px</b>)</span>
+              <input id="brush-rad-num" class="wl-num" type="number" min="1" max="256" step="1" value="28" style="width:78px" />
+            </div>
+            <input id="brush-rad-slider" type="range" min="1" max="256" step="1" value="28" />
+          </div>
+          <div class="wl-row" style="margin-bottom:7px">
+            <div class="wl-top">
+              <span>Intensity (<b id="brush-delta-lbl" style="color:#6ee7b7">+0.45σ</b>)</span>
+              <input id="brush-int-num" class="wl-num" type="number" min="0.02" max="3.00" step="0.05" value="0.45" style="width:78px" />
+            </div>
+            <input id="brush-int-slider" type="range" min="2" max="300" step="1" value="45" />
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;justify-content:space-between">
+            <select id="brush-falloff" class="sel" style="flex:1;padding:3px 6px;font-size:10.8px">
+              <option value="smooth">🟢 Smooth Dome Falloff</option>
+              <option value="hard">⚪ Uniform Hard Disc</option>
+            </select>
+            <span id="brush-edit-badge" style="font-size:10px;color:var(--muted);white-space:nowrap">‖ΔW‖₂: 0.0000</span>
+          </div>
         </div>
-        <input id="ww-slider" type="range" min="0" max="1000" step="1" value="650" />
-      </div>
 
-      <div class="ctrl-lbl" style="margin-top:8px">Radiology Window Presets</div>
-      <div class="preset-grid">
-        <button class="btn" data-preset="auto3">🧠 Standard (±3σ)</button>
-        <button class="btn" data-preset="core1">🩻 Soft Core (±1σ)</button>
-        <button class="btn" data-preset="micro">🔬 Micro (±0.15σ)</button>
-        <button class="btn" data-preset="full">🦴 Outliers (±Max)</button>
-        <button class="btn" data-preset="pos">➕ Excitatory [0..+3σ]</button>
-        <button class="btn" data-preset="neg">➖ Inhibitory [-3σ..0]</button>
-      </div>
-
-      <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
-        <div style="flex:1">
-          <div class="ctrl-lbl" style="margin-bottom:3px">Transfer LUT Palette</div>
-          <select id="lut-select" class="sel">
-            <option value="ct">🩻 CT Grayscale (Hounsfield)</option>
-            <option value="diverging" selected>💠 Diverging Cyan–Black–Amber</option>
-            <option value="plasticity">🧬 Plasticity Crimson–Black–Emerald</option>
-            <option value="magma">🔥 Thermal Magma</option>
-          </select>
+        <div class="sec-hdr">
+          <span>Display Windowing · Width &amp; Level</span>
+          <button class="btn" id="btn-zero-wl" style="padding:1px 6px;font-size:10px">WL = 0</button>
         </div>
-        <label style="display:flex;align-items:center;gap:4px;padding-top:15px;cursor:pointer;font-size:11px">
-          <input type="checkbox" id="lut-invert" /> Invert
-        </label>
-      </div>
-    </div>
+        <div class="r-block">
+          <div class="wl-row">
+            <div class="wl-top">
+              <span>Window Level (<b>WL</b>)</span>
+              <input id="wl-num" class="wl-num" type="number" step="0.0001" value="0" />
+            </div>
+            <input id="wl-slider" type="range" min="-1000" max="1000" step="1" value="0" />
+          </div>
+          <div class="wl-row" style="margin-bottom:6px">
+            <div class="wl-top">
+              <span>Window Width (<b>WW</b>)</span>
+              <input id="ww-num" class="wl-num" type="number" step="0.0001" min="0.0000001" value="0.12" />
+            </div>
+            <input id="ww-slider" type="range" min="0" max="1000" step="1" value="650" />
+          </div>
+          <div class="preset-grid">
+            <button class="btn" data-preset="auto3">±3σ</button>
+            <button class="btn" data-preset="core1">±1σ</button>
+            <button class="btn" data-preset="micro">±0.15σ</button>
+            <button class="btn" data-preset="full">±Max</button>
+            <button class="btn" data-preset="pos">+Excite</button>
+            <button class="btn" data-preset="neg">−Inhibit</button>
+          </div>
+          <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
+            <div style="flex:1">
+              <div class="ctrl-lbl" style="margin-bottom:3px">Colormap</div>
+              <select id="lut-select" class="sel">
+                <option value="ct">Grayscale</option>
+                <option value="diverging" selected>Diverging Cyan–Amber</option>
+                <option value="plasticity">Crimson–Emerald</option>
+                <option value="magma">Thermal Magma</option>
+              </select>
+            </div>
+            <label style="display:flex;align-items:center;gap:4px;padding-top:15px;cursor:pointer;font-size:11px">
+              <input type="checkbox" id="lut-invert" /> Invert
+            </label>
+          </div>
+        </div>
 
-    <div class="sec-hdr">
-      <span>Weight Intensity Histogram</span>
-      <span id="hist-range-lbl" style="font-size:10px;text-transform:none">drag to shift WL</span>
-    </div>
-    <div class="r-block">
-      <canvas id="hist-cv" width="298" height="104"></canvas>
-      <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:4px">
-        <span id="hist-min-lbl">-0.20</span>
-        <span>Shaded = Active [WL − WW/2, WL + WW/2]</span>
-        <span id="hist-max-lbl">+0.20</span>
-      </div>
-    </div>
-
-    <div class="sec-hdr">
-      <span>15×15 Voxel Magnifier &amp; Row Trace</span>
-    </div>
-    <div class="r-block">
-      <div id="loupe-wrap">
-        <canvas id="loupe-cv" width="120" height="120"></canvas>
-        <div id="loupe-info">
-          <div>Row (out): <b id="lp-r">—</b></div>
-          <div>Col (in): <b id="lp-c">—</b></div>
-          <div>Float32: <b id="lp-v" style="color:#fde68a">—</b></div>
-          <div>HU norm: <b id="lp-u">—</b></div>
-          <div>z-score: <b id="lp-z">—</b></div>
+        <div class="sec-hdr">
+          <span>Histogram &amp; 15×15 Voxel Loupe</span>
+          <span id="hist-range-lbl" style="font-size:10px;text-transform:none"></span>
+        </div>
+        <div class="r-block">
+          <canvas id="hist-cv" width="298" height="90"></canvas>
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin:3px 0 8px">
+            <span id="hist-min-lbl">-0.20</span>
+            <span id="hist-max-lbl">+0.20</span>
+          </div>
+          <div id="loupe-wrap">
+            <canvas id="loupe-cv" width="108" height="108"></canvas>
+            <div id="loupe-info">
+              <div>Row: <b id="lp-r">—</b></div>
+              <div>Col: <b id="lp-c">—</b></div>
+              <div>Val: <b id="lp-v" style="color:#fde68a">—</b></div>
+              <div>HU: <b id="lp-u">—</b></div>
+              <div>z: <b id="lp-z">—</b></div>
+            </div>
+          </div>
+          <canvas id="profile-cv" width="298" height="64"></canvas>
         </div>
       </div>
-      <div class="ctrl-lbl" style="margin-top:9px">1D Row Cross-Section Oscilloscope (W[row, :])</div>
-      <canvas id="profile-cv" width="298" height="76"></canvas>
-    </div>
+    </details>
   </aside>
 </div>
 
@@ -704,9 +745,13 @@
 
   // --- Neural Brush (Excitatory / Inhibitory Live Tensor Editor) -----------
   let brushTool = "pan"; // "pan" | "connect" | "excite" | "inhibit"
-  let circuitGraph = null; // { r0, c0, val0, z0, fanOut: [], fanIn: [], crossBridges: [], twinNodes: [] }
-  let circuitTopK = 8;
+  let circuitGraph = null; // { r0, c0, val0, z0, tauAbs, sparsifiedPct, fanOut: [], fanIn: [], crossBridges: [], twinNodes: [], crossLayer: null }
+  let circuitTopK = 10;
   let circuitShow2Hop = true;
+  let sparseSigma = 2.0;
+  let sparseMaskMatrix = true;
+  let scannerViewMode = "matrix"; // "matrix" | "masked" | "graph"
+  let sparseGraphNodesHitbox = []; // [{ x, y, r, jumpR, jumpC, label }]
   let brushRadius = 28;  // screen-normalized voxel radius (1..256)
   let brushIntensitySigma = 0.45; // multiple of tensor std (0.02..3.00)
   let brushFalloff = "smooth"; // "smooth" | "hard"
@@ -858,12 +903,28 @@
     const dst = offPixels32;
     const lut = colorLut;
     const maxIdx = LUT_SIZE - 1;
+    const meanVal = sliceMeta.mean || 0;
+    const stdVal = Math.max(1e-9, sliceMeta.std || 0.02);
+    const tauMask = sparseSigma * stdVal;
+    const applyMask = (scannerViewMode === "masked") || (sparseMaskMatrix && Boolean(circuitGraph));
+    let subTauCount = 0;
 
     for (let i = 0; i < n; i++) {
-      let idx = ((src[i] - low) * scale) | 0;
-      if (idx < 0) idx = 0;
-      else if (idx > maxIdx) idx = maxIdx;
-      dst[i] = lut[idx];
+      const val = src[i];
+      const belowTau = Math.abs(val - meanVal) < tauMask;
+      if (belowTau) subTauCount++;
+      if (applyMask && belowTau) {
+        dst[i] = 0xff050302;
+      } else {
+        let idx = ((val - low) * scale) | 0;
+        if (idx < 0) idx = 0;
+        else if (idx > maxIdx) idx = maxIdx;
+        dst[i] = lut[idx];
+      }
+    }
+    const pctEl = document.getElementById("sparse-pct-lbl");
+    if (pctEl && n > 0) {
+      pctEl.textContent = `${((100 * subTauCount) / n).toFixed(1)}% < τ`;
     }
     offCtx.putImageData(offImageData, 0, 0);
     if (activePlane === "tri") {
@@ -1002,6 +1063,26 @@
     ctCtx.setTransform(1, 0, 0, 1, 0, 0);
     ctCtx.fillStyle = "#020407";
     ctCtx.fillRect(0, 0, cw, ch);
+
+    if (scannerViewMode === "graph" && sliceMeta && sliceData) {
+      ctCtx.scale(dpr, dpr);
+      if (!circuitGraph) {
+        // Auto-seed on strongest weight cell in active matrix if user clicked Sparse Network before picking a cell
+        let bestIdx = 0, bestA = -1;
+        for (let i = 0; i < sliceData.length; i++) {
+          const a = Math.abs(sliceData[i]);
+          if (a > bestA) { bestA = a; bestIdx = i; }
+        }
+        const seedR = Math.floor(bestIdx / Math.max(1, sliceMeta.cols));
+        const seedC = bestIdx % Math.max(1, sliceMeta.cols);
+        circuitGraph = buildCircuitConstellation(seedR, seedC);
+        renderCircuitSidebar();
+        void fetchCrossLayerSparseTokens(seedR, seedC);
+      }
+      drawExtractedSparseNetworkGraph(ctCtx, cw / dpr, ch / dpr);
+      ctCtx.restore();
+      return;
+    }
 
     if (activePlane === "tri" && sliceMeta && offCanvas.width > 0) {
       ctCtx.scale(dpr, dpr);
@@ -1770,46 +1851,58 @@
     const mean = sliceMeta.mean || 0;
     const val0 = sliceData[r0 * cols + c0];
     const z0 = (val0 - mean) / std;
-    const k = Math.max(2, Math.min(20, circuitTopK));
+    const k = Math.max(2, Math.min(24, circuitTopK));
+    const tauAbs = sparseSigma * std;
 
-    // 1. Top-K Fan-In along Row r0 (other input channels feeding output neuron r0)
-    const rowCands = [];
+    let belowCnt = 0;
+    for (let i = 0; i < sliceData.length; i++) {
+      if (Math.abs(sliceData[i] - mean) < tauAbs) belowCnt++;
+    }
+    const sparsifiedPct = sliceData.length > 0 ? (100 * belowCnt) / sliceData.length : 0;
+
+    // 1. Threshold-gated Fan-In along Row r0 (|w - μ| >= τ)
+    const rowAll = [];
     const r0Off = r0 * cols;
     for (let c = 0; c < cols; c++) {
       if (c === c0) continue;
       const v = sliceData[r0Off + c];
-      rowCands.push({ r: r0, c, v, av: Math.abs(v), kind: "fan-in" });
+      rowAll.push({ r: r0, c, v, av: Math.abs(v - mean), kind: "fan-in" });
     }
-    rowCands.sort((a, b) => b.av - a.av);
-    const fanIn = rowCands.slice(0, k);
+    rowAll.sort((a, b) => b.av - a.av);
+    const rowAbove = rowAll.filter((x) => x.av >= tauAbs);
+    const fanIn = (rowAbove.length >= 1 ? rowAbove : rowAll.slice(0, 2)).slice(0, k);
 
-    // 2. Top-K Fan-Out along Col c0 (other output neurons driven by input channel c0)
-    const colCands = [];
+    // 2. Threshold-gated Fan-Out along Col c0 (|w - μ| >= τ)
+    const colAll = [];
     for (let r = 0; r < rows; r++) {
       if (r === r0) continue;
       const v = sliceData[r * cols + c0];
-      colCands.push({ r, c: c0, v, av: Math.abs(v), kind: "fan-out" });
+      colAll.push({ r, c: c0, v, av: Math.abs(v - mean), kind: "fan-out" });
     }
-    colCands.sort((a, b) => b.av - a.av);
-    const fanOut = colCands.slice(0, k);
+    colAll.sort((a, b) => b.av - a.av);
+    const colAbove = colAll.filter((x) => x.av >= tauAbs);
+    const fanOut = (colAbove.length >= 1 ? colAbove : colAll.slice(0, 2)).slice(0, k);
 
-    // 3. 2nd-Hop Cross-Synapses (intersections (r_i, c_j) where Fan-Out rows & Fan-In cols strongly co-wire)
+    // 3. 2nd-Hop Connected Sparse Subnetwork (edges (fo.r, fi.c) strictly above threshold τ)
     const crossCands = [];
-    const topR = fanOut.slice(0, Math.min(8, fanOut.length));
-    const topC = fanIn.slice(0, Math.min(8, fanIn.length));
+    const topR = fanOut.slice(0, Math.min(12, fanOut.length));
+    const topC = fanIn.slice(0, Math.min(12, fanIn.length));
     for (const fo of topR) {
       const ro = fo.r * cols;
       for (const fi of topC) {
         const v = sliceData[ro + fi.c];
-        const score = Math.abs(v) * Math.sqrt(Math.max(1e-12, fo.av * fi.av));
-        crossCands.push({
-          r: fo.r, c: fi.c, v, av: Math.abs(v), score,
-          fromR: fo.r, fromC: c0, toR: r0, toC: fi.c, kind: "2-hop-bridge",
-        });
+        const av = Math.abs(v - mean);
+        if (av >= tauAbs * 0.85) {
+          const score = av * Math.sqrt(Math.max(1e-12, fo.av * fi.av));
+          crossCands.push({
+            r: fo.r, c: fi.c, v, av, score,
+            fromR: fo.r, fromC: c0, toR: r0, toC: fi.c, kind: "2-hop-bridge",
+          });
+        }
       }
     }
     crossCands.sort((a, b) => b.score - a.score);
-    const crossBridges = crossCands.slice(0, Math.min(k, 8));
+    const crossBridges = crossCands.slice(0, Math.min(k, 12));
 
     // 4. Cosine-Twin Neurons (rows whose receptive field W[r,:] correlates strongest with W[r0,:])
     const twinNodes = [];
@@ -1853,7 +1946,177 @@
     for (const n of [...fanIn, ...fanOut, ...crossBridges, ...twinNodes]) {
       if (n.av > maxAbs) maxAbs = n.av;
     }
-    return { r0, c0, val0, z0, maxAbs, std, mean, fanIn, fanOut, crossBridges, twinNodes };
+    return { r0, c0, val0, z0, tauAbs, sparsifiedPct, maxAbs, std, mean, fanIn, fanOut, crossBridges, twinNodes, crossLayer: circuitGraph?.crossLayer || null };
+  }
+
+  let sparseFetchGen = 0;
+  async function fetchCrossLayerSparseTokens(r0, c0) {
+    if (!activeName || !sliceMeta || sliceMeta.is_activation) return;
+    const myGen = ++sparseFetchGen;
+    const st = Math.max(1, sliceMeta.stride || 1);
+    try {
+      const qs = new URLSearchParams({
+        name: activeName,
+        r: String(r0 * st),
+        c: String(c0 * st),
+        sigma: sparseSigma.toFixed(2),
+      });
+      const r = await fetch(`/weights/sparse_network?${qs.toString()}`);
+      if (!r.ok || myGen !== sparseFetchGen) return;
+      const d = await r.json();
+      if (d && d.ok && circuitGraph && circuitGraph.r0 === r0 && circuitGraph.c0 === c0) {
+        circuitGraph.crossLayer = d;
+        renderCircuitSidebar();
+        renderViewport();
+      }
+    } catch {
+      // ignore if offline
+    }
+  }
+
+  function drawExtractedSparseNetworkGraph(ctx, vw, vh) {
+    sparseGraphNodesHitbox = [];
+    if (!circuitGraph || !sliceMeta) return;
+    const g = circuitGraph;
+    const st = Math.max(1, sliceMeta.stride || 1);
+    const xl = g.crossLayer;
+
+    // Collect unique active input channels (cols) and active output neurons (rows) above threshold
+    const inColMap = new Map([[g.c0, { c: g.c0, isAnchor: true, strength: Math.abs(g.val0) }]]);
+    for (const fi of g.fanIn) {
+      if (!inColMap.has(fi.c)) inColMap.set(fi.c, { c: fi.c, isAnchor: false, strength: fi.av });
+    }
+    const outRowMap = new Map([[g.r0, { r: g.r0, isAnchor: true, strength: Math.abs(g.val0) }]]);
+    for (const fo of g.fanOut) {
+      if (!outRowMap.has(fo.r)) outRowMap.set(fo.r, { r: fo.r, isAnchor: false, strength: fo.av });
+    }
+    const inCols = [...inColMap.values()].slice(0, 12);
+    const outRows = [...outRowMap.values()].slice(0, 12);
+    const inToks = Array.isArray(xl?.inputTokens) ? xl.inputTokens.slice(0, 6) : [];
+    const outToks = Array.isArray(xl?.outputTokens) ? xl.outputTokens.slice(0, 6) : [];
+
+    // Header banner inside graph canvas
+    ctx.fillStyle = "rgba(8, 16, 26, 0.92)";
+    ctx.fillRect(0, 0, vw, 42);
+    ctx.strokeStyle = "#17344b";
+    ctx.beginPath(); ctx.moveTo(0, 42); ctx.lineTo(vw, 42); ctx.stroke();
+    ctx.font = "700 11.5px ui-monospace, Menlo, monospace";
+    ctx.fillStyle = "#fde68a";
+    const totalEdges = 1 + g.fanIn.length + g.fanOut.length + (circuitShow2Hop ? g.crossBridges.length : 0);
+    ctx.fillText(
+      `🕸️ EXTRACTED SPARSE SUBNETWORK · ${activeName} [${g.r0 * st}, ${g.c0 * st}] · |W| ≥ ${g.tauAbs.toFixed(4)} (${sparseSigma.toFixed(1)}σ · ${g.sparsifiedPct.toFixed(1)}% pruned · ${inCols.length + outRows.length} neurons · ${totalEdges} synapses)`,
+      14, 25
+    );
+
+    const hasTokCols = inToks.length > 0 || outToks.length > 0;
+    const xInTok = 82;
+    const xInCh = hasTokCols ? Math.round(vw * 0.30) : Math.round(vw * 0.24);
+    const xOutNr = hasTokCols ? Math.round(vw * 0.68) : Math.round(vw * 0.76);
+    const xOutTok = vw - 86;
+    const topPad = 76, botPad = 28;
+    const spanH = Math.max(120, vh - topPad - botPad);
+    const yLayout = (idx, count) => count <= 1 ? (topPad + spanH * 0.5) : (topPad + (idx / (count - 1)) * spanH);
+
+    // Column titles
+    ctx.font = "600 10px ui-monospace, Menlo, monospace";
+    ctx.fillStyle = "#7b9bb4";
+    ctx.textAlign = "center";
+    if (hasTokCols && inToks.length) ctx.fillText("INPUT BPE WORDS", xInTok, 60);
+    ctx.fillText(`INPUT CHANNELS (${inCols.length})`, xInCh, 60);
+    ctx.fillText(`ACTIVE NEURONS (${outRows.length})`, xOutNr, 60);
+    if (hasTokCols && outToks.length) ctx.fillText("PROMOTED / SUPPRESSED WORDS", xOutTok, 60);
+
+    const inPos = new Map();
+    inCols.forEach((nd, i) => inPos.set(nd.c, { x: xInCh, y: yLayout(i, inCols.length), ...nd }));
+    const outPos = new Map();
+    outRows.forEach((nd, i) => outPos.set(nd.r, { x: xOutNr, y: yLayout(i, outRows.length), ...nd }));
+
+    // Draw all above-threshold bipartite edges W[r, c] between displayed input channels and output neurons!
+    const colsTotal = sliceMeta.cols;
+    for (const ic of inCols) {
+      const p1 = inPos.get(ic.c);
+      for (const orw of outRows) {
+        const p2 = outPos.get(orw.r);
+        const w = sliceData[orw.r * colsTotal + ic.c];
+        const isAnchorEdge = (ic.c === g.c0 && orw.r === g.r0);
+        if (!isAnchorEdge && Math.abs(w - g.mean) < g.tauAbs * 0.90) continue;
+        const norm = Math.min(1, Math.abs(w) / Math.max(1e-9, g.maxAbs));
+        ctx.strokeStyle = isAnchorEdge
+          ? "#facc15"
+          : (w >= 0 ? `rgba(52, 211, 153, ${(0.28 + 0.65 * norm).toFixed(2)})` : `rgba(248, 113, 113, ${(0.28 + 0.65 * norm).toFixed(2)})`);
+        ctx.lineWidth = isAnchorEdge ? 3.0 : (0.9 + 2.4 * norm);
+        ctx.beginPath();
+        const midX = (p1.x + p2.x) * 0.5;
+        ctx.moveTo(p1.x, p1.y);
+        ctx.bezierCurveTo(midX, p1.y, midX, p2.y, p2.x, p2.y);
+        ctx.stroke();
+      }
+    }
+
+    // Draw Input BPE Word edges -> Anchor input channel c0
+    const ancInP = inPos.get(g.c0);
+    if (ancInP && inToks.length) {
+      inToks.forEach((tk, i) => {
+        const ty = yLayout(i, inToks.length);
+        ctx.strokeStyle = tk.weight >= 0 ? "rgba(56, 189, 248, 0.48)" : "rgba(248, 113, 113, 0.45)";
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(xInTok + 36, ty);
+        ctx.bezierCurveTo((xInTok + ancInP.x) * 0.5, ty, (xInTok + ancInP.x) * 0.5, ancInP.y, ancInP.x - 10, ancInP.y);
+        ctx.stroke();
+        ctx.fillStyle = "#091826";
+        ctx.strokeStyle = tk.weight >= 0 ? "#38bdf8" : "#f87171";
+        ctx.fillRect(xInTok - 48, ty - 9, 86, 18);
+        ctx.strokeRect(xInTok - 48, ty - 9, 86, 18);
+        ctx.fillStyle = "#e0f2fe";
+        ctx.font = "600 10px ui-monospace, Menlo, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`"${tk.token.slice(0, 10)}"`, xInTok - 5, ty + 3.5);
+      });
+    }
+
+    // Draw Anchor output neuron r0 -> Output BPE Word edges
+    const ancOutP = outPos.get(g.r0);
+    if (ancOutP && outToks.length) {
+      outToks.forEach((tk, i) => {
+        const ty = yLayout(i, outToks.length);
+        ctx.strokeStyle = tk.weight >= 0 ? "rgba(52, 211, 153, 0.52)" : "rgba(248, 113, 113, 0.48)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(ancOutP.x + 10, ancOutP.y);
+        ctx.bezierCurveTo((ancOutP.x + xOutTok) * 0.5, ancOutP.y, (ancOutP.x + xOutTok) * 0.5, ty, xOutTok - 48, ty);
+        ctx.stroke();
+        ctx.fillStyle = tk.weight >= 0 ? "rgba(6, 58, 44, 0.85)" : "rgba(68, 18, 26, 0.85)";
+        ctx.strokeStyle = tk.weight >= 0 ? "#34d399" : "#f87171";
+        ctx.fillRect(xOutTok - 48, ty - 9, 96, 18);
+        ctx.strokeRect(xOutTok - 48, ty - 9, 96, 18);
+        ctx.fillStyle = tk.weight >= 0 ? "#a7f3d0" : "#fecaca";
+        ctx.font = "600 10px ui-monospace, Menlo, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`${tk.weight >= 0 ? "+" : "−"}"${tk.token.slice(0, 9)}"`, xOutTok, ty + 3.5);
+      });
+    }
+
+    // Draw Input Channel Nodes & Output Neuron Nodes (clickable to re-center!)
+    for (const p of inPos.values()) {
+      const rad = p.isAnchor ? 8 : 5.8;
+      drawSynapseDot(ctx, p.x, p.y, rad, p.isAnchor ? "#facc15" : "#38bdf8", "#020617");
+      ctx.fillStyle = p.isAnchor ? "#fef08a" : "#bae6fd";
+      ctx.font = (p.isAnchor ? "700 " : "500 ") + "10px ui-monospace, Menlo, monospace";
+      ctx.textAlign = "right";
+      ctx.fillText(`in[${p.c * st}]`, p.x - 12, p.y + 3.5);
+      sparseGraphNodesHitbox.push({ x: p.x, y: p.y, rad: 13, jumpR: g.r0, jumpC: p.c });
+    }
+    for (const p of outPos.values()) {
+      const rad = p.isAnchor ? 8 : 5.8;
+      drawSynapseDot(ctx, p.x, p.y, rad, p.isAnchor ? "#facc15" : "#34d399", "#020617");
+      ctx.fillStyle = p.isAnchor ? "#fef08a" : "#a7f3d0";
+      ctx.font = (p.isAnchor ? "700 " : "500 ") + "10px ui-monospace, Menlo, monospace";
+      ctx.textAlign = "left";
+      ctx.fillText(`n[${p.r * st}]`, p.x + 12, p.y + 3.5);
+      sparseGraphNodesHitbox.push({ x: p.x, y: p.y, rad: 13, jumpR: p.r, jumpC: g.c0 });
+    }
+    ctx.textAlign = "left";
   }
 
   function renderCircuitSidebar() {
@@ -1869,9 +2132,23 @@
     const st = Math.max(1, sliceMeta.stride || 1);
     const signZ = (g.z0 >= 0 ? "+" : "") + g.z0.toFixed(2) + "σ";
     sumEl.innerHTML =
-      `Anchor <b style="color:#fef08a">[r=${g.r0 * st}, c=${g.c0 * st}]</b> = <b style="color:${g.val0 >= 0 ? "#6ee7b7" : "#fca5a5"}">${fmtFloat(g.val0, 5)}</b> (${signZ}) · ` +
-      `<span style="color:#7dd3fc">${g.fanIn.length + g.fanOut.length} 1-hop</span>` +
-      (circuitShow2Hop ? ` · <span style="color:#c4b5fd">${g.crossBridges.length + g.twinNodes.length} 2-hop</span>` : "");
+      `Seed <b style="color:#fef08a">[${g.r0 * st}, ${g.c0 * st}]</b> = <b style="color:${g.val0 >= 0 ? "#6ee7b7" : "#fca5a5"}">${fmtFloat(g.val0, 4)}</b> (${signZ}) · ` +
+      `<b style="color:#7dd3fc">${(g.sparsifiedPct ?? 0).toFixed(1)}% pruned</b> · ` +
+      `<span style="color:#a7f3d0">${g.fanIn.length + g.fanOut.length + (circuitShow2Hop ? g.crossBridges.length : 0)} edges ≥ τ</span>`;
+
+    const tokBox = document.getElementById("dots-tokens-box");
+    if (tokBox) {
+      const xl = g.crossLayer;
+      if (xl && ((xl.inputTokens && xl.inputTokens.length) || (xl.outputTokens && xl.outputTokens.length))) {
+        const inStr = (xl.inputTokens || []).slice(0, 4).map((t) => `<span style="color:#7dd3fc">"${t.token}"</span>`).join(", ");
+        const outStr = (xl.outputTokens || []).slice(0, 4).map((t) => `<span style="color:${t.weight >= 0 ? "#6ee7b7" : "#fca5a5"}">${t.weight >= 0 ? "+" : "−"}"${t.token}"</span>`).join(", ");
+        tokBox.innerHTML =
+          (inStr ? `<div><b>In words:</b> ${inStr}</div>` : "") +
+          (outStr ? `<div><b>Out words:</b> ${outStr}</div>` : "");
+      } else {
+        tokBox.innerHTML = "";
+      }
+    }
 
     const combined = [
       ...g.fanIn.slice(0, 4),
@@ -1901,13 +2178,18 @@
     circuitGraph = buildCircuitConstellation(r, c);
     hoverRow = r;
     hoverCol = c;
+    applyWindowToBitmap();
     renderCircuitSidebar();
     renderViewport();
     drawLoupeAndProfile();
+    void fetchCrossLayerSparseTokens(r, c);
   }
 
   function clearCircuitConstellation() {
     circuitGraph = null;
+    const tokBox = document.getElementById("dots-tokens-box");
+    if (tokBox) tokBox.innerHTML = "";
+    applyWindowToBitmap();
     renderCircuitSidebar();
     renderViewport();
   }
@@ -2382,9 +2664,17 @@
     lastPaintRow = -1;
     lastPaintCol = -1;
     if (wasPan && !spaceHeld && e && e.button === 0 && clickDist < 4) {
-      const hit = resolvePointerVoxel(e.clientX, e.clientY);
-      if (hit) {
-        traceCircuitAt(hit.r, hit.c);
+      if (scannerViewMode === "graph") {
+        const rect = viewportWrap.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const ndHit = sparseGraphNodesHitbox.find((nd) => Math.hypot(mx - nd.x, my - nd.y) <= nd.rad);
+        if (ndHit) traceCircuitAt(ndHit.jumpR, ndHit.jumpC);
+      } else {
+        const hit = resolvePointerVoxel(e.clientX, e.clientY);
+        if (hit) {
+          traceCircuitAt(hit.r, hit.c);
+        }
       }
     }
     if (wasPainting) {
@@ -2823,7 +3113,7 @@
   document.getElementById("btn-clear-dots").addEventListener("click", clearCircuitConstellation);
   const dotsKSlider = document.getElementById("dots-k-slider");
   dotsKSlider.addEventListener("input", () => {
-    circuitTopK = Math.max(3, Math.min(20, Number(dotsKSlider.value) || 8));
+    circuitTopK = Math.max(3, Math.min(24, Number(dotsKSlider.value) || 10));
     document.getElementById("dots-k-lbl").textContent = String(circuitTopK);
     if (circuitGraph) traceCircuitAt(circuitGraph.r0, circuitGraph.c0);
   });
@@ -2832,6 +3122,63 @@
     renderCircuitSidebar();
     renderViewport();
   });
+
+  // Minimal Decluttered View Mode, Sparse Threshold, Prune & Advanced Toggle bindings
+  function setScannerViewMode(mode) {
+    scannerViewMode = (mode === "masked" || mode === "graph") ? mode : "matrix";
+    document.querySelectorAll("[data-viewmode]").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-viewmode") === scannerViewMode);
+    });
+    const openBtn = document.getElementById("btn-open-sparse-graph");
+    if (openBtn) {
+      openBtn.textContent = scannerViewMode === "graph" ? "🩻 Back to Matrix" : "🕸️ Show Sparse Graph";
+      openBtn.classList.toggle("active", scannerViewMode === "graph");
+    }
+    applyWindowToBitmap();
+    renderViewport();
+  }
+  document.querySelectorAll("[data-viewmode]").forEach((b) => {
+    b.addEventListener("click", () => setScannerViewMode(b.getAttribute("data-viewmode")));
+  });
+  document.getElementById("btn-open-sparse-graph")?.addEventListener("click", () => {
+    setScannerViewMode(scannerViewMode === "graph" ? "matrix" : "graph");
+  });
+  const sparseTauSlider = document.getElementById("sparse-tau-slider");
+  const sparseTauLbl = document.getElementById("sparse-tau-lbl");
+  if (sparseTauSlider) {
+    sparseTauSlider.addEventListener("input", () => {
+      sparseSigma = Math.max(0.5, Math.min(4.5, (Number(sparseTauSlider.value) || 200) / 100));
+      const stdNow = sliceMeta?.std || 0.02;
+      if (sparseTauLbl) sparseTauLbl.textContent = `|W| ≥ ${sparseSigma.toFixed(1)}σ (${(sparseSigma * stdNow).toFixed(4)})`;
+      if (circuitGraph) {
+        circuitGraph = buildCircuitConstellation(circuitGraph.r0, circuitGraph.c0);
+        renderCircuitSidebar();
+      }
+      applyWindowToBitmap();
+    });
+  }
+  document.getElementById("sparse-mask-chk")?.addEventListener("change", (e) => {
+    sparseMaskMatrix = !!e.target.checked;
+    applyWindowToBitmap();
+  });
+  document.getElementById("btn-prune-to-tau")?.addEventListener("click", async () => {
+    if (!activeName) return;
+    // Map current sparseSigma (0.8..4.2) onto threshold filter strength (0.2..1.0)
+    const pruneStrength = Math.max(0.15, Math.min(1.0, sparseSigma / 2.6));
+    const famSel = document.getElementById("wf-family");
+    if (famSel) famSel.value = "threshold";
+    await runWeightFilter(pruneStrength);
+  });
+  const advToggleBtn = document.getElementById("btn-adv-toggle");
+  if (advToggleBtn) {
+    advToggleBtn.addEventListener("click", () => {
+      const open = document.body.classList.toggle("adv-open");
+      advToggleBtn.classList.toggle("active", open);
+      const drawer = document.getElementById("adv-tools-drawer");
+      if (drawer) drawer.open = open;
+      resizeViewportCanvas();
+    });
+  }
 
   // Weight Filter Lab (Sharpen / Dull) UI bindings
   const wfStrSlider = document.getElementById("wf-str-slider");

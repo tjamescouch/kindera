@@ -2437,6 +2437,102 @@ export class KinderaBrowserEngine {
         return out;
       }
 
+      if (fKind === "invert") {
+        const blend = Math.abs(s);
+        for (let i = 0; i < mat.length; i++) out[i] = (1.0 - 2.0 * blend) * mat[i];
+        return out;
+      }
+
+      if (fKind === "exposure") {
+        let sq = 0.0;
+        for (let i = 0; i < mat.length; i++) sq += mat[i] * mat[i];
+        const clip = Math.max(1e-6, 3.2 * Math.sqrt(sq / Math.max(1, mat.length)));
+        const ev = Math.pow(2.0, 1.85 * s);
+        for (let i = 0; i < mat.length; i++) {
+          out[i] = clip * Math.tanh((mat[i] * ev) / clip);
+        }
+        return out;
+      }
+
+      if (fKind === "posterize") {
+        let sq = 0.0;
+        for (let i = 0; i < mat.length; i++) sq += mat[i] * mat[i];
+        const span = Math.max(1e-6, 3.0 * Math.sqrt(sq / Math.max(1, mat.length)));
+        const levels = Math.max(2, Math.round(18 - 16 * Math.abs(s)));
+        const half = Math.max(1, (levels - 1) * 0.5);
+        for (let i = 0; i < mat.length; i++) {
+          const norm = Math.max(-1.0, Math.min(1.0, mat[i] / span));
+          const q = Math.round(norm * half) / half;
+          out[i] = q * span;
+        }
+        return out;
+      }
+
+      const at = (r, c) => mat[Math.max(0, Math.min(rows - 1, r)) * cols + Math.max(0, Math.min(cols - 1, c))];
+
+      if (fKind === "edge_sobel") {
+        const blend = Math.abs(s);
+        const signMul = s >= 0 ? 1.0 : -1.0;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const gx = (at(r - 1, c + 1) + 2 * at(r, c + 1) + at(r + 1, c + 1)) -
+                       (at(r - 1, c - 1) + 2 * at(r, c - 1) + at(r + 1, c - 1));
+            const gy = (at(r + 1, c - 1) + 2 * at(r + 1, c) + at(r + 1, c + 1)) -
+                       (at(r - 1, c - 1) + 2 * at(r - 1, c) + at(r - 1, c + 1));
+            const mag = 0.25 * Math.hypot(gx, gy);
+            const sgn = (mat[r * cols + c] >= 0 ? 1 : -1) * signMul;
+            out[r * cols + c] = (1.0 - blend) * mat[r * cols + c] + blend * (sgn * mag);
+          }
+        }
+        return out;
+      }
+
+      if (fKind === "edge_laplacian") {
+        const blend = Math.abs(s);
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const v = mat[r * cols + c];
+            const lap = 4 * v - at(r - 1, c) - at(r + 1, c) - at(r, c - 1) - at(r, c + 1);
+            out[r * cols + c] = s >= 0 ? ((1.0 - blend) * v + blend * lap) : (v - 0.22 * blend * lap);
+          }
+        }
+        return out;
+      }
+
+      if (fKind === "emboss") {
+        const blend = Math.abs(s);
+        const dir = s >= 0 ? 1.0 : -1.0;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const v = mat[r * cols + c];
+            const emb = 0.5 * dir * (
+              -2 * at(r - 1, c - 1) - at(r - 1, c) - at(r, c - 1) +
+              v + at(r, c + 1) + at(r + 1, c) + 2 * at(r + 1, c + 1)
+            );
+            out[r * cols + c] = (1.0 - blend) * v + blend * emb;
+          }
+        }
+        return out;
+      }
+
+      if (fKind === "median_denoise") {
+        const blend = Math.abs(s);
+        const win = new Float32Array(9);
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            let k = 0;
+            for (let dr = -1; dr <= 1; dr++) {
+              for (let dc = -1; dc <= 1; dc++) win[k++] = at(r + dr, c + dc);
+            }
+            win.sort();
+            const med = win[4];
+            const v = mat[r * cols + c];
+            out[r * cols + c] = s >= 0 ? ((1.0 - blend) * v + blend * med) : (v + blend * (v - med));
+          }
+        }
+        return out;
+      }
+
       if (fKind === "spectral" && rows >= 2 && cols >= 2) {
         // Fast 5-step power iteration for dominant singular value σ_max, then cubic SV polynomial `W + α * W(W^T W)/σ_max^2`
         let u = new Float32Array(cols);
@@ -2658,7 +2754,7 @@ export class KinderaBrowserEngine {
     this.updateCount += 1;
     this.lastReward = s;
     this.lastActionText = `Filter ${fKind} (${s >= 0 ? "+" : ""}${s.toFixed(2)}) on ${sc === "tensor" ? targetKeys[0] : sc}`;
-    this._captureProbe('"You are Lily, you like to play." said James.\n"');
+    this._captureProbe('"Hello!" said Sam.\n"');
 
     return {
       ok: true,
@@ -2670,6 +2766,85 @@ export class KinderaBrowserEngine {
       update_count: this.updateCount,
       delta_norm: Number(Math.sqrt(totalDeltaSq).toFixed(6)),
       metrics: primaryStats,
+    };
+  }
+
+  /**
+   * Cross-layer BPE vocabulary & downstream neuron projection for the Sparse Network Extractor.
+   */
+  extractSparseSubnetwork({ name = "", r = 0, c = 0, minSigma = 2.0 } = {}) {
+    const Em = this.tensors["embed0.Em"];
+    const Wo = this.tensors["out0.Wo"];
+    const { V, DM } = this.spec;
+    const raw = this.tensors[name];
+    if (!raw || !Em || !Wo) {
+      return { ok: false, error: `Unknown parameter tensor '${name}'` };
+    }
+    const sh = this.shapes[name] || [raw.length];
+    const rows = sh.length === 3 ? sh[0] * sh[1] : (sh.length === 2 ? sh[0] : 1);
+    const cols = sh.length === 3 ? sh[2] : (sh.length === 2 ? sh[1] : sh[0]);
+    const rr = Math.max(0, Math.min(rows - 1, Math.round(Number(r) || 0)));
+    const cc = Math.max(0, Math.min(cols - 1, Math.round(Number(c) || 0)));
+    const sig = Math.max(0.4, Math.min(6.0, Number(minSigma) || 2.0));
+
+    const topTokensForChannel = (matVDM, dmCh, k = 6) => {
+      if (dmCh < 0 || dmCh >= DM) return [];
+      let sq = 0;
+      for (let v = 0; v < V; v++) {
+        const val = matVDM[v * DM + dmCh];
+        sq += val * val;
+      }
+      const std = Math.sqrt(sq / Math.max(1, V)) || 1e-6;
+      const tau = Math.min(sig, 2.2) * std;
+      const hits = [];
+      for (let v = 0; v < V; v++) {
+        const val = matVDM[v * DM + dmCh];
+        if (Math.abs(val) >= tau) {
+          const txt = this.tokenizer.decode([v]).replace(/\n/g, "↵").trim();
+          if (txt.length >= 1) hits.push({ tokenId: v, token: txt, weight: Number(val.toFixed(5)), z: Number((val / std).toFixed(2)) });
+        }
+      }
+      hits.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight));
+      return hits.slice(0, k);
+    };
+
+    const inDm = cols === DM ? cc : (rows === DM ? rr : (cc % DM));
+    const inputTokens = topTokensForChannel(Em, inDm, 6);
+    let outDm = rows === DM ? rr : inDm;
+    const nextLayerEdges = [];
+    const mW1 = /^ffn(\d+)\.W1$/.exec(name);
+    if (mW1) {
+      const b = Number(mW1[1]);
+      const W2 = this.tensors[`ffn${b}.W2`];
+      const sh2 = this.shapes[`ffn${b}.W2`];
+      if (W2 && sh2 && rr < sh2[1]) {
+        let sq = 0;
+        for (let d = 0; d < sh2[0]; d++) {
+          const v = W2[d * sh2[1] + rr];
+          sq += v * v;
+        }
+        const std2 = Math.sqrt(sq / Math.max(1, sh2[0])) || 1e-6;
+        const tau2 = Math.min(sig, 2.0) * std2;
+        for (let d = 0; d < sh2[0]; d++) {
+          const v = W2[d * sh2[1] + rr];
+          if (Math.abs(v) >= tau2) {
+            nextLayerEdges.push({ tensor: `ffn${b}.W2`, outChannel: d, inNeuron: rr, weight: Number(v.toFixed(5)), z: Number((v / std2).toFixed(2)) });
+          }
+        }
+        nextLayerEdges.sort((a, b2) => Math.abs(b2.weight) - Math.abs(a.weight));
+        if (nextLayerEdges.length) outDm = nextLayerEdges[0].outChannel;
+      }
+    }
+    const outputTokens = topTokensForChannel(Wo, outDm, 6);
+    return {
+      ok: true,
+      tensor: name,
+      anchor: { r: rr, c: cc, weight: Number(raw[rr * cols + cc]?.toFixed(6) || 0) },
+      inChannel: inDm,
+      outChannel: outDm,
+      inputTokens,
+      nextLayerEdges: nextLayerEdges.slice(0, 6),
+      outputTokens,
     };
   }
 

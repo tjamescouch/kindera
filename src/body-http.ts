@@ -460,6 +460,12 @@ export function startBodyServer(port: number): void {
       return;
     }
 
+    if (url === "/weights/sparse_network" && req.method === "GET") {
+      const qs = (req.url || "").includes("?") ? "?" + (req.url || "").split("?").slice(1).join("?") : "";
+      proxyBigBabyTalkGet(`/weights/sparse_network${qs}`, res);
+      return;
+    }
+
     if (url === "/weights/paint" && req.method === "POST") {
       proxyBigBabyTalkPost("/weights/paint", req, res);
       return;

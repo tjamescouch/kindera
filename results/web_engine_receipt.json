@@ -1,0 +1,60 @@
+{
+  "schema": "kindera.web_engine_benchmark.v1",
+  "reproduce_command": "node results/benchmark_web_engine.mjs",
+  "environment": {
+    "node": "v25.7.0",
+    "platform": "darwin-arm64",
+    "cpu_model": "Apple M3 Ultra",
+    "logical_cores": 32,
+    "execution_backend": "cpu-f32"
+  },
+  "bootstrap_model": {
+    "parameters": 1870336,
+    "tensor_count": 36,
+    "vocab_size": 4096,
+    "spec": {
+      "V": 4096,
+      "DM": 128,
+      "L": 256,
+      "NH": 4,
+      "DK": 32,
+      "DH": 512,
+      "NL": 4
+    },
+    "calibrated_context_L": 256,
+    "init_ms": 93.882
+  },
+  "wgsl_shader_inventory": {
+    "source_sel": "web/sel/bpe_step.sel",
+    "geometries": [
+      "512_8_64_2048_4096",
+      "768_12_64_3072_4096",
+      "896_16_56_3584_4096",
+      "1536_24_64_6144_4096"
+    ],
+    "kernels_per_geometry": [
+      "qkv_proj",
+      "attn_resid",
+      "ffn_out",
+      "ffn_resid",
+      "logits_out"
+    ]
+  },
+  "measurements": {
+    "posenc_horizon_calibration_ms": 0.0001,
+    "online_reinforce_update_ms": 25.166,
+    "target_option_logprob_before": -8.27359,
+    "target_option_logprob_after": -8.1983,
+    "online_delta_l2_norm": 0.012328,
+    "evicted_kv_distillation_ms": 654.127,
+    "evicted_kv_tokens_distilled": 57,
+    "evicted_kv_nll_before": 8.4142,
+    "evicted_kv_nll_after": 4.1523,
+    "kv_cache_tokens_after_flush": 0,
+    "npz_archive_bytes": 7496930,
+    "npz_export_ms": 18.411,
+    "npz_parse_ms": 1.29,
+    "npz_parse_throughput_mib_per_s": 5543.6,
+    "parsed_tensor_count": 35
+  }
+}
