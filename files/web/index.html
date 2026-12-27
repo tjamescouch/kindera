@@ -47702,9 +47702,15 @@ await window.__KINDERA_BOOT_PROMISE__;
     <span style="color:#94a3b8;font-size:10.5px">Referee Voice</span>
     <button id="ht-settings-ref-btn" type="button" style="background:rgba(15,29,42,.9);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;border-radius:6px;padding:3px 8px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🔇 OFF</button>
   </div>
-  <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid rgba(148,163,184,.14)">
-    <span style="color:#94a3b8;font-size:10.5px">Soundtrack</span>
-    <button id="ht-hud-music-btn" type="button" title="Cycle next Steel Lung / Lyria soundtrack song" style="background:rgba(88,28,135,.45);border:1px solid rgba(192,132,252,.55);color:#f3e8ff;border-radius:6px;padding:3px 8px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🎵 Next Track</button>
+  <div style="padding-top:6px;border-top:1px solid rgba(148,163,184,.14)">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+      <label for="ht-music-vol-slider" style="color:#cbd5e1;font-weight:600;display:inline-flex;align-items:center;gap:5px"><button id="ht-music-mute-btn" type="button" title="Mute / unmute Soundtrack" style="background:transparent;border:0;padding:0;color:inherit;cursor:pointer;font-size:12px">🎵</button> Soundtrack</label>
+      <div style="display:inline-flex;align-items:center;gap:7px">
+        <span id="ht-music-vol-val" style="color:#c084fc;font-weight:700">100%</span>
+        <button id="ht-hud-music-btn" type="button" title="Cycle next Steel Lung / Lyria soundtrack song" style="background:rgba(88,28,135,.45);border:1px solid rgba(192,132,252,.55);color:#f3e8ff;border-radius:6px;padding:2px 7px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🎵 Next</button>
+      </div>
+    </div>
+    <input id="ht-music-vol-slider" type="range" min="0" max="100" step="1" value="100" style="width:100%;accent-color:#c084fc;cursor:pointer" />
   </div>
 </div>
 <div id="eye-viewfinder" title="Lily's Screen-Capture Eye — drag anywhere on screen so she sees what's underneath, click 🪞 for mirror default, ✏️ to draw on glass, or drop an image!">
@@ -49287,8 +49293,18 @@ try {
     if (lilyVoiceVolume > 0.02) lastNonZeroVoiceVolume = lilyVoiceVolume;
   }
 } catch {}
+let soundtrackVolume = 1.0;
+let lastNonZeroSoundtrackVolume = 1.0;
+try {
+  const savedSv = localStorage.getItem("hair_trigger_music_volume");
+  if (savedSv !== null && Number.isFinite(parseFloat(savedSv))) {
+    soundtrackVolume = Math.max(0, Math.min(1, parseFloat(savedSv)));
+    if (soundtrackVolume > 0.02) lastNonZeroSoundtrackVolume = soundtrackVolume;
+  }
+} catch {}
 window.__HT_MASTER_VOLUME__ = masterAudioVolume;
 window.__HT_VOICE_VOLUME__ = lilyVoiceVolume;
+window.__HT_MUSIC_VOLUME__ = soundtrackVolume;
 window.__HT_EFFECTIVE_VOICE_VOLUME__ = masterAudioVolume * lilyVoiceVolume;
 
 function getEffectiveVoiceVolume() {
@@ -49357,7 +49373,7 @@ const htAudio = {
     const tr = this.tracks[this.trackIdx];
     if (!this.lyriaEl) {
       this.lyriaEl = new Audio();
-      this.lyriaEl.volume = 0.34 * masterAudioVolume;
+      this.lyriaEl.volume = Math.max(0, Math.min(1, 0.34 * masterAudioVolume * soundtrackVolume));
       this.lyriaEl.addEventListener("ended", () => {
         if (this.active && narrateZorkDm) {
           this.playTrackAt(this.trackIdx + 1);
@@ -51122,6 +51138,32 @@ function applyVoiceVolumeOnly(vol, persist = true) {
   syncVoiceVolumeEverywhere(persist);
 }
 
+function syncSoundtrackVolumeEverywhere(persist = true) {
+  const effMusic = Math.max(0, Math.min(1, masterAudioVolume * soundtrackVolume));
+  window.__HT_MUSIC_VOLUME__ = soundtrackVolume;
+  if (persist) {
+    try { localStorage.setItem("hair_trigger_music_volume", String(soundtrackVolume)); } catch {}
+  }
+  if (htAudio.lyriaEl) {
+    htAudio.lyriaEl.volume = effMusic <= 0.005 ? 0 : Math.max(0, Math.min(1, 0.34 * effMusic));
+    htAudio.lyriaEl.muted = effMusic <= 0.005;
+  }
+  const isMuted = effMusic <= 0.005 || soundtrackVolume <= 0.005;
+  const mPct = Math.round(soundtrackVolume * 100);
+  const mSl = document.getElementById("ht-music-vol-slider");
+  const mVl = document.getElementById("ht-music-vol-val");
+  const mIc = document.getElementById("ht-music-mute-btn");
+  if (mSl && Number(mSl.value) !== mPct) mSl.value = String(mPct);
+  if (mVl) mVl.textContent = isMuted ? "MUTED" : `${mPct}%`;
+  if (mIc) mIc.textContent = isMuted ? "🔇" : "🎵";
+}
+
+function applySoundtrackVolumeOnly(vol, persist = true) {
+  soundtrackVolume = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 1.0));
+  if (soundtrackVolume > 0.02) lastNonZeroSoundtrackVolume = soundtrackVolume;
+  syncSoundtrackVolumeEverywhere(persist);
+}
+
 function applyMasterVolumeEverywhere(vol, persist = true) {
   masterAudioVolume = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 0.45));
   window.__HT_MASTER_VOLUME__ = masterAudioVolume;
@@ -51129,7 +51171,7 @@ function applyMasterVolumeEverywhere(vol, persist = true) {
     try { localStorage.setItem("hair_trigger_master_volume", String(masterAudioVolume)); } catch {}
   }
   if (htAudio.masterGain) htAudio.masterGain.gain.value = masterAudioVolume;
-  if (htAudio.lyriaEl) htAudio.lyriaEl.volume = 0.34 * masterAudioVolume;
+  syncSoundtrackVolumeEverywhere(false);
   const pct = Math.round(masterAudioVolume * 100);
   const sl = document.getElementById("ht-master-vol-slider");
   const vl = document.getElementById("ht-master-vol-val");
@@ -52835,6 +52877,8 @@ function setWorkspaceView(view) {
   const sSlider = document.getElementById("ht-master-vol-slider");
   const sVoiceSlider = document.getElementById("ht-voice-vol-slider");
   const sVoiceMuteBtn = document.getElementById("ht-voice-mute-btn");
+  const sMusicSlider = document.getElementById("ht-music-vol-slider");
+  const sMusicMuteBtn = document.getElementById("ht-music-mute-btn");
   const sRefBtn = document.getElementById("ht-settings-ref-btn");
   const syncRefInSettings = () => {
     if (sRefBtn) {
@@ -52844,6 +52888,7 @@ function setWorkspaceView(view) {
   };
   applyMasterVolumeEverywhere(masterAudioVolume, false);
   applyVoiceVolumeOnly(lilyVoiceVolume, false);
+  applySoundtrackVolumeOnly(soundtrackVolume, false);
   syncRefInSettings();
   const toggleSettings = (open) => {
     if (!sPop || !sBtn) return;
@@ -52876,6 +52921,17 @@ function setWorkspaceView(view) {
     unlockVoice();
     if (lilyVoiceVolume > 0.005) applyVoiceVolumeOnly(0, true);
     else applyVoiceVolumeOnly(lastNonZeroVoiceVolume || 0.7, true);
+  });
+  sMusicSlider?.addEventListener("input", (ev) => {
+    unlockVoice();
+    applySoundtrackVolumeOnly(Number(ev.target.value) / 100, true);
+  });
+  sMusicMuteBtn?.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    unlockVoice();
+    if (soundtrackVolume > 0.005) applySoundtrackVolumeOnly(0, true);
+    else applySoundtrackVolumeOnly(lastNonZeroSoundtrackVolume || 0.8, true);
   });
   sRefBtn?.addEventListener("click", () => {
     unlockVoice();
