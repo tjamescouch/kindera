@@ -296,12 +296,16 @@ async function _bootKinderaInBrowserImpl() {
   async function loadNpzBlobIntoRuntime(fileOrBlob, filename = "lily_checkpoint.npz", persistIdb = true, { skipMemoryConfirm = false } = {}) {
     const memCheck = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
     const sizeBytes = Number(fileOrBlob?.size || fileOrBlob?.byteLength || 0);
-    const neededGb = (sizeBytes * 2.2) / (1024 ** 3);
+    // Note: TypedArray ArrayBuffers and WebGPU GPUBuffers allocate outside V8's 4 GB JS pointer-compressed object heap
+    // (using ~1.05x packed fp16 size in unified Metal/WebGPU memory, with <60 MB in V8 JS heap). Only warn when the host itself is low-memory (<8 GB)!
+    const isFp16Large = sizeBytes >= 900 * 1024 * 1024;
+    const neededVramGb = (sizeBytes * (isFp16Large ? 1.08 : 2.1)) / (1024 ** 3);
+    const gpuMaxGb = (engine.gpu?.device?.limits?.maxBufferSize || 0) / (1024 ** 3);
     if (!skipMemoryConfirm && typeof window !== "undefined" && typeof window.confirm === "function") {
-      if (memCheck.lowMemory || (memCheck.heapFreeGb !== null && neededGb > memCheck.heapFreeGb)) {
+      if (memCheck.lowMemory) {
         const proceed = window.confirm(
           `LOW MEMORY WARNING: ${memCheck.summary}.\n\n` +
-          `Loading ${filename} (${(sizeBytes / (1024 ** 2)).toFixed(0)} MB) requires ~${neededGb.toFixed(2)} GB of working browser memory and at least 8 GB of system RAM. Do not continue unless you have sufficient memory.\n\nProceed anyway?`
+          `Loading ${filename} (${(sizeBytes / (1024 ** 2)).toFixed(0)} MB) uses ~${neededVramGb.toFixed(2)} GB of WebGPU memory${gpuMaxGb > 0 ? ` (adapter max buffer ${gpuMaxGb.toFixed(2)} GB)` : ""}.\n\nProceed anyway?`
         );
         if (!proceed) {
           updateHudPill();
