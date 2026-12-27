@@ -29,27 +29,23 @@ const musicSrcDir = join(avatarDir, "music");
 if (existsSync(musicSrcDir)) {
   const musicDstDir = join(webDir, "music");
   mkdirSync(musicDstDir, { recursive: true });
-  const mp3s = readdirSync(musicSrcDir).filter((f) => /^[A-Za-z0-9._-]+\.mp3$/i.test(f)).sort();
-  for (const f of mp3s) copyFileSync(join(musicSrcDir, f), join(musicDstDir, f));
-  const tracks = mp3s.map((f) => ({
-    url: `./music/${f}`,
-    title: f.replace(/\.mp3$/i, "").replace(/^\d+[_-]+/, "").replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
-  }));
+  const tracks = [];
+  const seen = new Set();
   const srcManifest = join(musicSrcDir, "tracks.json");
   if (existsSync(srcManifest)) {
     try {
       const parsed = JSON.parse(readFileSync(srcManifest, "utf-8"));
       if (Array.isArray(parsed?.tracks)) {
-        const seen = new Set(tracks.map((t) => t.title.toLowerCase()));
         for (const rt of parsed.tracks) {
           if (rt?.url && rt?.title && !seen.has(String(rt.title).toLowerCase())) {
+            seen.add(String(rt.title).toLowerCase());
             tracks.push({ url: String(rt.url), title: String(rt.title) });
           }
         }
       }
     } catch {}
   }
-  writeFileSync(join(musicDstDir, "tracks.json"), JSON.stringify({ ok: true, tracks }), "utf-8");
+  writeFileSync(join(musicDstDir, "tracks.json"), JSON.stringify({ ok: true, tracks }, null, 2), "utf-8");
 }
 
 const vrmSrc = join(avatarDir, "models", "kaldera.vrm");
