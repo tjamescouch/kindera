@@ -18,7 +18,8 @@ export function loadModelConfig(): ModelConfig {
 
   const __dirname = dirname(fileURLToPath(import.meta.url));
   const candidates = [
-    join(__dirname, "..", "models.json"),
+    join(__dirname, "..", "files", "configs", "models.json"),
+    join(__dirname, "..", "..", "files", "configs", "models.json"),
     join(__dirname, "models.json"),
   ];
 

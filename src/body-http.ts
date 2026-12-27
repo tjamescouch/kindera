@@ -211,9 +211,9 @@ function currentGameState(): unknown {
 
 function avatarHtml(pageFile = "index.html"): string {
   const candidates = [
-    join(__dirname_resolved, "..", "avatar", pageFile), // dist/ → repo/avatar
-    join(process.cwd(), "avatar", pageFile),
-    join(__dirname_resolved, "avatar", pageFile),
+    join(__dirname_resolved, "..", "files", "avatar", pageFile),
+    join(__dirname_resolved, "..", "..", "files", "avatar", pageFile),
+    join(process.cwd(), "files", "avatar", pageFile),
   ];
   for (const p of candidates) {
     if (existsSync(p)) {
@@ -299,9 +299,9 @@ function proxyBigBabyTalkPost(
 /** Discover default .vrm / .glb mesh in avatar/models/ when no env var is set. */
 function defaultAvatarModelFilename(): string {
   const dirs = [
-    join(__dirname_resolved, "..", "avatar", "models"),
-    join(process.cwd(), "avatar", "models"),
-    join(__dirname_resolved, "avatar", "models"),
+    join(__dirname_resolved, "..", "files", "avatar", "models"),
+    join(__dirname_resolved, "..", "..", "files", "avatar", "models"),
+    join(process.cwd(), "files", "avatar", "models"),
   ];
   for (const d of dirs) {
     if (!existsSync(d)) continue;
@@ -313,8 +313,9 @@ function defaultAvatarModelFilename(): string {
 }
 function avatarBinaryAsset(filename: string): Buffer | null {
   const candidates = [
-    join(__dirname_resolved, "..", "avatar", filename),
-    join(__dirname_resolved, "..", "..", "avatar", filename),
+    join(__dirname_resolved, "..", "files", "avatar", filename),
+    join(__dirname_resolved, "..", "..", "files", "avatar", filename),
+    join(process.cwd(), "files", "avatar", filename),
   ];
   for (const p of candidates) {
     if (existsSync(p)) return readFileSync(p);
@@ -324,9 +325,9 @@ function avatarBinaryAsset(filename: string): Buffer | null {
 
 function avatarModel(filename: string): Buffer | null {
   const candidates = [
-    join(__dirname_resolved, "..", "avatar", "models", filename), // dist/ → repo/avatar/models
-    join(process.cwd(), "avatar", "models", filename),
-    join(__dirname_resolved, "avatar", "models", filename),
+    join(__dirname_resolved, "..", "files", "avatar", "models", filename),
+    join(__dirname_resolved, "..", "..", "files", "avatar", "models", filename),
+    join(process.cwd(), "files", "avatar", "models", filename),
   ];
   for (const p of candidates) {
     if (existsSync(p)) {
@@ -356,8 +357,9 @@ export function startBodyServer(port: number): void {
         return;
       }
       const candidates = [
-        join(__dirname_resolved, "..", "web", rel),
-        join(process.cwd(), "web", rel),
+        join(__dirname_resolved, "..", "files", "web", rel),
+        join(__dirname_resolved, "..", "..", "files", "web", rel),
+        join(process.cwd(), "files", "web", rel),
       ];
       let foundPath = "";
       for (const p of candidates) {
@@ -431,8 +433,9 @@ export function startBodyServer(port: number): void {
         } catch { /* fallback below */ }
         let socialObj: unknown = null;
         for (const sp of [
-          join(__dirname_resolved, "..", "games", "textarena", "lily_social_state.json"),
-          join(process.cwd(), "games", "textarena", "lily_social_state.json"),
+          join(__dirname_resolved, "python", "textarena", "lily_social_state.json"),
+          join(__dirname_resolved, "..", "python", "textarena", "lily_social_state.json"),
+          join(process.cwd(), "src", "python", "textarena", "lily_social_state.json"),
         ]) {
           if (existsSync(sp)) {
             try { socialObj = JSON.parse(readFileSync(sp, "utf-8")); break; } catch { /* ignore */ }
@@ -440,8 +443,9 @@ export function startBodyServer(port: number): void {
         }
         let samLilyStateObj: unknown = null;
         for (const dp of [
-          join(__dirname_resolved, "..", "games", "textarena", "sam_lily_persistent_state.json"),
-          join(process.cwd(), "games", "textarena", "sam_lily_persistent_state.json"),
+          join(__dirname_resolved, "python", "textarena", "sam_lily_persistent_state.json"),
+          join(__dirname_resolved, "..", "python", "textarena", "sam_lily_persistent_state.json"),
+          join(process.cwd(), "src", "python", "textarena", "sam_lily_persistent_state.json"),
         ]) {
           if (existsSync(dp)) {
             try { samLilyStateObj = JSON.parse(readFileSync(dp, "utf-8")); break; } catch { /* ignore */ }
@@ -590,9 +594,9 @@ export function startBodyServer(port: number): void {
 
     if (url === "/music/tracks" || url === "/music/tracks.json") {
       const musicDirs = [
-        join(__dirname_resolved, "..", "avatar", "music"),
-        join(process.cwd(), "avatar", "music"),
-        join(__dirname_resolved, "avatar", "music"),
+        join(__dirname_resolved, "..", "files", "avatar", "music"),
+        join(__dirname_resolved, "..", "..", "files", "avatar", "music"),
+        join(process.cwd(), "files", "avatar", "music"),
       ];
       let files: string[] = [];
       for (const dir of musicDirs) {

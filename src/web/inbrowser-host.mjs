@@ -337,7 +337,7 @@ async function _bootKinderaInBrowserImpl() {
   const REMOTE_VRM_FALLBACK = "https://raw.githubusercontent.com/tjamescouch/kindera/main/avatar/models/kaldera.vrm";
   let resolvedVrmUrl = REMOTE_VRM_FALLBACK;
   if (window.location.protocol !== "file:") {
-    for (const cand of ["./models/kaldera.vrm", "../avatar/models/kaldera.vrm", "/models/kaldera.vrm"]) {
+    for (const cand of ["./models/kaldera.vrm", "../avatar/models/kaldera.vrm", "../../files/avatar/models/kaldera.vrm", "/models/kaldera.vrm"]) {
       try {
         const u = new URL(cand, window.location.href);
         const r = await nativeFetch(u, { method: "HEAD" });

@@ -162,9 +162,9 @@ export function evaluateBadPlayPenalty(opts: {
 
 function resolveDaemonScript(): string {
   const candidates = [
-    join(__dirname_resolved, "..", "..", "games", "zork1", "zork_daemon.py"),
-    join(__dirname_resolved, "..", "games", "zork1", "zork_daemon.py"),
-    join(process.cwd(), "games", "zork1", "zork_daemon.py"),
+    join(__dirname_resolved, "..", "python", "zork1", "zork_daemon.py"),
+    join(__dirname_resolved, "..", "..", "python", "zork1", "zork_daemon.py"),
+    join(process.cwd(), "src", "python", "zork1", "zork_daemon.py"),
   ];
   for (const p of candidates) {
     if (existsSync(p)) return p;

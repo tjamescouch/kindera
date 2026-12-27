@@ -28,7 +28,8 @@ export function loadTierConfigs(): Map<string, ProviderTierConfig> {
   
   const cache = new Map<string, ProviderTierConfig>();
   const __dirname = dirname(fileURLToPath(import.meta.url));
-  const providersDir = join(__dirname, "..", "providers");
+  const candDirs = [join(__dirname, "..", "files", "configs", "providers"), join(__dirname, "..", "..", "files", "configs", "providers")];
+  const providersDir = candDirs.find((d) => existsSync(d)) || candDirs[0];
   
   if (!existsSync(providersDir)) {
     Logger.warn("providers/ directory not found — tier ladders unavailable");

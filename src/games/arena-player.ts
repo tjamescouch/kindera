@@ -311,9 +311,9 @@ interface ArenaDaemonResponse {
 
 function resolveArenaDaemonScript(): string {
   const candidates = [
-    join(__dirname_resolved, "..", "..", "games", "textarena", "arena_daemon.py"),
-    join(__dirname_resolved, "..", "games", "textarena", "arena_daemon.py"),
-    join(process.cwd(), "games", "textarena", "arena_daemon.py"),
+    join(__dirname_resolved, "..", "python", "textarena", "arena_daemon.py"),
+    join(__dirname_resolved, "..", "..", "python", "textarena", "arena_daemon.py"),
+    join(process.cwd(), "src", "python", "textarena", "arena_daemon.py"),
   ];
   for (const p of candidates) {
     if (existsSync(p)) return p;

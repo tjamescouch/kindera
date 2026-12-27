@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const entry = resolve(__dirname, "..", "src", "main.ts");
+const entry = resolve(__dirname, "..", "main.ts");
 const tsx = resolve(__dirname, "..", "node_modules", ".bin", "tsx");
 
 try {

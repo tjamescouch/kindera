@@ -15,9 +15,9 @@ export const DEFAULT_SYSTEM_PROMPT = "";
 
 function resolveStorePath(): string {
   const candidates = [
-    join(__dirname_resolved, "..", "..", "games", "textarena", "system_prompt_state.json"),
-    join(__dirname_resolved, "..", "games", "textarena", "system_prompt_state.json"),
-    join(process.cwd(), "games", "textarena", "system_prompt_state.json"),
+    join(__dirname_resolved, "..", "python", "textarena", "system_prompt_state.json"),
+    join(__dirname_resolved, "..", "..", "python", "textarena", "system_prompt_state.json"),
+    join(process.cwd(), "src", "python", "textarena", "system_prompt_state.json"),
   ];
   for (const p of candidates) {
     if (existsSync(dirname(p))) {

@@ -29,9 +29,9 @@ interface SocialCircleSnapshot {
 
 function readLiveSocialSnapshot(): SocialCircleSnapshot {
   const candidates = [
-    join(__dirname_resolved, "..", "..", "games", "textarena", "lily_social_state.json"),
-    join(__dirname_resolved, "..", "games", "textarena", "lily_social_state.json"),
-    join(process.cwd(), "games", "textarena", "lily_social_state.json"),
+    join(__dirname_resolved, "..", "python", "textarena", "lily_social_state.json"),
+    join(__dirname_resolved, "..", "..", "python", "textarena", "lily_social_state.json"),
+    join(process.cwd(), "src", "python", "textarena", "lily_social_state.json"),
   ];
   for (const p of candidates) {
     if (existsSync(p)) {

@@ -95,7 +95,8 @@ export function discoverExtensions(_mcpConfigPaths: string[]): string[] {
     }
   } else {
     // Fallback: check the gro package directory (for global installs where CWD != package dir).
-    const pkgBase = join(__dirname_resolved, "..", "_base.md");
+    const pkgCands = [join(__dirname_resolved, "..", "..", "files", "configs", "_base.md"), join(__dirname_resolved, "..", "..", "..", "files", "configs", "_base.md")];
+    const pkgBase = pkgCands.find((p) => existsSync(p)) || pkgCands[0];
     if (existsSync(pkgBase)) {
       try {
         extensions.push(readFileSync(pkgBase, "utf-8").trim());

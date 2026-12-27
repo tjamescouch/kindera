@@ -5,7 +5,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
-const daemonPy = join(__dirname_resolved, "..", "games", "textarena", "arena_daemon.py");
+const daemonPy = join(__dirname_resolved, "..", "src", "python", "textarena", "arena_daemon.py");
 
 test("five foundational game theory modes score clean 2-choice actions and run fast turbo_zip", () => {
   const pyScript = `

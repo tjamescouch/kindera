@@ -13,7 +13,7 @@ import sys
 from typing import Dict, List, Tuple
 
 THIS_DIR = Path(__file__).resolve().parent
-KINDERA_ROOT = THIS_DIR.parent
+KINDERA_ROOT = THIS_DIR.parent.parent
 SCRATCH_ROOT = KINDERA_ROOT.parent
 SEL_SRC = SCRATCH_ROOT / "sel-native" / "src"
 if str(SEL_SRC) not in sys.path:
@@ -742,9 +742,9 @@ def sel_solve_argmin_aim(
 
 
 def main() -> int:
-    sel_path = KINDERA_ROOT / "sel" / "hair_trigger_ballistics.sel"
-    out_js = KINDERA_ROOT / "avatar" / "sel_ballistics_webgl.js"
-    out_py = KINDERA_ROOT / "games" / "textarena" / "sel_ballistics_compiled.py"
+    sel_path = KINDERA_ROOT / "src" / "sel" / "hair_trigger_ballistics.sel"
+    out_js = KINDERA_ROOT / "files" / "avatar" / "sel_ballistics_webgl.js"
+    out_py = KINDERA_ROOT / "src" / "python" / "textarena" / "sel_ballistics_compiled.py"
     js_code, py_code = compile_sel_ballistics(sel_path)
     out_js.write_text(js_code, encoding="utf-8")
     out_py.write_text(py_code, encoding="utf-8")

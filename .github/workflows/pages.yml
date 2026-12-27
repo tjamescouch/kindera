@@ -34,18 +34,19 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Build Pure-Browser Kindera WebGPU Bundle
-        run: node scripts/build-web.mjs
+      - name: Install & Build Pure-Browser Kindera WebGPU Bundle
+        working-directory: src
+        run: |
+          bun install
+          node scripts/build-web.mjs
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Upload Pages Artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: "web"
+          path: "files/web"
 
       - name: Deploy to GitHub Pages
         id: deployment

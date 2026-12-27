@@ -8,11 +8,11 @@ const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const rootDir = join(__dirname_resolved, "..");
 
 test("Multi-layer early+mid+late premotor pathway (motor0.Wm -> VRM body gestures)", async () => {
-  const bpeMod = await import("../web/bpe.mjs");
-  const engMod = await import("../web/webgpu-bpe-engine.mjs");
-  const arenaMod = await import("../web/browser-arena.mjs");
+  const bpeMod = await import("../src/web/bpe.mjs");
+  const engMod = await import("../src/web/webgpu-bpe-engine.mjs");
+  const arenaMod = await import("../src/web/browser-arena.mjs");
 
-  const bpeSpec = JSON.parse(readFileSync(join(rootDir, "web", "default-bpe.json"), "utf-8"));
+  const bpeSpec = JSON.parse(readFileSync(join(rootDir, "src", "web", "default-bpe.json"), "utf-8"));
   const tok = new bpeMod.BPETokenizer(bpeSpec);
   const engine = new engMod.KinderaBrowserEngine(tok);
 

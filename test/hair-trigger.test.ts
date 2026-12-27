@@ -9,9 +9,9 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("Hair Trigger v1.1.0 — 1.4km SEL Continent, C&C Autonomous Harvesters & Retinal Viewfinder", () => {
   it("compiles pure Selection Calculus 1.4km continent, 3D wind vector field, and @[u] argmin solver into WebGL2 & Python", () => {
-    const selPath = join(repoRoot, "sel", "hair_trigger_ballistics.sel");
-    const webglPath = join(repoRoot, "avatar", "sel_ballistics_webgl.js");
-    const pyPath = join(repoRoot, "games", "textarena", "sel_ballistics_compiled.py");
+    const selPath = join(repoRoot, "src", "sel", "hair_trigger_ballistics.sel");
+    const webglPath = join(repoRoot, "files", "avatar", "sel_ballistics_webgl.js");
+    const pyPath = join(repoRoot, "src", "python", "textarena", "sel_ballistics_compiled.py");
     assert.equal(existsSync(selPath), true);
     assert.equal(existsSync(webglPath), true);
     assert.equal(existsSync(pyPath), true);
@@ -29,7 +29,7 @@ describe("Hair Trigger v1.1.0 — 1.4km SEL Continent, C&C Autonomous Harvesters
   });
 
   it("scales landmass to 2.8km (1160m inter-base range) with lowered -8.5m SEL ocean and Settings popup Referee mute", () => {
-    const indexHtml = readFileSync(join(repoRoot, "avatar", "index.html"), "utf8");
+    const indexHtml = readFileSync(join(repoRoot, "files", "avatar", "index.html"), "utf8");
     assert.ok(indexHtml.includes('const HT_WORLD_SPAN = 3400.0;'));
     assert.ok(indexHtml.includes('createCnCHarvesterVehicle'));
     assert.ok(indexHtml.includes('createCnCRefineryMesh'));
@@ -38,7 +38,7 @@ describe("Hair Trigger v1.1.0 — 1.4km SEL Continent, C&C Autonomous Harvesters
     assert.ok(indexHtml.includes('id="ht-settings-btn"'));
     assert.ok(indexHtml.includes('window.toggleRefereeVoice'));
 
-    const pyDir = join(repoRoot, "games", "textarena");
+    const pyDir = join(repoRoot, "src", "python", "textarena");
     const out = execFileSync(
       "python3",
       [
@@ -81,7 +81,7 @@ describe("Hair Trigger v1.1.0 — 1.4km SEL Continent, C&C Autonomous Harvesters
   });
 
   it("supports C&C Harvester construction, Refinery ore unloading, and warhead/ABM fabrication", async () => {
-    const pyDir = join(repoRoot, "games", "textarena");
+    const pyDir = join(repoRoot, "src", "python", "textarena");
     const out = execFileSync(
       "python3",
       [

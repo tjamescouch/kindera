@@ -5,9 +5,9 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { unwrapCoopGameKey } from "../src/games/arena-player.js";
 import { getHostMasterVolume, setHostMasterVolume } from "../src/local-voice.js";
-import { BPETokenizer } from "../web/bpe.mjs";
-import { KinderaBrowserEngine, makeBootstrapMiniBrain } from "../web/webgpu-bpe-engine.mjs";
-import { BrowserGameCoordinator } from "../web/browser-arena.mjs";
+import { BPETokenizer } from "../src/web/bpe.mjs";
+import { KinderaBrowserEngine, makeBootstrapMiniBrain } from "../src/web/webgpu-bpe-engine.mjs";
+import { BrowserGameCoordinator } from "../src/web/browser-arena.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -26,7 +26,7 @@ describe("Co-op Non-Twin Modes, Dual 3D Eyes, Master Volume & Consolidated Setti
   });
 
   it("runs independent Non-Twin LLM and Human Partner turns in BrowserGameCoordinator with Twin vs Non-Twin Elo diff", async () => {
-    const bpeJson = JSON.parse(readFileSync(join(__dirname, "..", "web", "default-bpe.json"), "utf8"));
+    const bpeJson = JSON.parse(readFileSync(join(__dirname, "..", "src", "web", "default-bpe.json"), "utf8"));
     const tok = new BPETokenizer(bpeJson);
     const lilyEng = new KinderaBrowserEngine(tok, {
       initialCheckpoint: makeBootstrapMiniBrain(tok.vocabSize, 13374201),
@@ -54,7 +54,7 @@ describe("Co-op Non-Twin Modes, Dual 3D Eyes, Master Volume & Consolidated Setti
   });
 
   it("includes Co-op dropdown category, Dual 3D Eyes, and consolidated bottom-left Settings", () => {
-    const html = readFileSync(join(__dirname, "..", "avatar", "index.html"), "utf8");
+    const html = readFileSync(join(__dirname, "..", "files", "avatar", "index.html"), "utf8");
     assert.ok(html.includes('data-gpcat="coop"'));
     assert.ok(html.includes('value="coop_hair_trigger"'));
     assert.ok(html.includes('id="west-retina-img"'));

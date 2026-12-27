@@ -8,12 +8,12 @@ const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const rootDir = join(__dirname_resolved, "..");
 
 test("Pure-Browser Direct Chat, Loaded .npz Free-Form Arena, Weight Filter Lab (Sharpen/Dull), Motor Head & Anti-Poison DiLoCo", async () => {
-  const bpeMod = await import("../web/bpe.mjs");
-  const engMod = await import("../web/webgpu-bpe-engine.mjs");
-  const arenaMod = await import("../web/browser-arena.mjs");
-  const swarmMod = await import("../web/diloco-swarm.mjs");
+  const bpeMod = await import("../src/web/bpe.mjs");
+  const engMod = await import("../src/web/webgpu-bpe-engine.mjs");
+  const arenaMod = await import("../src/web/browser-arena.mjs");
+  const swarmMod = await import("../src/web/diloco-swarm.mjs");
 
-  const bpeSpec = JSON.parse(readFileSync(join(rootDir, "web", "default-bpe.json"), "utf-8"));
+  const bpeSpec = JSON.parse(readFileSync(join(rootDir, "src", "web", "default-bpe.json"), "utf-8"));
   const tok = new bpeMod.BPETokenizer(bpeSpec);
   const engine = new engMod.KinderaBrowserEngine(tok);
 
@@ -206,7 +206,7 @@ test("Pure-Browser Direct Chat, Loaded .npz Free-Form Arena, Weight Filter Lab (
   assert.equal(coordRamble.stats.wins, 0);
 
   // 6. Verify black hair luminance-desaturated shader is compiled into avatar/index.html
-  const idxHtml = readFileSync(join(rootDir, "avatar", "index.html"), "utf-8");
+  const idxHtml = readFileSync(join(rootDir, "files", "avatar", "index.html"), "utf-8");
   assert.ok(idxHtml.includes("kindera-black-hair-v1"));
 
   // 7. Thresholded Concept Activation Probe + Logit-Lens Word Cloud + Surgical Concept Boost/Ablate + Exact Revert
