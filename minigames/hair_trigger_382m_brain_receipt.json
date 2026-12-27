@@ -1,0 +1,21 @@
+{
+  "model": "hyper-lily-382m",
+  "parameters": 382775808,
+  "d_model": 1536,
+  "d_ffn": 6144,
+  "total_layers": 13,
+  "peace_active_neurons": 2575,
+  "peace_active_pct": 3.224,
+  "strike_active_neurons": 3193,
+  "strike_active_pct": 3.998,
+  "vision0_Wv_shape": [
+    384,
+    1536
+  ],
+  "vision0_Wv_l2": 0.09021896427351832,
+  "proprio0_Wp_shape": [
+    16,
+    1536
+  ],
+  "proprio0_Wp_l2": 0.09219487390190395
+}

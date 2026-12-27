@@ -25,10 +25,12 @@ describe("Hair Trigger v1.0.0 — 3D SEL->WebGL2 Wind-Field Ballistics & Red Hot
     assert.ok(webglSrc.includes("SEL_ARGMIN_SOLVER_FRAG"));
   });
 
-  it("boots into full-screen Hair Trigger by default and simulates 170m+ 3D wind-field ballistics & diplomacy cleanly", () => {
+  it("defaults bare root to full-screen Tensor Scanner, routes ?g=ht to Wide Hair Trigger, and compiles pure-SEL island & lowered ocean", () => {
     const indexHtml = readFileSync(join(process.cwd(), "avatar", "index.html"), "utf8");
-    assert.ok(indexHtml.includes('let currentMode = "hair_trigger";'));
-    assert.ok(indexHtml.includes("applySplitRatio(1.0);"));
+    assert.ok(indexHtml.includes('ht: "hair_trigger"'));
+    assert.ok(indexHtml.includes("const BOOT_TENSOR_DEFAULT = !BOOT_GAME_PARAM;"));
+    assert.ok(indexHtml.includes('setHairTriggerCameraPreset("wide")'));
+    assert.ok(!indexHtml.includes("Mouth Still"));
 
     // Run in an isolated Python process so concurrent Bun test workers never contend on the shared arenaPlayer singleton
     const pyDir = join(process.cwd(), "games", "textarena");
@@ -39,13 +41,14 @@ describe("Hair Trigger v1.0.0 — 3D SEL->WebGL2 Wind-Field Ballistics & Red Hot
         [
           "import json, math, sys",
           `sys.path.insert(0, ${JSON.stringify(pyDir)})`,
-          "from sel_ballistics_compiled import sel_terrain, sel_wind_vec3, sel_integrate_3d",
+          "from sel_ballistics_compiled import sel_terrain, sel_water, sel_wind_vec3, sel_integrate_3d",
           "h_west = sel_terrain(-88.0, 0.0)",
           "h_mid = sel_terrain(0.0, 0.0)",
-          "h_east = sel_terrain(88.0, 0.0)",
+          "h_ocean = sel_terrain(245.0, 0.0)",
+          "w_sea = sel_water(245.0, 0.0, 1.0, 4.0, -2.5)",
           "wx, wy, wz = sel_wind_vec3(0.0, 30.0, 0.0, 4.0, -2.5, 1.8)",
           "pts, hit = sel_integrate_3d(-88.0, h_west + 0.5, 0.0, 28.0, 0.0, 56.0, 4.0, -2.5, 1.8, sel_terrain)",
-          "print(json.dumps({'h_west': h_west, 'h_mid': h_mid, 'h_east': h_east, 'w_norm': math.hypot(wx, wy, wz), 'pts': len(pts), 'hit_x': hit[0]}))",
+          "print(json.dumps({'h_west': h_west, 'h_mid': h_mid, 'h_ocean': h_ocean, 'w_sea': w_sea, 'w_norm': math.hypot(wx, wy, wz), 'pts': len(pts), 'hit_x': hit[0]}))",
         ].join("; "),
       ],
       { encoding: "utf8", timeout: 10000 },
@@ -53,12 +56,14 @@ describe("Hair Trigger v1.0.0 — 3D SEL->WebGL2 Wind-Field Ballistics & Red Hot
     const parsed = JSON.parse(out.trim()) as {
       h_west: number;
       h_mid: number;
-      h_east: number;
+      h_ocean: number;
+      w_sea: number;
       w_norm: number;
       pts: number;
       hit_x: number;
     };
     assert.ok(parsed.h_mid > 8.0);
+    assert.ok(parsed.h_ocean < parsed.w_sea, "Outer ocean shelf must sit below lowered -6.5m SEL sea level");
     assert.ok(parsed.w_norm > 1.0);
     assert.ok(parsed.pts > 10);
     assert.ok(parsed.hit_x > -70.0);

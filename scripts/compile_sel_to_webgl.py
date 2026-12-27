@@ -53,7 +53,7 @@ def expr_to_glsl(e: object, env_map: Dict[str, str]) -> str:
         if not isinstance(e.fn, N.Name):
             raise ValueError(f"Expected named call, got {e.fn!r}")
         fn_name = e.fn.id
-        glsl_fn = {"wx": "sel_wx", "wy": "sel_wy", "wz": "sel_wz", "terrain": "sel_terrain"}.get(fn_name, fn_name)
+        glsl_fn = {"wx": "sel_wx", "wy": "sel_wy", "wz": "sel_wz", "terrain": "sel_terrain", "water": "sel_water"}.get(fn_name, fn_name)
         args_s = ", ".join(expr_to_glsl(a, env_map) for a in e.args)
         return f"{glsl_fn}({args_s})"
     if isinstance(e, N.Index):
@@ -103,6 +103,7 @@ def expr_to_py(e: object, env_map: Dict[str, str]) -> str:
             "wy": "sel_wy",
             "wz": "sel_wz",
             "terrain": "sel_terrain",
+            "water": "sel_water",
         }.get(fn_name, fn_name)
         args_s = ", ".join(expr_to_py(a, env_map) for a in e.args)
         return f"{py_fn}({args_s})"
@@ -151,7 +152,7 @@ def compile_sel_ballistics(sel_path: Path) -> Tuple[str, str]:
     glsl_fns: List[str] = []
     py_fns: List[str] = []
     js_fns: List[str] = []
-    for fname in ("terrain", "wx", "wy", "wz"):
+    for fname in ("terrain", "water", "wx", "wy", "wz"):
         fd = fn_defs[fname]
         pnames = [p.id if isinstance(p, N.Name) else str(p) for p in (fd.params or ())]
         f_env_g = dict(const_glsl_env)

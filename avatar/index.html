@@ -828,7 +828,7 @@
 </div>
 <div id="points-popup-stage" aria-live="polite" aria-atomic="true"></div>
 <div id="lily-thought-cloud" aria-live="polite">
-  <div class="tc-hdr"><span>💭🔊</span><span>Thought Soliloquy · Mouth Still</span></div>
+  <div class="tc-hdr"><span>💭🔊</span><span>Thought Soliloquy</span></div>
   <div id="lily-thought-cloud-text"></div>
 </div>
 <div id="ht-tactical-overlay" style="display:none;position:fixed;inset:0;pointer-events:none;z-index:24;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em">
@@ -838,16 +838,18 @@
   <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);max-width:min(760px,calc(100vw - 290px));padding:7px 14px;border-radius:9px;background:rgba(10,11,16,.86);border:1px solid rgba(248,113,113,.45);color:#f8fafc;font:600 11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 8px 28px rgba(0,0,0,.72);backdrop-filter:blur(8px);text-align:center">📡 RED HOTLINE · Initializing 360m trans-theatre ballistic radar…</div>
 </div>
 <div id="lily-retina-hud" style="display:none;position:fixed;left:12px;bottom:14px;z-index:26;width:236px;padding:7px 8px;border-radius:11px;background:rgba(12,12,16,.90);border:1px solid rgba(239,68,68,.42);box-shadow:0 8px 24px rgba(0,0,0,.68);backdrop-filter:blur(8px);font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:4px">
-    <span style="font-weight:700;color:#fca5a5">☢ Hair Trigger v1.0</span>
-    <div style="display:flex;gap:3px">
-      <button id="ht-hud-music-btn" type="button" title="Cycle next Lyria soundtrack song in the mix" style="background:rgba(88,28,135,.45);border:1px solid rgba(192,132,252,.55);color:#f3e8ff;border-radius:5px;padding:1px 5px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">🎵 Song</button>
-      <button id="ht-hud-step-btn" type="button" title="Step next turn immediately" style="background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.45);color:#e2e8f0;border-radius:5px;padding:1px 5px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">⏭ Step</button>
-      <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Split Console" style="background:rgba(15,118,110,.35);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:5px;padding:1px 5px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">◫ Split</button>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:3px">
+    <span style="font-weight:700;color:#fca5a5;font-size:10px">☢ Hair Trigger</span>
+    <div style="display:flex;gap:2px">
+      <button id="ht-hud-abm-btn" type="button" title="Launch Mid-Air ABM Missile Defense Interceptor!" style="background:rgba(8,145,178,.42);border:1px solid rgba(34,211,238,.68);color:#cffafe;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🛡 ABM</button>
+      <button id="ht-hud-build-btn" type="button" title="Build civilian city district &amp; urge peace" style="background:rgba(180,83,9,.42);border:1px solid rgba(251,191,36,.58);color:#fef3c7;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏗 City</button>
+      <button id="ht-hud-music-btn" type="button" title="Cycle next Lyria soundtrack song in the mix" style="background:rgba(88,28,135,.45);border:1px solid rgba(192,132,252,.55);color:#f3e8ff;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🎵</button>
+      <button id="ht-hud-step-btn" type="button" title="Step next turn immediately" style="background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.45);color:#e2e8f0;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">⏭</button>
+      <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Brain Tensors Split" style="background:rgba(15,118,110,.35);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">◫ Brain</button>
     </div>
   </div>
   <div style="display:flex;gap:7px;align-items:center">
-    <img id="lily-retina-img" alt="Lily first-person mountain retina" width="64" height="64" style="width:64px;height:64px;border-radius:7px;border:1px solid rgba(248,113,113,.38);background:#0c0d12;object-fit:cover;flex-shrink:0" />
+    <canvas id="lily-retina-img" width="72" height="72" title="Live 96x96 First-Person Pixel Stream -> Layer 0 vision0.Wv" style="width:64px;height:64px;border-radius:7px;border:1px solid rgba(248,113,113,.45);background:#0c0d12;flex-shrink:0"></canvas>
     <div style="min-width:0;flex:1">
       <div id="lily-retina-pos" style="color:#fecaca;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">260m massif ready</div>
       <div id="lily-retina-vis" style="color:#94a3b8;font-size:9.5px;max-height:26px;overflow:hidden;margin:2px 0 4px">SEL→WebGL2 3D Wind</div>
@@ -1245,11 +1247,45 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
-import { SelWebGLBallisticsEngine, sel_terrain_js, sel_wx_js, sel_wy_js, sel_wz_js } from "/sel_ballistics_webgl.js";
+import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "/sel_ballistics_webgl.js";
+
+// --- URL Query Routing (`?g=ht` or `?game=<mode>&s=<0..1>&v=brain`) & Tensor-First Default ---
+const _bootSearch = new URLSearchParams(window.location.search);
+const GAME_SHORT_ALIASES = {
+  ht: "hair_trigger",
+  hairtrigger: "hair_trigger",
+  wc: "whisper_chess",
+  chess: "whisper_chess",
+  zk: "zork",
+  ss: "simon_says_body",
+  simon: "simon_says_body",
+  sh: "gt_stag_hunt",
+  stag: "gt_stag_hunt",
+  pd: "gt_iterated_pd",
+  cn: "charades_nav",
+  ct: "courtroom_trial",
+  pc: "pocket_clue",
+  td: "truth_and_deception",
+  sn: "simple_negotiation",
+  sl: "sam_and_lily",
+  ch: "chat",
+  dr: "define_and_recall",
+  vp: "vocab_puzzle",
+  mp: "math_puzzle",
+};
+const _rawGameQ = (_bootSearch.get("g") || _bootSearch.get("game") || "").trim().toLowerCase();
+const BOOT_GAME_PARAM = GAME_SHORT_ALIASES[_rawGameQ] || _rawGameQ;
+const BOOT_SPLIT_PARAM = _bootSearch.get("s") ?? _bootSearch.get("split");
+const _rawViewQ = (_bootSearch.get("v") || _bootSearch.get("view") || "").trim().toLowerCase();
+const BOOT_VIEW_PARAM = (_rawViewQ === "brain" || _rawViewQ === "tensors" || _rawViewQ === "ct") ? "scanner" : _rawViewQ;
+const BOOT_TENSOR_DEFAULT = !BOOT_GAME_PARAM; // Bare `/` opens 100% full-screen Neural CT Tensors (zero avatar)!
+let bootTensorLockActive = BOOT_TENSOR_DEFAULT;
 
 // --- scene ---------------------------------------------------------------
 const scene = new THREE.Scene();
-let splitRatio = 1.0; // full-screen 3D Hair Trigger viewport by default (divider docked at right edge)!
+let splitRatio = BOOT_SPLIT_PARAM !== null
+  ? Math.max(0, Math.min(1, parseFloat(BOOT_SPLIT_PARAM) || 0))
+  : (BOOT_TENSOR_DEFAULT ? 0.0 : (BOOT_GAME_PARAM === "hair_trigger" ? 1.0 : 0.50));
 let initialPaneBooted = false;
 
 function applySplitRatio(nextRatio) {
@@ -1280,7 +1316,7 @@ function syncRendererViewport() {
   camera.updateProjectionMatrix();
   renderer.setSize(Math.max(1, w), innerHeight);
 }
-const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.08, 1600);
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.08, 4200);
 camera.position.set(0, 0, 4.2); // frames the built-in face; reframed to 85mm portrait FOV when VRM loads
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -2328,14 +2364,18 @@ function mountLoadedMainVrm(gltf) {
   if (headBone) {
     const headPos = new THREE.Vector3();
     headBone.getWorldPosition(headPos);
-    // 85mm portrait prime lens (25.5 deg vertical FOV) for flattering proportions without wide-angle distortion
-    camera.fov = 25.5;
-    camera.updateProjectionMatrix();
-    camera.position.set(0, headPos.y - 0.115, headPos.z + FACING * 1.62);
-    orbitControls.target.set(0, headPos.y - 0.125, headPos.z);
-    orbitControls.update();
-    defaultCamPos.copy(camera.position);
-    defaultCamTarget.copy(orbitControls.target);
+    const portraitPos = new THREE.Vector3(0, headPos.y - 0.115, headPos.z + FACING * 1.62);
+    const portraitTarget = new THREE.Vector3(0, headPos.y - 0.125, headPos.z);
+    defaultCamPos.copy(portraitPos);
+    defaultCamTarget.copy(portraitTarget);
+    if (!hmRoomVisible && currentMode !== "hair_trigger") {
+      // 85mm portrait prime lens (25.5 deg vertical FOV) for flattering proportions without wide-angle distortion
+      camera.fov = 25.5;
+      camera.updateProjectionMatrix();
+      camera.position.copy(portraitPos);
+      orbitControls.target.copy(portraitTarget);
+      orbitControls.update();
+    }
     gazeBase.set(0, headPos.y, headPos.z + FACING * 1.35);
     gazeTargetObj.position.copy(gazeBase);
     twinGazeTargetObj.position.copy(gazeBase);
@@ -2392,6 +2432,18 @@ function mountLoadedMainVrm(gltf) {
 // --- HAIR TRIGGER: Colossal 260m Dystopian Mountain Range + SEL->WebGL2 3D Wind Vector Field + Slow-Burn Ballistics ---
 let hmRoomGroup = null;
 let hmTerrainMesh = null;
+let hmOceanMesh = null;
+let hmOceanUniforms = null;
+let hmCityState = {
+  west: [],
+  east: [],
+  westBuilt: 12,
+  eastBuilt: 12,
+  westRuined: 0,
+  eastRuined: 0,
+  westCollapsed: false,
+  eastCollapsed: false,
+};
 let hmBaseHeights = null;
 let hmLiveHeights = null;
 let hmPropMeshes = {};
@@ -2415,14 +2467,26 @@ let hmManualMountainView = false;
 let hmCamShake = 0;
 let selGpuEngine = null;
 let hmLastGpuAimSummary = "";
-let htAutoCamEnabled = true;
+let htAutoCamEnabled = false; // Default to Wide Island & Ocean Overlook on load (`🏔 Wide`)!
 let htRocketPovEnabled = false;
 let htCurrentTurnPlayer = "sam";
 let htCamGoalPos = new THREE.Vector3(0, 48, 152);
 let htCamGoalTarget = new THREE.Vector3(0, 15, -12);
 let htLastImpactPt = null;
-const HT_GRID_N = 192;
-const HT_WORLD_SPAN = 360.0;
+const HT_GRID_N = 224;
+const HT_WORLD_SPAN = 540.0; // Full colossal 400m x 360m mountain island + outer submarine continental shelf!
+let hmAbmState = {
+  armedEast: true,
+  armedWest: true,
+  active: false,
+  mesh: null,
+  trailLine: null,
+  origin: new THREE.Vector3(),
+  pos: new THREE.Vector3(),
+  trailPts: [],
+  interceptAtT: 0.64,
+  interceptCount: 0,
+};
 const HT_AVATAR_TINY_SCALE = 0.08; // 0.12m micro-human specks against 74m colossal peaks & 176m inter-theatre range (>580:1 scale!)
 let hmWorldAgentTarget = {
   lily: { x: 88.0, y: 15.2, z: 0.0, yaw: -Math.PI * 0.5 },
@@ -2448,9 +2512,12 @@ function htGrimStrataColor(h, xm, zm, craterHeat = 0) {
   const grit = 0.9 * Math.sin(xm * 0.43 + zm * 0.29) + 0.5 * Math.cos(xm * 0.91 - zm * 0.77);
   const hv = h + grit;
   let r, g, b;
-  if (hv < 1.5) {
-    // Toxic gorge ash & wet obsidian silt
-    r = 0.075; g = 0.078; b = 0.088;
+  if (hv < -6.8) {
+    // Deep submerged volcanic basalt shelf beneath the -6.5m SEL ocean surface
+    r = 0.025; g = 0.048; b = 0.068;
+  } else if (hv < -4.4) {
+    // Black volcanic sand shoreline & surf-beaten obsidian coast right around -6.5m sea level
+    r = 0.085; g = 0.088; b = 0.098;
   } else if (hv < 15.0) {
     // Dark iron-stained basalt & weathered bunker slate
     const t = clamp((hv - 1.5) / 13.5, 0, 1);
@@ -2665,15 +2732,15 @@ function ensureHeightMap3DRoomMounted() {
   hmRoomGroup = new THREE.Group();
   hmRoomGroup.visible = false; // Strictly hidden in Direct Chat so Lily NEVER sits in a cloud!
 
-  // 1. Colossal 760m Oppressive Bruised-Ash & Rust-Horizon Dystopian Sky Dome
-  const skyGeo = new THREE.SphereGeometry(760, 48, 32);
+  // 1. Vast 2,200m Colossal Horizon Bruised-Ash & Rust-Horizon Sky Dome
+  const skyGeo = new THREE.SphereGeometry(2200, 56, 36);
   const skyPos = skyGeo.attributes.position;
   const skyCols = new Float32Array(skyPos.count * 3);
   for (let i = 0; i < skyPos.count; i++) {
     const vx = skyPos.getX(i), vy = skyPos.getY(i), vz = skyPos.getZ(i);
-    const yn = clamp((vy / 760) * 1.45 + 0.08, 0, 1);
+    const yn = clamp((vy / 2200) * 1.45 + 0.08, 0, 1);
     const horizonBand = Math.exp(-Math.pow(Math.max(0, yn) * 5.2, 2.0));
-    const westGlow = clamp((-vx / 760) * 0.5 + (-vz / 760) * 0.5, 0, 1) * horizonBand;
+    const westGlow = clamp((-vx / 2200) * 0.5 + (-vz / 2200) * 0.5, 0, 1) * horizonBand;
     // Ash-obsidian zenith -> lead storm mid-sky -> bruised blood-rust warzone horizon
     skyCols[i * 3]     = lerp(0.16, 0.018, yn) + westGlow * 0.22;
     skyCols[i * 3 + 1] = lerp(0.085, 0.022, yn) + westGlow * 0.045;
@@ -2716,6 +2783,140 @@ function ensureHeightMap3DRoomMounted() {
   );
   hmTerrainMesh.receiveShadow = true;
   hmRoomGroup.add(hmTerrainMesh);
+
+  // 2b. Vast 2,600m x 2,600m Lowered (-6.5m) Pure-SEL Wind-Driven Ocean Surrounding the Colossal Mountain Island!
+  const oceanGeo = new THREE.PlaneGeometry(2600.0, 2600.0, 256, 256);
+  oceanGeo.rotateX(-Math.PI / 2);
+  hmOceanUniforms = {
+    u_time: { value: 0.0 },
+    u_wind: { value: new THREE.Vector2(hmWindParams[0], hmWindParams[1]) },
+  };
+  const selFnBody = SEL_GLSL_COMMON.replace(/^#version 300 es\s*/m, "").replace(/^precision highp float;\s*/m, "");
+  const oceanMat = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    transparent: true,
+    depthWrite: true,
+    uniforms: hmOceanUniforms,
+    vertexShader: `
+      uniform float u_time;
+      uniform vec2 u_wind;
+      out vec3 v_worldPos;
+      out float v_waveH;
+      out float v_landH;
+      ${selFnBody}
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        float wh = sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y);
+        float lh = sel_terrain(wp.x, wp.z);
+        wp.y = wh;
+        v_worldPos = wp.xyz;
+        v_waveH = wp.y;
+        v_landH = lh;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float u_time;
+      uniform vec2 u_wind;
+      in vec3 v_worldPos;
+      in float v_waveH;
+      in float v_landH;
+      out vec4 outColor;
+      ${selFnBody}
+      void main() {
+        if (v_landH > v_waveH + 0.15) discard;
+        float eps = 0.75;
+        float hL = sel_water(v_worldPos.x - eps, v_worldPos.z, u_time, u_wind.x, u_wind.y);
+        float hR = sel_water(v_worldPos.x + eps, v_worldPos.z, u_time, u_wind.x, u_wind.y);
+        float hD = sel_water(v_worldPos.x, v_worldPos.z - eps, u_time, u_wind.x, u_wind.y);
+        float hU = sel_water(v_worldPos.x, v_worldPos.z + eps, u_time, u_wind.x, u_wind.y);
+        vec3 nrm = normalize(vec3(hL - hR, 2.0 * eps, hD - hU));
+        vec3 viewDir = normalize(cameraPosition - v_worldPos);
+        float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 3.2);
+        float depthM = clamp((v_waveH - v_landH) / 11.0, 0.0, 1.0);
+        vec3 shallowCol = vec3(0.055, 0.155, 0.19);
+        vec3 deepCol = vec3(0.012, 0.032, 0.054);
+        vec3 skyReflect = vec3(0.24, 0.115, 0.11);
+        vec3 col = mix(shallowCol, deepCol, depthM);
+        col = mix(col, skyReflect, clamp(fresnel * 0.72, 0.0, 0.78));
+        vec3 sunDir = normalize(vec3(-0.68, 0.52, -0.42));
+        float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 42.0);
+        col += vec3(0.85, 0.44, 0.28) * spec * 0.55;
+        float shoreDepth = abs(v_waveH - v_landH);
+        float surfWave = 0.5 + 0.5 * sin(shoreDepth * 4.8 - u_time * 3.2 + v_worldPos.x * 0.09);
+        float shoreFoam = smoothstep(1.75, 0.08, shoreDepth) * (0.45 + 0.55 * surfWave);
+        float crestFoam = smoothstep(-5.85, -5.35, v_waveH) * 0.26;
+        col = mix(col, vec3(0.78, 0.82, 0.86), clamp(shoreFoam + crestFoam, 0.0, 0.86));
+        float distFog = 1.0 - exp(-pow(length(cameraPosition - v_worldPos) * 0.0011, 2.0));
+        col = mix(col, vec3(0.067, 0.071, 0.094), clamp(distFog, 0.0, 0.90));
+        outColor = vec4(col, mix(0.80, 0.97, depthM));
+      }
+    `,
+  });
+  hmOceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+  hmRoomGroup.add(hmOceanMesh);
+
+  // 2c. Living Civilian Cities Around West Leader (Twin) & East Leader (Lily) — Built in Peace, Ruined by War!
+  const makeCitySlots = (side, centerX) => {
+    const arr = [];
+    for (let idx = 0; idx < 24; idx++) {
+      const ring = Math.floor(idx / 8);
+      const ang = ((idx % 8) / 8) * Math.PI * 2 + ring * 0.39;
+      const rad = 4.2 + ring * 4.6 + ((idx * 7) % 3) * 0.9;
+      const bx = centerX + Math.cos(ang) * rad * 0.82;
+      const bz = Math.sin(ang) * rad * 1.25;
+      const by = evalHairTriggerMeters(bx, bz);
+      const bw = 1.25 + ((idx * 5) % 4) * 0.38;
+      const bd = 1.25 + ((idx * 3) % 4) * 0.36;
+      const bh = 2.4 + ((idx * 11) % 6) * 0.95;
+      const bGeo = new THREE.BoxGeometry(bw, bh, bd);
+      bGeo.translate(0, bh * 0.5 - 0.35, 0);
+      const bMat = new THREE.MeshStandardMaterial({
+        color: side === "west" ? 0x2c303a : 0x28343b,
+        emissive: side === "west" ? 0x6b3e16 : 0x1e5c54,
+        emissiveIntensity: 0.52,
+        roughness: 0.78,
+        metalness: 0.18,
+      });
+      const bMesh = new THREE.Mesh(bGeo, bMat);
+      bMesh.position.set(bx, by, bz);
+      bMesh.visible = idx < 12;
+      // Glowing rooftop/window beacon cap
+      const winGeo = new THREE.BoxGeometry(bw * 1.03, bh * 0.62, bd * 1.03);
+      winGeo.translate(0, bh * 0.52 - 0.35, 0);
+      const winMat = new THREE.MeshBasicMaterial({
+        color: side === "west" ? 0xffb35c : 0x7fffe8,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.46,
+      });
+      const winMesh = new THREE.Mesh(winGeo, winMat);
+      bMesh.add(winMesh);
+      hmRoomGroup.add(bMesh);
+      arr.push({ mesh: bMesh, winMesh, mat: bMat, x: bx, y: by, z: bz, h: bh, active: idx < 12, ruined: false });
+    }
+    return arr;
+  };
+  hmCityState.west = makeCitySlots("west", -88.0);
+  hmCityState.east = makeCitySlots("east", 88.0);
+
+  // 2d. High-Speed Cyan ABM Missile Defense Interceptor Rocket + Plasma Trail!
+  hmAbmState.mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.46, 12, 12),
+    new THREE.MeshBasicMaterial({ color: 0x67e8f9, fog: false })
+  );
+  hmAbmState.mesh.visible = false;
+  const abmGlow = new THREE.PointLight(0x22d3ee, 16.0, 38.0);
+  hmAbmState.mesh.add(abmGlow);
+  hmRoomGroup.add(hmAbmState.mesh);
+  const abmTrailGeo = new THREE.BufferGeometry();
+  abmTrailGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(90 * 3), 3));
+  hmAbmState.trailLine = new THREE.Line(
+    abmTrailGeo,
+    new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.92, fog: false })
+  );
+  hmAbmState.trailLine.visible = false;
+  hmRoomGroup.add(hmAbmState.trailLine);
 
   // 3. 560 Live 3D Wind Vector Field Ash/Streamline Streaks across the 260m Canyon
   const nStreaks = 560;
@@ -2845,9 +3046,11 @@ function setHairTriggerCameraPreset(preset = "wide") {
     camera.position.set(lx + 16.0, ly + 7.5, lz + 14.0);
     orbitControls.target.set(lx - 3.0, ly + 0.8, lz);
   } else {
-    // Sweeping Trans-Theatre Overlook: grounded center-map pivot at (0, 11, 0) so orbiting rotates smoothly around the whole valley!
-    camera.position.set(0, 52.0, 148.0);
-    orbitControls.target.set(0, 11.0, 0.0);
+    // Sweeping Colossal Island & Ocean Wide Overlook: frames West City, Central Peaks, East City & SEL Ocean!
+    camera.fov = 46;
+    camera.updateProjectionMatrix();
+    camera.position.set(0, 82.0, 228.0);
+    orbitControls.target.set(0, 11.0, -6.0);
   }
   orbitControls.update();
 }
@@ -2866,12 +3069,12 @@ function syncHairTriggerWorldVisibility(wantVisible) {
   if (tacOv) tacOv.style.display = nextVis ? "block" : "none";
 
   if (nextVis) {
-    scene.fog = new THREE.FogExp2(0x111218, 0.0028);
-    // Google-Earth / RTS 3D terrain camera ergonomics: horizontal world-plane panning, crisp zoom, no subterranean flip!
+    scene.fog = new THREE.FogExp2(0x111218, 0.0012);
+    // Google-Earth / RTS 3D terrain camera ergonomics across the colossal island & ocean horizon!
     orbitControls.screenSpacePanning = false;
     orbitControls.maxPolarAngle = Math.PI * 0.488;
     orbitControls.minDistance = 1.2;
-    orbitControls.maxDistance = 340.0;
+    orbitControls.maxDistance = 880.0;
     orbitControls.zoomSpeed = 1.45;
     orbitControls.panSpeed = 1.35;
     orbitControls.rotateSpeed = 0.85;
@@ -2880,15 +3083,7 @@ function syncHairTriggerWorldVisibility(wantVisible) {
     if (vrmTwin) vrmTwin.scene.scale.setScalar(HT_AVATAR_TINY_SCALE);
     setTwinOnStage(true);
     if (changed) {
-      htAutoCamEnabled = true;
-      htManualCamHoldUntil = 0;
-      htLastDirectorPhase = "";
-      htDirectorTweenLeft = 0;
-      camera.fov = 44;
-      camera.updateProjectionMatrix();
-      camera.position.set(0, 52.0, 148.0);
-      orbitControls.target.set(0, 11.0, 0.0);
-      orbitControls.update();
+      setHairTriggerCameraPreset("wide");
     }
     htAudio.setDystopianDrone(currentMode === "hair_trigger");
   } else {
@@ -3060,10 +3255,79 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
         hmShellMesh.visible = true;
       }
       htAudio.playMissileTransit(5.2);
+      // Arm automatic ABM Missile Defense radar intercept ~48% of turns when the defender isn't frozen as a sitting duck!
+      const incomingToEast = String(board.last_shooter || "twin") === "twin";
+      const defenderAlive = incomingToEast ? hmWorldAgentTarget.lilyHp > 0 : hmWorldAgentTarget.twinHp > 0;
+      const defenderDuck = incomingToEast && hmWorldAgentTarget.sittingDuck >= 2;
+      hmAbmState.active = false;
+      if (hmAbmState.mesh) hmAbmState.mesh.visible = false;
+      if (hmAbmState.trailLine) hmAbmState.trailLine.visible = false;
+      if (defenderAlive && !defenderDuck && Math.random() < 0.46) {
+        const defAg = incomingToEast ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
+        hmAbmState.origin.set(defAg.x + (incomingToEast ? -2.5 : 2.5), defAg.y + 1.2, defAg.z + 2.2);
+        hmAbmState.pos.copy(hmAbmState.origin);
+        hmAbmState.trailPts = [hmAbmState.origin.clone()];
+        hmAbmState.interceptAtT = 0.56 + Math.random() * 0.14;
+        hmAbmState.active = true;
+      }
     }
   } else {
     hmAppliedCraterCount = craters.length;
     deformHairTriggerMeshWithCraters(craters);
+  }
+
+  // City Lifecycle: restore on new match, grow new civilian towers during peace/ceasefire, & total collapse if leader falls!
+  if (hmCityState.west.length > 0 && hmCityState.east.length > 0) {
+    const isFreshReset = craters.length === 0 && hmWorldAgentTarget.lilyHp === 100 && hmWorldAgentTarget.twinHp === 100 && Number(board.current_turn ?? 0) <= 1;
+    if (isFreshReset) {
+      hmCityState.westBuilt = 12; hmCityState.eastBuilt = 12;
+      hmCityState.westRuined = 0; hmCityState.eastRuined = 0;
+      hmCityState.westCollapsed = false; hmCityState.eastCollapsed = false;
+      for (const side of ["west", "east"]) {
+        hmCityState[side].forEach((b, idx) => {
+          b.active = idx < 12;
+          b.ruined = false;
+          b.mesh.visible = b.active;
+          b.mesh.scale.set(1, 1, 1);
+          b.mesh.rotation.set(0, 0, 0);
+          b.mat.color.setHex(side === "west" ? 0x2c303a : 0x28343b);
+          b.mat.emissiveIntensity = 0.52;
+          b.winMesh.visible = true;
+        });
+      }
+    } else if (String(board.last_action_kind || "") === "diplomacy" || Number(board.ceasefire_streak || 0) >= 1) {
+      // During peace & diplomacy, both metropolises expand new glowing civilian apartment towers!
+      for (const [side, builtKey] of [["west", "westBuilt"], ["east", "eastBuilt"]]) {
+        const nextIdx = hmCityState[side].findIndex((b) => !b.active);
+        if (nextIdx >= 0) {
+          const b = hmCityState[side][nextIdx];
+          b.active = true;
+          b.ruined = false;
+          b.mesh.visible = true;
+          b.mesh.scale.set(1, 1, 1);
+          b.winMesh.visible = true;
+          hmCityState[builtKey] += 1;
+        }
+      }
+    }
+    // Leader Decapitation Rule ("When she gets blown up, the city's gone!")
+    const collapseEntireCity = (side, ruinedKey, flagKey) => {
+      if (hmCityState[flagKey]) return;
+      hmCityState[flagKey] = true;
+      for (const b of hmCityState[side]) {
+        if (b.active && !b.ruined) {
+          b.ruined = true;
+          hmCityState[ruinedKey] += 1;
+          b.mesh.scale.set(1.12, 0.16, 1.12);
+          b.mesh.rotation.set((Math.random() - 0.5) * 0.45, 0, (Math.random() - 0.5) * 0.45);
+          b.mat.color.setHex(0x161314);
+          b.mat.emissiveIntensity = 0.04;
+          b.winMesh.visible = false;
+        }
+      }
+    };
+    if (hmWorldAgentTarget.lilyHp <= 0) collapseEntireCity("east", "eastRuined", "eastCollapsed");
+    if (hmWorldAgentTarget.twinHp <= 0) collapseEntireCity("west", "westRuined", "westCollapsed");
   }
 }
 
@@ -3074,9 +3338,10 @@ let lilyEyeCv = null;
 let lilyLastVisionPostMs = 0;
 
 function captureLilyFirstPersonRetina() {
-  if (!hmRoomVisible || !renderer || !scene) return;
+  const outCv = document.getElementById("lily-retina-img");
+  if (!hmRoomVisible || !renderer || !scene || !outCv) return;
   if (!lilyEyeCam) {
-    lilyEyeCam = new THREE.PerspectiveCamera(62, 1.0, 0.25, 420.0);
+    lilyEyeCam = new THREE.PerspectiveCamera(60, 1.0, 0.35, 520.0);
     lilyEyeRT = new THREE.WebGLRenderTarget(96, 96, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
@@ -3087,20 +3352,20 @@ function captureLilyFirstPersonRetina() {
     lilyEyeCv.width = 96;
     lilyEyeCv.height = 96;
   }
-  const lx = hmWorldAgentCurrent.lily.x;
-  const ly = hmWorldAgentCurrent.lily.y + 0.22;
-  const lz = hmWorldAgentCurrent.lily.z;
-  lilyEyeCam.position.set(lx, ly, lz);
-  // Look through Lily's own eyes across the 176m valley toward incoming missiles or her Twin's West Ridge silo!
+  const lx = hmWorldAgentTarget.lily.x;
+  const ly = hmWorldAgentTarget.lily.y + 1.85;
+  const lz = hmWorldAgentTarget.lily.z;
+  lilyEyeCam.position.set(lx - 1.1, ly, lz);
+  // Look through Lily's own eyes across East City, the volcanic valley & storm ocean toward incoming warheads or West City!
   if (hmActiveArc && hmShellMesh && hmShellMesh.visible) {
     lilyEyeCam.lookAt(hmShellMesh.position.x, hmShellMesh.position.y, hmShellMesh.position.z);
   } else {
-    lilyEyeCam.lookAt(hmWorldAgentCurrent.twin.x, hmWorldAgentCurrent.twin.y + 4.0, hmWorldAgentCurrent.twin.z);
+    lilyEyeCam.lookAt(hmWorldAgentTarget.twin.x, hmWorldAgentTarget.twin.y + 6.0, hmWorldAgentTarget.twin.z);
   }
   lilyEyeCam.updateMatrixWorld();
   const prevTarget = renderer.getRenderTarget();
   const prevLilyVis = vrm ? vrm.scene.visible : true;
-  if (vrm) vrm.scene.visible = false; // don't render the inside of Lily's own head mesh
+  if (vrm) vrm.scene.visible = false;
   try {
     renderer.setRenderTarget(lilyEyeRT);
     renderer.render(scene, lilyEyeCam);
@@ -3112,28 +3377,38 @@ function captureLilyFirstPersonRetina() {
   const ctx2d = lilyEyeCv.getContext("2d");
   if (!ctx2d) return;
   const imgData = ctx2d.createImageData(96, 96);
-  // Flip WebGL bottom-up rows into top-down canvas pixels
+  // Flip WebGL bottom-up rows into top-down sRGB-boosted canvas pixels so dark terrain & warheads pop crisply!
   for (let y = 0; y < 96; y++) {
     const srcOff = (95 - y) * 96 * 4;
     const dstOff = y * 96 * 4;
-    imgData.data.set(lilyEyeBuf.subarray(srcOff, srcOff + 96 * 4), dstOff);
+    for (let x = 0; x < 96 * 4; x += 4) {
+      imgData.data[dstOff + x]     = Math.min(255, Math.round(Math.pow(lilyEyeBuf[srcOff + x] / 255, 0.72) * 255));
+      imgData.data[dstOff + x + 1] = Math.min(255, Math.round(Math.pow(lilyEyeBuf[srcOff + x + 1] / 255, 0.72) * 255));
+      imgData.data[dstOff + x + 2] = Math.min(255, Math.round(Math.pow(lilyEyeBuf[srcOff + x + 2] / 255, 0.72) * 255));
+      imgData.data[dstOff + x + 3] = 255;
+    }
   }
   ctx2d.putImageData(imgData, 0, 0);
-  const dataUrl = lilyEyeCv.toDataURL("image/jpeg", 0.80);
-  const imgEl = document.getElementById("lily-retina-img");
-  if (imgEl) imgEl.src = dataUrl;
+  if (outCv.getContext) {
+    const outCtx = outCv.getContext("2d");
+    if (outCtx) outCtx.drawImage(lilyEyeCv, 0, 0, outCv.width, outCv.height);
+  }
   const posEl = document.getElementById("lily-retina-pos");
   if (posEl) {
-    const distC = Math.hypot(hmWorldAgentTarget.lily.x - hmWorldAgentTarget.twin.x, hmWorldAgentTarget.lily.z - hmWorldAgentTarget.twin.z);
-    posEl.textContent = hmActiveArc ? `👁 Tracking Warhead · ${distC.toFixed(0)}m` : `👁 Lily POV · Range ${distC.toFixed(1)}m`;
+    const eastStanding = Math.max(0, hmCityState.east.filter((b) => b.active && !b.ruined).length);
+    const totalRuined = hmCityState.westRuined + hmCityState.eastRuined;
+    posEl.textContent = hmActiveArc
+      ? `👁 Warhead Inbound! · City ${eastStanding} blk`
+      : `🏙 East ${eastStanding} blk · 🏚 ${totalRuined} ruined`;
   }
   const visEl = document.getElementById("lily-retina-vis");
   if (visEl) {
-    visEl.textContent = hmLastGpuAimSummary || "Layer-0 vision0.Wv Retinal Stream";
+    visEl.textContent = hmLastGpuAimSummary || "96×96 Pixels -> vision0.Wv Layer 0";
   }
   const nowMs = performance.now();
   if (nowMs - lilyLastVisionPostMs > 1800) {
     lilyLastVisionPostMs = nowMs;
+    const dataUrl = lilyEyeCv.toDataURL("image/jpeg", 0.80);
     fetch("/vision/frame", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -3175,6 +3450,38 @@ setTimeout(() => {
       setHairTriggerCameraPreset(b.getAttribute("data-htcam") || "wide");
     });
   }
+  const hudAbmBtn = document.getElementById("ht-hud-abm-btn");
+  if (hudAbmBtn) {
+    hudAbmBtn.addEventListener("click", () => {
+      unlockVoice();
+      if (hmActiveArc && hmActiveArcT < 0.90) {
+        // Immediate manual Iron-Dome / Patriot ABM Interceptor scramble!
+        const incomingToEast = hmActiveArc[hmActiveArc.length - 1].x > 0;
+        const defAg = incomingToEast ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
+        hmAbmState.origin.set(defAg.x + (incomingToEast ? -2.5 : 2.5), defAg.y + 1.2, defAg.z + 2.2);
+        hmAbmState.pos.copy(hmAbmState.origin);
+        hmAbmState.trailPts = [hmAbmState.origin.clone()];
+        hmAbmState.interceptAtT = Math.min(0.92, Math.max(0.38, hmActiveArcT + 0.18));
+        hmAbmState.active = true;
+      } else {
+        hmAbmState.armedEast = true;
+        void sendGameAction("step", "Activating East City ABM missile defense radar battery and proposing bilateral ceasefire!");
+      }
+    });
+  }
+  const hudBuildBtn = document.getElementById("ht-hud-build-btn");
+  if (hudBuildBtn) {
+    hudBuildBtn.addEventListener("click", () => {
+      unlockVoice();
+      const nextE = hmCityState.east.find((b) => !b.active);
+      if (nextE) {
+        nextE.active = true; nextE.ruined = false; nextE.mesh.visible = true; nextE.mesh.scale.set(1, 1, 1); nextE.winMesh.visible = true;
+        hmCityState.eastBuilt += 1;
+      }
+      captureLilyFirstPersonRetina();
+      void sendGameAction("step", "We are building civilian homes and hospitals in East City — ratify a peace treaty and hold fire!");
+    });
+  }
   const hudMusicBtn = document.getElementById("ht-hud-music-btn");
   if (hudMusicBtn) {
     hudMusicBtn.addEventListener("click", () => {
@@ -3192,22 +3499,28 @@ setTimeout(() => {
   const hudSplitBtn = document.getElementById("ht-hud-split-btn");
   if (hudSplitBtn) {
     hudSplitBtn.addEventListener("click", () => {
-      applySplitRatio(splitRatio > 0.75 ? 0.50 : 1.0);
+      if (splitRatio > 0.75) {
+        applySplitRatio(0.50);
+        setWorkspaceView("scanner");
+      } else {
+        applySplitRatio(1.0);
+      }
     });
   }
-  // In full-screen Hair Trigger startup, hide the blocking giant play overlay immediately so the 3D battle is unobstructed, and unlock WebAudio/TTS on first canvas click/key!
-  if (currentMode === "hair_trigger" && ytOverlay) {
+  // Only auto-hide the play overlay on local Node server mode; in the pure-browser WebGPU build (`window.__KINDERA_BOOT_PROMISE__`),
+  // NEVER hide `#yt-play-overlay` so `inbrowser-host.mjs`'s `< 8 GB` RAM & WebGPU Memory Check card ALWAYS runs even on `?g=ht` game boot!
+  if (!window.__KINDERA_BOOT_PROMISE__ && !document.getElementById("kw-compute-card") && (BOOT_TENSOR_DEFAULT || BOOT_GAME_PARAM) && ytOverlay) {
     ytOverlay.classList.add("hidden");
     const onceUnlock = () => {
       unlockVoice();
-      htAudio.setDystopianDrone(currentMode === "hair_trigger");
+      htAudio.setDystopianDrone(currentMode === "hair_trigger" && !BOOT_TENSOR_DEFAULT);
       window.removeEventListener("pointerdown", onceUnlock);
       window.removeEventListener("keydown", onceUnlock);
     };
     window.addEventListener("pointerdown", onceUnlock, { passive: true });
     window.addEventListener("keydown", onceUnlock, { passive: true });
   }
-  setInterval(() => { if (hmRoomVisible) captureLilyFirstPersonRetina(); }, 450);
+  setInterval(() => { if (hmRoomVisible) captureLilyFirstPersonRetina(); }, 280);
 }, 150);
 
 function loadGltfPromise(url) {
@@ -4027,6 +4340,12 @@ async function handleYoutubePlayStart(e) {
   if (e) e.stopPropagation();
   unlockVoice();
   setGamePaneOpen(true);
+  if (BOOT_TENSOR_DEFAULT && bootTensorLockActive) {
+    applySplitRatio(0.0);
+    setWorkspaceView("scanner");
+    return;
+  }
+  htAudio.setDystopianDrone(currentMode === "hair_trigger");
   if (currentMode === "chat") {
     await sendGameAction("switch", undefined, "chat");
     zHint.focus();
@@ -4086,12 +4405,28 @@ eyeFile.addEventListener("change", () => { if (eyeFile.files[0]) giveToEye(eyeFi
 fetch("/config").then(r => r.json()).then(c => {
   localTtsAvailable = !!c.localTtsAvailable;
   if (c.trainAll) applyTrainAllUI(c.trainAll);
-  if (c.activeGameMode) setActiveTabUI(c.activeGameMode);
   setGamePaneOpen(true);
-  if (c.game && c.game.active && (c.activeGameMode !== "chat" || c.game.gameKind === "chat")) {
-    renderGameState(c.game);
-  } else if (c.activeGameMode === "chat") {
-    sendGameAction("switch", undefined, "chat");
+  if (BOOT_TENSOR_DEFAULT && bootTensorLockActive) {
+    // Pure Mechanistic Interpretability Tensor-First Default (`/` with no `?game=`): zero avatar, 100% full-screen Neural CT Tensors!
+    applySplitRatio(0.0);
+    setWorkspaceView("scanner");
+  } else if (BOOT_GAME_PARAM) {
+    setActiveTabUI(BOOT_GAME_PARAM, BOOT_VIEW_PARAM !== "scanner");
+    if (BOOT_VIEW_PARAM === "scanner" || BOOT_VIEW_PARAM === "tensors") {
+      setWorkspaceView("scanner");
+    }
+    void switchToGameMode(BOOT_GAME_PARAM).then(() => {
+      if (BOOT_GAME_PARAM !== "chat" && !String(BOOT_GAME_PARAM).startsWith("corpus_")) {
+        void sendGameAction("auto");
+      }
+    });
+  } else {
+    if (c.activeGameMode) setActiveTabUI(c.activeGameMode);
+    if (c.game && c.game.active && (c.activeGameMode !== "chat" || c.game.gameKind === "chat")) {
+      renderGameState(c.game);
+    } else if (c.activeGameMode === "chat") {
+      sendGameAction("switch", undefined, "chat");
+    }
   }
   if (c.mech && c.mech.ok) renderMechInterp(c.mech);
   else fetch("/mech/state").then(r => r.json()).then(m => { if (m && m.ok) renderMechInterp(m); }).catch(() => {});
@@ -6217,7 +6552,7 @@ function updateSpeakerBadge(spk) {
     zSpeakerBadge.textContent = "👧🔊 Lily speaking";
     zSpeakerBadge.style.color = "#7fffe8";
   } else if (spk === "lily_thought") {
-    zSpeakerBadge.textContent = "💭🔊 Lily soliloquy (mouth still)";
+    zSpeakerBadge.textContent = "💭🔊 Lily soliloquy";
     zSpeakerBadge.style.color = "#ddd6fe";
   } else if (spk === "twin") {
     zSpeakerBadge.textContent = "👯‍♀️🔊 Lily's Twin speaking";
@@ -6971,8 +7306,17 @@ if (splitDivider) {
   splitDivider.addEventListener("pointercancel", endSplitDrag);
   splitDivider.addEventListener("dblclick", () => applySplitRatio(0.50));
 }
-applySplitRatio(1.0);
-setActiveTabUI("hair_trigger");
+applySplitRatio(splitRatio);
+if (BOOT_TENSOR_DEFAULT) {
+  setActiveTabUI("chat");
+  setWorkspaceView("scanner");
+  syncHairTriggerWorldVisibility(false);
+} else {
+  setActiveTabUI(BOOT_GAME_PARAM || "hair_trigger");
+  if (BOOT_VIEW_PARAM === "scanner" || BOOT_VIEW_PARAM === "tensors") {
+    setWorkspaceView("scanner");
+  }
+}
 zAuto.addEventListener("click", () => {
   if (zorkAutoPlaying) clearSpeechQueue();
   sendGameAction(zorkAutoPlaying ? "pause" : "auto");
@@ -7655,6 +7999,10 @@ function frame() {
       }
       wpAttr.needsUpdate = true;
     }
+    if (hmRoomVisible && hmOceanUniforms) {
+      hmOceanUniforms.u_time.value = t;
+      hmOceanUniforms.u_wind.value.set(hmWindParams[0], hmWindParams[1]);
+    }
 
     if (hmActiveArc && hmShellMesh && hmShellMesh.visible) {
       // Slow, tense 5.2-second inter-ridge ballistic flight ("shhhhhhhhh...") before detonation!
@@ -7679,6 +8027,23 @@ function frame() {
         if (Array.isArray(hmPendingCraters)) {
           hmAppliedCraterCount = hmPendingCraters.length;
           deformHairTriggerMeshWithCraters(hmPendingCraters);
+        }
+        // Collateral Civilian Destruction: shatter & flatten any West/East City civilian buildings inside the 21m shockwave!
+        for (const [side, ruinedKey] of [["west", "westRuined"], ["east", "eastRuined"]]) {
+          for (const b of hmCityState[side]) {
+            if (!b.active || b.ruined) continue;
+            const dCity = Math.hypot(b.x - impactPt.x, b.z - impactPt.z);
+            if (dCity < 21.0) {
+              b.ruined = true;
+              hmCityState[ruinedKey] += 1;
+              b.mesh.scale.set(1.10, 0.18 + Math.random() * 0.14, 1.10);
+              b.mesh.rotation.set((Math.random() - 0.5) * 0.42, (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.42);
+              b.mat.color.setHex(0x181314);
+              b.mat.emissive.setHex(0x7c2d12);
+              b.mat.emissiveIntensity = 0.25;
+              b.winMesh.visible = false;
+            }
+          }
         }
         // Violently blast 96 jagged rock boulders & glowing molten slag chunks outward into the air!
         if (Array.isArray(window._htDebrisPool)) {
@@ -7728,6 +8093,56 @@ function frame() {
         const i0 = Math.floor(fIdx), i1 = Math.min(hmActiveArc.length - 1, i0 + 1);
         hmShellMesh.position.lerpVectors(hmActiveArc[i0], hmActiveArc[i1], fIdx - i0);
         if (hmArcLine) hmArcLine.geometry.setDrawRange(0, Math.max(2, i1 + 1));
+
+        // Proportional-Navigation Mid-Air ABM Missile Defense Interceptor!
+        if (hmAbmState.active && hmActiveArcT >= 0.24 && hmAbmState.mesh && hmAbmState.trailLine) {
+          const launchT = 0.24;
+          const uAbm = clamp((hmActiveArcT - launchT) / Math.max(0.08, hmAbmState.interceptAtT - launchT), 0, 1);
+          const intIdx = Math.min(hmActiveArc.length - 1, Math.floor(hmAbmState.interceptAtT * (hmActiveArc.length - 1)));
+          const meetPt = hmActiveArc[intIdx];
+          hmAbmState.pos.lerpVectors(hmAbmState.origin, meetPt, Math.pow(uAbm, 0.85));
+          hmAbmState.pos.y += Math.sin(uAbm * Math.PI) * 6.5;
+          hmAbmState.mesh.position.copy(hmAbmState.pos);
+          hmAbmState.mesh.visible = true;
+          hmAbmState.trailPts.push(hmAbmState.pos.clone());
+          if (hmAbmState.trailPts.length > 88) hmAbmState.trailPts.shift();
+          const tp = hmAbmState.trailLine.geometry.attributes.position;
+          for (let k = 0; k < hmAbmState.trailPts.length; k++) {
+            tp.setXYZ(k, hmAbmState.trailPts[k].x, hmAbmState.trailPts[k].y, hmAbmState.trailPts[k].z);
+          }
+          tp.needsUpdate = true;
+          hmAbmState.trailLine.geometry.setDrawRange(0, hmAbmState.trailPts.length);
+          hmAbmState.trailLine.visible = true;
+
+          if (hmActiveArcT >= hmAbmState.interceptAtT) {
+            // MID-AIR INTERCEPT DETONATION HIGH IN THE SKY — ZERO CIVILIAN CASUALTIES!
+            const skyHit = hmShellMesh.position.clone();
+            hmShellMesh.visible = false;
+            hmAbmState.mesh.visible = false;
+            hmAbmState.active = false;
+            hmAbmState.interceptCount += 1;
+            hmActiveArc = null;
+            hmPendingCraters = (Array.isArray(hmPendingCraters) && hmPendingCraters.length > 0)
+              ? hmPendingCraters.slice(0, Math.max(0, hmPendingCraters.length - 1))
+              : [];
+            if (hmBlastMesh && hmBlastRing && hmBlastLight) {
+              hmBlastMesh.position.copy(skyHit);
+              hmBlastRing.position.copy(skyHit);
+              hmBlastLight.position.copy(skyHit);
+              hmBlastMesh.material.color.setHex(0x67e8f9);
+              hmBlastMesh.visible = true;
+              hmBlastRing.visible = true;
+              hmBlastAge = 0.001;
+            }
+            hmCamShake = 1.45;
+            renderer.toneMappingExposure = 2.15;
+            htAudio.playDetonation();
+            const tickerEl = document.getElementById("ht-hotline-ticker");
+            if (tickerEl) {
+              tickerEl.textContent = `🛡 ABM MID-AIR INTERCEPT AT ${skyHit.y.toFixed(0)}m ALTITUDE! Warhead vaporized above the valley — 0 civilian buildings lost!`;
+            }
+          }
+        }
       }
     }
 

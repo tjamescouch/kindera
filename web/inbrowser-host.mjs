@@ -900,6 +900,8 @@ async function _bootKinderaInBrowserImpl() {
 
     const playOverlay = document.getElementById("yt-play-overlay");
     if (playOverlay && !document.getElementById("kw-compute-card")) {
+      // Always unhide `#yt-play-overlay` in the browser WebGPU build so the `< 8 GB` memory check runs even when booting directly into `?g=ht` or any `?g=<mode>`!
+      playOverlay.classList.remove("hidden");
       const oldBtn = document.getElementById("yt-play-btn");
       if (oldBtn) oldBtn.style.display = "none";
       const card = document.createElement("div");
