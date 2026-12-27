@@ -435,6 +435,32 @@ export class KinderaBrowserEngine {
     this._needsMotorCalibAfterAsyncViews = Boolean(skipSyncLayerBuild && needsSemanticMotorCalib);
     this.anchorMotor = tensors["motor0.Wm"].slice();
 
+    // Attach Pure-SEL Layer-0 Retinal Projection (`vision0.Wv [384, DM]`) & Forward Predictor (`vision0.Wf [384, DM]`)
+    const V_DIM = 384; // 8 x 8 x 6 [R, G, B, Depth, Relief, Salience]
+    if (!tensors["vision0.Wv"] || shapes["vision0.Wv"]?.[0] !== V_DIM || shapes["vision0.Wv"]?.[1] !== this.spec.DM) {
+      const wv = new Float32Array(V_DIM * this.spec.DM);
+      const wf = new Float32Array(V_DIM * this.spec.DM);
+      const em = tensors["embed0.Em"];
+      const dm = this.spec.DM;
+      for (let r = 0; r < V_DIM; r++) {
+        const tokIdx = ((r * 131 + 17) % Math.max(1, this.spec.V)) * dm;
+        for (let c = 0; c < dm; c++) {
+          const v = (em[tokIdx + c] || 0) * 0.015;
+          wv[r * dm + c] = v;
+          wf[r * dm + c] = v * 6.0;
+        }
+      }
+      tensors["vision0.Wv"] = wv;
+      shapes["vision0.Wv"] = [V_DIM, dm];
+      tensors["vision0.Wf"] = wf;
+      shapes["vision0.Wf"] = [V_DIM, dm];
+    }
+    this.visionUpdates = 0;
+    this.visionFeMse = 0.0;
+    this.visionSource = "mirror_viewfinder";
+    this.liveRetinalVec = new Float32Array(V_DIM);
+    this.paramCount = Object.values(tensors).reduce((acc, arr) => acc + arr.length, 0);
+
     if (!skipSyncLayerBuild) {
       this._rebuildLayerViews();
     }
@@ -2299,6 +2325,80 @@ export class KinderaBrowserEngine {
     if (this.gpu) this.gpu.syncTensorKeys(this.tensors, this.woFlatByLayer, reverted);
     this._captureProbe('"You are Lily, you like to play." said James.\n"');
     return { ok: true, reverted: [...new Set(reverted)], update_count: this.updateCount };
+  }
+
+  ingestRetinalRgba96(rgbaBytes, source = "eye_viewfinder") {
+    const wv = this.tensors["vision0.Wv"];
+    const wf = this.tensors["vision0.Wf"];
+    const dm = this.spec.DM;
+    if (!wv || !wf || !rgbaBytes || rgbaBytes.length < 96 * 96 * 4) return null;
+    const lum = new Float32Array(96 * 96);
+    for (let i = 0; i < 96 * 96; i++) {
+      lum[i] = (0.299 * rgbaBytes[i * 4] + 0.587 * rgbaBytes[i * 4 + 1] + 0.114 * rgbaBytes[i * 4 + 2]) / 255.0;
+    }
+    let lumMean = 0;
+    for (let i = 0; i < lum.length; i++) lumMean += lum[i];
+    lumMean /= lum.length;
+    const patches = new Float32Array(384);
+    const blk = 12;
+    for (let gy = 0; gy < 8; gy++) {
+      for (let gx = 0; gx < 8; gx++) {
+        let rS = 0, gS = 0, bS = 0, dS = 0, hS = 0, salMax = 0;
+        for (let py = 0; py < blk; py++) {
+          const y = gy * blk + py;
+          for (let px = 0; px < blk; px++) {
+            const x = gx * blk + px;
+            const pIdx = y * 96 + x;
+            rS += rgbaBytes[pIdx * 4] / 255.0;
+            gS += rgbaBytes[pIdx * 4 + 1] / 255.0;
+            bS += rgbaBytes[pIdx * 4 + 2] / 255.0;
+            const dx = (x > 0 && x < 95) ? (lum[pIdx + 1] - lum[pIdx - 1]) : 0;
+            const dy = (y > 0 && y < 95) ? (lum[pIdx + 96] - lum[pIdx - 96]) : 0;
+            const sal = Math.min(1.0, Math.hypot(dx, dy) * 2.4);
+            if (sal > salMax) salMax = sal;
+            dS += Math.min(1.0, 0.55 * lum[pIdx] + 0.45 * sal);
+            hS += Math.tanh((lum[pIdx] - lumMean) * 2.2);
+          }
+        }
+        const inv = 1.0 / (blk * blk);
+        const o = (gy * 8 + gx) * 6;
+        patches[o] = rS * inv;
+        patches[o + 1] = gS * inv;
+        patches[o + 2] = bS * inv;
+        patches[o + 3] = dS * inv;
+        patches[o + 4] = hS * inv;
+        patches[o + 5] = salMax;
+      }
+    }
+    this.liveRetinalVec.set(patches);
+    this.visionSource = source;
+    const nf = this.lastNf;
+    if (nf && nf.length === dm) {
+      let nfNorm = 0;
+      for (let c = 0; c < dm; c++) nfNorm += nf[c] * nf[c];
+      nfNorm = Math.max(1e-6, Math.sqrt(nfNorm));
+      let mse = 0;
+      for (let r = 0; r < 384; r++) {
+        let dot = 0;
+        const rowOff = r * dm;
+        for (let c = 0; c < dm; c++) dot += wf[rowOff + c] * (nf[c] / nfNorm);
+        const vHat = Math.tanh(dot);
+        const err = patches[r] - vHat;
+        mse += err * err;
+        const gF = err * (1.0 - vHat * vHat) * 0.028;
+        const gV = err * 0.00045;
+        for (let c = 0; c < dm; c++) {
+          const nfc = nf[c] / nfNorm;
+          wf[rowOff + c] = Math.max(-2.5, Math.min(2.5, wf[rowOff + c] + gF * nfc));
+          wv[rowOff + c] += gV * nfc;
+        }
+      }
+      this.visionFeMse = mse / 384;
+      this.visionUpdates += 1;
+      this.staticTensorStats.delete("vision0.Wv");
+      this.staticTensorStats.delete("vision0.Wf");
+    }
+    return { ok: true, updates: this.visionUpdates, free_energy_mse: this.visionFeMse, source };
   }
 
   /**
