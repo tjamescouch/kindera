@@ -8,9 +8,13 @@
 
 Kindera is an experimental **in-browser WebGPU Mechanistic Interpretability & Online Plasticity (`ΔW`) Workbench** for the **BabyTalk / Lily** BPE transformer lineage. It runs, inspects, and updates `.npz` transformer checkpoints inside a static browser tab with no backend server required, compiling forward kernels ([`src/web/sel/bpe_step.sel`](src/web/sel/bpe_step.sel)) and 3D environments ([`src/sel/hair_trigger_ballistics.sel`](src/sel/hair_trigger_ballistics.sel)) from **Selection Calculus** (`.sel`) to WebGPU WGSL and WebGL2 GLSL.
 
-> **50/50 Scanner + Chat Default (`/`):** **[https://tjamescouch.github.io/kindera/](https://tjamescouch.github.io/kindera/)** opens directly in a **50/50 split** with the live **Neural CT Weight Tensor Scanner & Top-K SAE Microscope** on the left half and **persistent streaming Direct Chat** on the right half (`⚙️ Settings -> Model & Checkpoint` switches between `85.2M Gen-2`, `84.3M Gen-1`, `1.61B Biggest-Lily` cached in 24 MB local disk shards, `1.87M Mini-Lily`, or any local `.npz` file).
+> **50/50 Scanner + Chat Default (`/`):** **[https://tjamescouch.github.io/kindera/](https://tjamescouch.github.io/kindera/)** opens directly in a **50/50 split** with the live **Neural CT Weight Tensor Scanner & Top-K SAE Microscope** on the left half and **persistent streaming Direct Chat** on the right half (`⚙️ Settings -> Model & Checkpoint` switches between `85.2M Gen-2`, `84.3M Gen-1`, `1.61B Biggest-Lily` cached in 24 MB local disk shards, `1.87M Mini-Lily`, any **Custom Hugging Face Repo**, or any local `.npz` file, while `Tools ▾` tucks away neural diagnostics until needed).
 
 [![Launch Kindera in your browser](files/docs/images/kindera-dashboard.png)](https://tjamescouch.github.io/kindera/)
+
+| 50/50 Neural CT Scanner + Persistent Streaming Chat | Unified `⚙️ System Settings`, Custom HF Repo & Floating `File ▾` Menu |
+|---|---|
+| ![Kindera 50/50 Scanner and Direct Chat](files/docs/images/kindera-dashboard.png) | ![Kindera System Settings and Floating File Menu](files/docs/images/kindera-ct-split.png) |
 
 ---
 

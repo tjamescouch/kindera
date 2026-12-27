@@ -67,9 +67,11 @@ export function matVecF32(W, x, rows, cols, out = new Float32Array(rows)) {
  * WebGPU Executor that compiles & dispatches `sel2metal emit --target wgsl` kernel plans
  * on persistent GPU weight buffers (`GPUBuffer`).
  */
-export function yieldToBrowserUi() {
-  if (typeof window !== "undefined" && typeof setTimeout === "function") {
-    return new Promise((resolve) => setTimeout(resolve, 0));
+export function yieldToBrowserUi(delayMs = 0) {
+  const isNodeRuntime = typeof process !== "undefined" && Boolean(process.versions?.node);
+  if (!isNodeRuntime && typeof setTimeout === "function") {
+    const ms = Math.max(0, Math.min(40, Number(delayMs) || 0));
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
   return Promise.resolve();
 }

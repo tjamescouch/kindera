@@ -120,6 +120,160 @@ async function parseBodyJson(init) {
  * Procedurally inspect browser & hardware memory capacity and flag `< 8 GB` devices loudly
  * while keeping `>= 8 GB` devices calm and non-alarming.
  */
+export function parseCustomHfInput(rawInput) {
+  const trimmed = String(rawInput || "").trim();
+  if (!trimmed) return null;
+
+  const encodePathSegments = (p) => String(p || "")
+    .split("/")
+    .filter(Boolean)
+    .map((seg) => encodeURIComponent(decodeURIComponent(seg)))
+    .join("/");
+
+  if (/^https?:\/\//i.test(trimmed) || /^(?:www\.)?(?:huggingface\.co|hf\.co)\//i.test(trimmed)) {
+    const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    let u;
+    try {
+      u = new URL(withProto);
+    } catch {
+      return null;
+    }
+    const host = u.hostname.replace(/^www\./i, "").toLowerCase();
+    if (host === "huggingface.co" || host === "hf.co") {
+      const segs = u.pathname.split("/").filter(Boolean);
+      if (segs[0] === "models" && segs.length >= 3) segs.shift();
+      if (segs.length >= 2) {
+        const owner = decodeURIComponent(segs[0]);
+        const repo = decodeURIComponent(segs[1]).replace(/\.git$/i, "");
+        const repoId = `${owner}/${repo}`;
+        const mode = (segs[2] || "").toLowerCase();
+        if ((mode === "resolve" || mode === "blob" || mode === "raw") && segs.length >= 5) {
+          const revision = decodeURIComponent(segs[3]);
+          const rfilename = segs.slice(4).map((s) => decodeURIComponent(s)).join("/");
+          if (/\.npz$/i.test(rfilename)) {
+            const url = `https://huggingface.co/${owner}/${repo}/resolve/${encodeURIComponent(revision)}/${encodePathSegments(rfilename)}`;
+            return {
+              kind: "direct_url",
+              url,
+              filename: rfilename.split("/").pop() || "hf_custom.npz",
+              repoId,
+              revision,
+              rfilename,
+            };
+          }
+          return { kind: "hf_repo", repoId, revision, fileHint: rfilename };
+        }
+        if (mode === "tree" && segs.length >= 4) {
+          const revision = decodeURIComponent(segs[3]);
+          const fileHint = segs.slice(4).map((s) => decodeURIComponent(s)).join("/");
+          return { kind: "hf_repo", repoId, revision, fileHint };
+        }
+        if (segs.length >= 3 && /\.npz$/i.test(segs[segs.length - 1])) {
+          const fileHint = segs.slice(2).map((s) => decodeURIComponent(s)).join("/");
+          return { kind: "hf_repo", repoId, revision: "main", fileHint };
+        }
+        const revParam = u.searchParams.get("revision") || u.searchParams.get("branch") || "main";
+        return { kind: "hf_repo", repoId, revision: revParam, fileHint: "" };
+      }
+    }
+    const fname = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() || "hf_custom.npz");
+    return { kind: "direct_url", url: u.href, filename: fname };
+  }
+
+  let work = trimmed.replace(/^\/+|\/+$/g, "");
+  let fileHint = "";
+  const colonIdx = work.indexOf(":");
+  if (colonIdx > 0) {
+    fileHint = work.slice(colonIdx + 1).trim();
+    work = work.slice(0, colonIdx).trim();
+  }
+  const atIdx = work.indexOf("@");
+  let revision = "main";
+  if (atIdx > 0) {
+    revision = work.slice(atIdx + 1).trim() || "main";
+    work = work.slice(0, atIdx).trim();
+  }
+  const parts = work.split("/").filter(Boolean);
+  if (parts.length < 2) return null;
+  const repoId = `${parts[0]}/${parts[1].replace(/\.git$/i, "")}`;
+  if (parts.length > 2 && !fileHint) {
+    fileHint = parts.slice(2).join("/");
+  }
+  return { kind: "hf_repo", repoId, revision, fileHint };
+}
+
+export async function resolveHuggingFaceRepoNpzFiles(repoId, revision = "main", { fetchFn = nativeFetch, hfToken = "" } = {}) {
+  if (!fetchFn) throw new Error("fetch unavailable");
+  const cleanRepo = String(repoId || "").trim().replace(/^\/+|\/+$/g, "");
+  const cleanRev = String(revision || "main").trim() || "main";
+  const headers = hfToken ? { Authorization: `Bearer ${hfToken.trim()}` } : undefined;
+  const fetchOpts = { mode: "cors", credentials: "omit", ...(headers ? { headers } : {}) };
+  const encodePathSegments = (p) => String(p || "")
+    .split("/")
+    .filter(Boolean)
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+
+  const found = new Map();
+  const addEntry = (rfilename, sizeBytes = 0) => {
+    const rf = String(rfilename || "").trim();
+    if (!rf || !/\.npz$/i.test(rf)) return;
+    const prev = found.get(rf);
+    const sz = Number(sizeBytes || 0);
+    if (!prev || (sz > 0 && !prev.sizeBytes)) {
+      found.set(rf, {
+        rfilename: rf,
+        filename: rf.split("/").pop() || rf,
+        sizeBytes: sz > 0 ? sz : (prev?.sizeBytes || 0),
+        url: `https://huggingface.co/${cleanRepo}/resolve/${encodeURIComponent(cleanRev)}/${encodePathSegments(rf)}`,
+      });
+    }
+  };
+
+  let lastStatus = 0;
+  try {
+    const r = await fetchFn(`https://huggingface.co/api/models/${cleanRepo}/revision/${encodeURIComponent(cleanRev)}?blobs=true`, fetchOpts);
+    lastStatus = r.status;
+    if (r.ok) {
+      const meta = await r.json();
+      for (const s of (meta?.siblings || [])) addEntry(s?.rfilename, s?.size || s?.lfs?.size || 0);
+    }
+  } catch {}
+  if (found.size === 0) {
+    try {
+      const rTree = await fetchFn(`https://huggingface.co/api/models/${cleanRepo}/tree/${encodeURIComponent(cleanRev)}?recursive=true`, fetchOpts);
+      if (!lastStatus) lastStatus = rTree.status;
+      if (rTree.ok) {
+        const items = await rTree.json();
+        if (Array.isArray(items)) {
+          for (const it of items) addEntry(it?.path || it?.rfilename, it?.size || it?.lfs?.size || 0);
+        }
+      }
+    } catch {}
+  }
+  if (found.size === 0 && cleanRev === "main") {
+    try {
+      const rBase = await fetchFn(`https://huggingface.co/api/models/${cleanRepo}?blobs=true`, fetchOpts);
+      if (!lastStatus) lastStatus = rBase.status;
+      if (rBase.ok) {
+        const meta = await rBase.json();
+        for (const s of (meta?.siblings || [])) addEntry(s?.rfilename, s?.size || s?.lfs?.size || 0);
+      }
+    } catch {}
+  }
+  const files = Array.from(found.values());
+  if (files.length === 0) {
+    if (lastStatus === 401 || lastStatus === 403) {
+      throw new Error(`Private or gated repo ${cleanRepo}@${cleanRev} (HTTP ${lastStatus} — add an HF read token below)`);
+    }
+    if (lastStatus === 404) {
+      throw new Error(`Hugging Face repo or branch not found: ${cleanRepo}@${cleanRev}`);
+    }
+    throw new Error(`No .npz checkpoint found in ${cleanRepo}@${cleanRev}`);
+  }
+  return files;
+}
+
 export function assessBrowserMemory(env = {}) {
   const nav = env.nav || (typeof navigator !== "undefined" ? navigator : {});
   const perf = env.perf || (typeof performance !== "undefined" ? performance : {});
@@ -997,7 +1151,8 @@ async function _bootKinderaInBrowserImpl() {
             shards.push(sb);
             total += sb.size;
           }
-          if (ok && total >= minExpectedBytes * 0.85) {
+          const expectedMin = Number(man.totalBytes) > 0 ? Number(man.totalBytes) * 0.98 : Math.max(1024, minExpectedBytes * 0.85);
+          if (ok && total >= expectedMin) {
             return new Blob(shards, { type: "application/octet-stream" });
           }
         }
@@ -1032,9 +1187,10 @@ async function _bootKinderaInBrowserImpl() {
     await writeHfManifest(url, { url, totalBytes: blob.size, shardCount, savedShards: shardCount, complete: true, cachedAt: Date.now() });
   }
 
-  async function streamBlobChunked(url, fallbackBytes, onPct, { label = "Checkpoint", forceRedownload = false } = {}) {
+  async function streamBlobChunked(url, fallbackBytes, onPct, { label = "Checkpoint", forceRedownload = false, hfToken = "" } = {}) {
     if (!forceRedownload) {
-      const cachedBlob = await readCachedHfBlob(url, Math.min(fallbackBytes || 10_000_000, 50_000_000));
+      const minCacheCheck = fallbackBytes > 0 ? Math.min(fallbackBytes, 50_000_000) : 1024;
+      const cachedBlob = await readCachedHfBlob(url, minCacheCheck);
       if (cachedBlob) {
         const sizeLabel = cachedBlob.size >= 1e9
           ? `${(cachedBlob.size / (1024 ** 3)).toFixed(2)} GB`
@@ -1299,26 +1455,60 @@ async function _bootKinderaInBrowserImpl() {
     return hfDownloadPromise;
   }
 
-  async function streamHuggingFaceUrl(url, filename = "hf_checkpoint.npz", tierKey = "custom") {
+  function registerCustomHfSelectOption(tierKey, displayLabel) {
+    for (const selId of ["kw-live-hf-select", "kw-model-tier-select"]) {
+      const sel = document.getElementById(selId);
+      if (!sel) continue;
+      let opt = Array.from(sel.options).find((o) => o.value === tierKey);
+      if (!opt) {
+        opt = document.createElement("option");
+        opt.value = tierKey;
+        const customOpt = Array.from(sel.options).find((o) => o.value === "custom");
+        if (customOpt) sel.insertBefore(opt, customOpt);
+        else sel.appendChild(opt);
+      }
+      opt.textContent = displayLabel;
+    }
+  }
+
+  async function streamHuggingFaceUrl(url, filename = "hf_checkpoint.npz", tierKey = "custom", { expectedBytes = 0, hfToken = "", displayLabel = "" } = {}) {
     if (hfDownloading && hfDownloadPromise) return hfDownloadPromise;
     hfDownloading = true;
     hfDownloadPromise = (async () => {
       try {
         updateHudPill(`Connecting to Hugging Face (${filename})…`);
         syncMenuTriggerBadge("File · 0%");
-        const blob = await streamBlobChunked(url, 340 * 1024 * 1024, (pct, rec, tot) => {
-          const mb = (rec / (1024 * 1024)).toFixed(0);
-          const totMb = tot > 0 ? `${(tot / (1024 * 1024)).toFixed(0)} MB` : "stream";
+        const blob = await streamBlobChunked(url, expectedBytes, (pct, rec, tot) => {
+          const mb = (rec / (1024 * 1024)).toFixed(1);
+          const totMb = tot > 0 ? `${(tot / (1024 * 1024)).toFixed(1)} MB` : "stream";
           updateHudPill(`Streaming ${filename}: ${pct}% (${mb} / ${totMb})…`);
-          syncMenuTriggerBadge(`File · ${pct}%`);
-        }, { label: filename });
-        const loaded = await loadNpzBlobIntoRuntime(blob, filename, false, { skipMemoryConfirm: false });
+          syncMenuTriggerBadge(tot > 0 ? `File · ${pct}%` : `File · ${mb}MB`);
+        }, { label: displayLabel || filename, hfToken });
+        showTopLoadProgress({
+          title: `🧠 Unpacking ${displayLabel || filename}…`,
+          pct: 98,
+          sub: engine.gpu ? "Uploading tensors to WebGPU…" : "Preparing CPU-f32 tensors…",
+        });
+        const loaded = await loadNpzBlobIntoRuntime(blob, filename, true, { skipMemoryConfirm: false });
         syncMenuTriggerBadge();
-        if (loaded) syncLiveHfSelectUi(tierKey);
+        if (loaded) {
+          if (tierKey && tierKey !== "custom") {
+            registerCustomHfSelectOption(tierKey, displayLabel || `🤗 ${filename}`);
+            syncLiveHfSelectUi(tierKey);
+          }
+          showTopLoadProgress({
+            title: `✓ ${displayLabel || filename} Active`,
+            pct: 100,
+            sub: `${(loaded.parameters >= 1e9 ? `${(loaded.parameters / 1e9).toFixed(2)}B` : `${(loaded.parameters / 1e6).toFixed(2)}M`)} params · ${engine.gpu ? "WebGPU" : "CPU-f32"}`,
+            done: true,
+          });
+        }
         return loaded;
       } catch (err) {
         console.error("Custom HF load failed:", err);
-        updateHudPill(`HF load failed: ${err?.message || err}`);
+        const msg = String(err?.message || err);
+        updateHudPill(`HF load failed: ${msg}`);
+        showTopLoadProgress({ title: "⚠️ Hugging Face Load Failed", pct: 100, sub: msg, error: true });
         syncMenuTriggerBadge();
         return null;
       } finally {
@@ -1329,35 +1519,267 @@ async function _bootKinderaInBrowserImpl() {
     return hfDownloadPromise;
   }
 
-  async function promptAndStreamCustomHf() {
-    const raw = window.prompt(
-      "Enter any Hugging Face model repo (e.g. tjamescouch/kindera-biggest-lily-1.6b or owner/repo@branch) or direct .npz URL:",
-      "tjamescouch/kindera-biggest-lily-1.6b",
-    );
-    if (!raw || !raw.trim()) {
-      syncLiveHfSelectUi(activeHfTierKey);
-      return null;
+  let sessionHfToken = "";
+  async function loadCustomHfSpec(rawInput, { hfToken = sessionHfToken, selectedRfilename = "" } = {}) {
+    const parsed = parseCustomHfInput(rawInput);
+    if (!parsed) {
+      throw new Error("Enter owner/repo (e.g. tjamescouch/kindera-lily-84m), a Hugging Face URL, or a direct .npz URL.");
     }
-    const trimmed = raw.trim();
-    if (/^https?:\/\//i.test(trimmed)) {
-      const fname = trimmed.split("?")[0].split("/").pop() || "hf_custom.npz";
-      return await streamHuggingFaceUrl(trimmed, fname, "custom");
+    if (hfToken) sessionHfToken = hfToken.trim();
+    try { window.localStorage?.setItem("kindera_last_custom_hf", String(rawInput).trim()); } catch {}
+
+    if (parsed.kind === "direct_url") {
+      const key = `hf::url::${parsed.url}`;
+      const shortLabel = parsed.repoId
+        ? `🤗 ${parsed.repoId.split("/").pop()} (${parsed.filename})`
+        : `🔗 ${parsed.filename}`;
+      dynamicHfModels.set(key, { repoId: parsed.repoId || parsed.filename, url: parsed.url, filename: parsed.filename, label: shortLabel });
+      return await streamHuggingFaceUrl(parsed.url, parsed.filename, key, { hfToken: sessionHfToken, displayLabel: shortLabel });
     }
-    const [repoPart, revPart] = trimmed.split("@");
-    const rev = (revPart || "main").trim();
-    const apiResp = await nativeFetch(`https://huggingface.co/api/models/${repoPart.trim()}/revision/${encodeURIComponent(rev)}`, { mode: "cors", credentials: "omit" });
-    if (!apiResp.ok) {
-      updateHudPill(`HF repo not found: ${trimmed}`);
-      return null;
+
+    const files = await resolveHuggingFaceRepoNpzFiles(parsed.repoId, parsed.revision, {
+      fetchFn: nativeFetch,
+      hfToken: sessionHfToken,
+    });
+    const hint = (selectedRfilename || parsed.fileHint || "").trim();
+    let chosen = hint
+      ? (files.find((f) => f.rfilename === hint || f.filename === hint || f.rfilename.toLowerCase().endsWith(hint.toLowerCase())) || null)
+      : null;
+    if (!chosen) {
+      if (files.length === 1) chosen = files[0];
+      else return { needsFileChoice: true, repoId: parsed.repoId, revision: parsed.revision, files };
     }
-    const meta = await apiResp.json();
-    const npzSib = (meta.siblings || []).find((s) => String(s.rfilename || "").endsWith(".npz"));
-    if (!npzSib) {
-      updateHudPill(`No .npz checkpoint found in ${trimmed}`);
-      return null;
-    }
-    const resolveUrl = `https://huggingface.co/${repoPart.trim()}/resolve/${encodeURIComponent(rev)}/${npzSib.rfilename}`;
-    return await streamHuggingFaceUrl(resolveUrl, npzSib.rfilename.split("/").pop(), "custom");
+    const key = `hf::${parsed.repoId}@${parsed.revision}::${chosen.rfilename}`;
+    const revSuffix = parsed.revision && parsed.revision !== "main" ? `@${parsed.revision}` : "";
+    const shortLabel = `🤗 ${parsed.repoId.split("/").pop()}${revSuffix} (${chosen.filename})`;
+    dynamicHfModels.set(key, { repoId: parsed.repoId, url: chosen.url, filename: chosen.filename, sizeBytes: chosen.sizeBytes || 0, label: shortLabel });
+    return await streamHuggingFaceUrl(chosen.url, chosen.filename, key, {
+      expectedBytes: chosen.sizeBytes || 0,
+      hfToken: sessionHfToken,
+      displayLabel: shortLabel,
+    });
+  }
+
+  function openCustomHfModal() {
+    if (typeof document === "undefined" || !document.body) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      document.getElementById("kw-custom-hf-modal")?.remove();
+      let lastInput = "tjamescouch/kindera-lily-84m";
+      try {
+        const saved = window.localStorage?.getItem("kindera_last_custom_hf");
+        if (saved && saved.trim()) lastInput = saved.trim();
+      } catch {}
+
+      const backdrop = document.createElement("div");
+      backdrop.id = "kw-custom-hf-modal";
+      backdrop.setAttribute("role", "dialog");
+      backdrop.setAttribute("aria-modal", "true");
+      backdrop.setAttribute("aria-label", "Load Custom Hugging Face Repository or .npz URL");
+      backdrop.style.cssText = [
+        "position:fixed", "inset:0", "z-index:2147483350",
+        "display:flex", "align-items:center", "justify-content:center", "padding:16px",
+        "background:rgba(3,7,14,0.72)", "backdrop-filter:blur(8px)",
+        "font:500 12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace", "color:#e2e8f0",
+      ].join(";");
+
+      const presetRepos = [
+        { label: "lily-84m (Gen-2)", val: "tjamescouch/kindera-lily-84m" },
+        { label: "lily-84m@v1.0-gen1", val: "tjamescouch/kindera-lily-84m@v1.0-gen1" },
+        { label: "biggest-lily-1.6b", val: "tjamescouch/kindera-biggest-lily-1.6b" },
+      ];
+      for (const [, m] of dynamicHfModels) {
+        if (m.repoId && m.repoId.includes("/") && !presetRepos.some((p) => p.val === m.repoId)) {
+          presetRepos.push({ label: m.repoId.split("/").pop(), val: m.repoId });
+        }
+      }
+
+      backdrop.innerHTML = `
+        <div id="kw-custom-hf-card" style="width:min(470px, calc(100vw - 24px));padding:16px 18px;border-radius:13px;background:rgba(9,15,24,0.98);border:1.5px solid rgba(45,212,191,0.58);box-shadow:0 22px 54px rgba(0,0,0,0.88)">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">
+            <div style="font-size:13px;font-weight:800;color:#ecfeff">🤗 Load Hugging Face Repo or .npz URL</div>
+            <button id="kw-chf-close" type="button" aria-label="Close" style="background:transparent;border:0;color:#94a3b8;font-size:14px;cursor:pointer;padding:2px 6px">✕</button>
+          </div>
+          <div style="font-size:11px;color:#94a3b8;margin-bottom:8px">
+            Paste any <b>owner/repo</b>, <b>owner/repo@branch</b>, full <b>huggingface.co/…</b> link, or direct <b>.npz</b> URL:
+          </div>
+          <div style="display:flex;gap:6px;margin-bottom:8px">
+            <input id="kw-chf-input" type="text" spellcheck="false" autocomplete="off" value="${lastInput.replace(/"/g, "&quot;")}" placeholder="owner/repo@branch or https://huggingface.co/..." style="flex:1;min-width:0;padding:8px 10px;border-radius:8px;background:rgba(15,23,36,0.96);border:1px solid rgba(94,234,212,0.45);color:#f8fafc;font:600 11.5px ui-monospace,Menlo,monospace;outline:none" />
+            <button id="kw-chf-browse" type="button" title="Inspect .npz files in this Hugging Face repository" style="padding:8px 10px;border-radius:8px;background:rgba(30,41,59,0.92);border:1px solid rgba(148,163,184,0.38);color:#e2e8f0;font:700 11px ui-monospace,Menlo,monospace;cursor:pointer;flex-shrink:0">🔍 Files</button>
+          </div>
+          <div id="kw-chf-presets" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px">
+            ${presetRepos.slice(0, 5).map((p) => `<button type="button" data-hf-preset="${p.val.replace(/"/g, "&quot;")}" style="padding:3px 7px;border-radius:6px;background:rgba(15,118,110,0.22);border:1px solid rgba(45,212,191,0.32);color:#99f6e4;font:600 10px ui-monospace,Menlo,monospace;cursor:pointer">${p.label}</button>`).join("")}
+          </div>
+          <div id="kw-chf-file-row" style="display:none;margin-bottom:9px">
+            <label for="kw-chf-file-select" style="display:block;font-size:10.5px;color:#5eead4;font-weight:700;margin-bottom:4px">Select .npz checkpoint in repo:</label>
+            <select id="kw-chf-file-select" style="width:100%;padding:6px 8px;border-radius:7px;background:rgba(15,23,36,0.96);border:1px solid rgba(94,234,212,0.42);color:#f1f5f9;font:600 11px ui-monospace,Menlo,monospace;cursor:pointer"></select>
+          </div>
+          <details style="margin-bottom:10px;font-size:10.5px;color:#94a3b8">
+            <summary style="cursor:pointer;user-select:none">🔑 Optional HF Read Token (only for private/gated repos)</summary>
+            <input id="kw-chf-token" type="password" autocomplete="off" value="${sessionHfToken.replace(/"/g, "&quot;")}" placeholder="hf_..." style="margin-top:6px;width:100%;box-sizing:border-box;padding:6px 9px;border-radius:7px;background:rgba(15,23,36,0.95);border:1px solid rgba(148,163,184,0.32);color:#f1f5f9;font:600 11px ui-monospace,Menlo,monospace" />
+          </details>
+          <div id="kw-chf-status" style="display:none;margin-bottom:10px;padding:7px 9px;border-radius:7px;font-size:11px;word-break:break-word"></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px">
+            <button id="kw-chf-cancel" type="button" style="padding:7px 12px;border-radius:8px;background:transparent;border:1px solid rgba(148,163,184,0.35);color:#cbd5e1;font:600 11.5px ui-monospace,Menlo,monospace;cursor:pointer">Cancel</button>
+            <button id="kw-chf-load" type="button" style="padding:7px 14px;border-radius:8px;background:linear-gradient(180deg,rgba(13,148,136,0.85),rgba(15,118,110,0.85));border:1px solid rgba(94,234,212,0.72);color:#ecfeff;font:700 11.5px ui-monospace,Menlo,monospace;cursor:pointer">⬇ Stream &amp; Load</button>
+          </div>
+        </div>
+      `;
+
+      for (const evtName of ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "keydown"]) {
+        backdrop.addEventListener(evtName, (ev) => ev.stopPropagation());
+      }
+      document.body.appendChild(backdrop);
+
+      const inpEl = document.getElementById("kw-chf-input");
+      const tokEl = document.getElementById("kw-chf-token");
+      const fileRow = document.getElementById("kw-chf-file-row");
+      const fileSel = document.getElementById("kw-chf-file-select");
+      const stEl = document.getElementById("kw-chf-status");
+      const loadBtn = document.getElementById("kw-chf-load");
+      const browseBtn = document.getElementById("kw-chf-browse");
+
+      let settled = false;
+      const finish = (val) => {
+        if (settled) return;
+        settled = true;
+        backdrop.remove();
+        syncLiveHfSelectUi(activeHfTierKey);
+        resolve(val);
+      };
+
+      const setStatus = (msg, kind = "info") => {
+        if (!stEl) return;
+        stEl.style.display = msg ? "block" : "none";
+        stEl.textContent = msg;
+        stEl.style.background = kind === "error" ? "rgba(127,29,29,0.48)" : "rgba(15,118,110,0.28)";
+        stEl.style.border = kind === "error" ? "1px solid rgba(248,113,113,0.55)" : "1px solid rgba(45,212,191,0.42)";
+        stEl.style.color = kind === "error" ? "#fecaca" : "#ccfbf1";
+      };
+
+      const populateFiles = async () => {
+        const raw = inpEl?.value || "";
+        const parsed = parseCustomHfInput(raw);
+        if (!parsed) {
+          setStatus("Enter owner/repo (e.g. tjamescouch/kindera-lily-84m) or a direct .npz URL.", "error");
+          return null;
+        }
+        if (parsed.kind === "direct_url") {
+          if (fileRow) fileRow.style.display = "none";
+          setStatus(`Direct checkpoint URL ready: ${parsed.filename}`, "info");
+          return [];
+        }
+        setStatus(`Inspecting ${parsed.repoId}@${parsed.revision} on Hugging Face…`, "info");
+        try {
+          const files = await resolveHuggingFaceRepoNpzFiles(parsed.repoId, parsed.revision, {
+            fetchFn: nativeFetch,
+            hfToken: tokEl?.value || sessionHfToken,
+          });
+          if (fileSel && fileRow) {
+            fileSel.innerHTML = files.map((f) => {
+              const sz = f.sizeBytes >= 1e9
+                ? ` · ${(f.sizeBytes / (1024 ** 3)).toFixed(2)} GB`
+                : (f.sizeBytes > 0 ? ` · ${(f.sizeBytes / (1024 ** 2)).toFixed(1)} MB` : "");
+              return `<option value="${f.rfilename.replace(/"/g, "&quot;")}">${f.rfilename}${sz}</option>`;
+            }).join("");
+            fileRow.style.display = "block";
+          }
+          setStatus(`Found ${files.length} .npz checkpoint${files.length === 1 ? "" : "s"} in ${parsed.repoId}@${parsed.revision}.`, "info");
+          return files;
+        } catch (err) {
+          setStatus(String(err?.message || err), "error");
+          return null;
+        }
+      };
+
+      let inspectedRepoKey = "";
+      inpEl?.addEventListener("input", () => {
+        if (fileRow && inspectedRepoKey) {
+          fileRow.style.display = "none";
+          if (fileSel) fileSel.innerHTML = "";
+          inspectedRepoKey = "";
+        }
+      });
+
+      backdrop.querySelectorAll("[data-hf-preset]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (inpEl) inpEl.value = btn.getAttribute("data-hf-preset") || "";
+          if (fileRow) fileRow.style.display = "none";
+          if (fileSel) fileSel.innerHTML = "";
+          inspectedRepoKey = "";
+          void populateFiles().then((files) => { if (files) inspectedRepoKey = inpEl?.value || ""; });
+        });
+      });
+
+      browseBtn?.addEventListener("click", () => {
+        void populateFiles().then((files) => { if (files) inspectedRepoKey = inpEl?.value || ""; });
+      });
+
+      const triggerLoad = async () => {
+        const raw = (inpEl?.value || "").trim();
+        if (!raw) {
+          setStatus("Please enter a Hugging Face repo or .npz URL.", "error");
+          return;
+        }
+        const chosenFile = (fileRow && fileRow.style.display !== "none" && fileSel?.value) ? fileSel.value : "";
+        if (loadBtn) {
+          loadBtn.disabled = true;
+          loadBtn.textContent = "⏳ Connecting…";
+        }
+        setStatus(`Resolving ${raw}…`, "info");
+        try {
+          const res = await loadCustomHfSpec(raw, {
+            hfToken: tokEl?.value || sessionHfToken,
+            selectedRfilename: chosenFile,
+          });
+          if (res && res.needsFileChoice) {
+            if (fileSel && fileRow) {
+              fileSel.innerHTML = res.files.map((f) => {
+                const sz = f.sizeBytes >= 1e9
+                  ? ` · ${(f.sizeBytes / (1024 ** 3)).toFixed(2)} GB`
+                  : (f.sizeBytes > 0 ? ` · ${(f.sizeBytes / (1024 ** 2)).toFixed(1)} MB` : "");
+                return `<option value="${f.rfilename.replace(/"/g, "&quot;")}">${f.rfilename}${sz}</option>`;
+              }).join("");
+              fileRow.style.display = "block";
+              inspectedRepoKey = raw;
+            }
+            setStatus(`Multiple .npz files found in ${res.repoId} — pick one above and click Stream & Load.`, "info");
+            if (loadBtn) {
+              loadBtn.disabled = false;
+              loadBtn.textContent = "⬇ Stream & Load";
+            }
+            return;
+          }
+          const playOv = document.getElementById("yt-play-overlay");
+          if (playOv && !playOv.classList.contains("hidden")) {
+            try { document.getElementById("yt-play-btn")?.click(); } catch {}
+            playOv.classList.add("hidden", "dismissed");
+          }
+          finish(res);
+        } catch (err) {
+          setStatus(String(err?.message || err), "error");
+          if (loadBtn) {
+            loadBtn.disabled = false;
+            loadBtn.textContent = "⬇ Stream & Load";
+          }
+        }
+      };
+
+      loadBtn?.addEventListener("click", () => { void triggerLoad(); });
+      inpEl?.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") { ev.preventDefault(); void triggerLoad(); }
+        else if (ev.key === "Escape") { ev.preventDefault(); finish(null); }
+      });
+      document.getElementById("kw-chf-close")?.addEventListener("click", () => finish(null));
+      document.getElementById("kw-chf-cancel")?.addEventListener("click", () => finish(null));
+      backdrop.addEventListener("click", (ev) => { if (ev.target === backdrop) finish(null); });
+      setTimeout(() => { inpEl?.focus(); inpEl?.select(); }, 20);
+    });
+  }
+
+  async function promptAndStreamCustomHf(directSpec = "") {
+    if (directSpec && String(directSpec).trim()) return await loadCustomHfSpec(String(directSpec).trim());
+    syncLiveHfSelectUi(activeHfTierKey);
+    return await openCustomHfModal();
   }
 
   async function discoverAuthorHuggingFaceModels(author = "tjamescouch") {
@@ -1665,6 +2087,11 @@ async function _bootKinderaInBrowserImpl() {
       };
       document.getElementById("kw-model-tier-select")?.addEventListener("change", (ev) => {
         const tier = ev.target.value;
+        if (tier === "custom") {
+          syncLiveHfSelectUi(activeHfTierKey);
+          void openCustomHfModal();
+          return;
+        }
         syncLiveHfSelectUi(tier);
         const st = document.getElementById("kw-84m-boot-status");
         const sb = document.getElementById("kw-start-84m-btn") || document.getElementById("kw-start-btn");
@@ -1746,7 +2173,7 @@ async function _bootKinderaInBrowserImpl() {
           <span style="opacity:0.6;font-size:9px">▾</span>
         </button>
       </div>
-      <div id="kw-file-menu" role="menu" style="display:none;position:absolute;bottom:calc(100% + 6px);left:0;right:0;padding:6px;border-radius:9px;background:rgba(8,13,20,0.98);border:1px solid rgba(94,234,212,0.38);box-shadow:0 14px 34px rgba(0,0,0,0.85);backdrop-filter:blur(12px);z-index:140">
+      <div id="kw-file-menu" role="menu" style="display:none;position:fixed;top:64px;left:14px;width:316px;max-width:calc(100vw - 20px);max-height:calc(100vh - 24px);overflow-y:auto;padding:6px;border-radius:10px;background:rgba(8,13,20,0.98);border:1.5px solid rgba(94,234,212,0.52);box-shadow:0 18px 44px rgba(0,0,0,0.90);backdrop-filter:blur(14px);z-index:2147483200;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;color:#cbd5e1;user-select:none">
         <div id="kw-ckpt-label" style="padding:5px 8px 7px;margin-bottom:4px;border-bottom:1px solid rgba(148,163,184,0.16);font-size:10.5px;line-height:1.38;color:#94a3b8;word-break:break-word">Initializing…</div>
         ${memStatus.lowMemory ? `<div style="padding:4px 8px 6px;margin-bottom:4px;border-radius:5px;background:rgba(120,53,15,0.35);color:#fcd34d;font-size:10px">Low RAM detected (&lt;8 GB: ${memStatus.summary})</div>` : ""}
         <button id="kw-load-hf-84m" type="button" role="menuitem" style="${itemCss}" title="Stream Gen-2 Sawtooth 85.2M (main, 338 MB float32 .npz, 512 ctx) from Hugging Face">⚡ Load 85.2M Gen-2 (Hugging Face)</button>
@@ -1763,6 +2190,11 @@ async function _bootKinderaInBrowserImpl() {
         <button id="kw-diloco-swarm" type="button" role="menuitem" style="${itemCss}" title="Connect to a private or known DiLoCo WebSocket hub (no default public address)">🌐 Connect DiLoCo Swarm…</button>
       </div>
     `;
+    document.body.appendChild(bar);
+    const fileMenu = document.getElementById("kw-file-menu");
+    if (fileMenu && fileMenu.parentElement !== document.body) {
+      document.body.appendChild(fileMenu);
+    }
     const syncCkptBarDocking = () => {
       const settingsSlot = document.getElementById("ht-settings-model-slot");
       const localModelWrap = document.getElementById("ht-local-model-wrap");
@@ -1776,30 +2208,63 @@ async function _bootKinderaInBrowserImpl() {
         document.body.appendChild(bar);
       }
     };
-    document.body.appendChild(bar);
     syncCkptBarDocking();
     setTimeout(syncCkptBarDocking, 60);
     updateHudPill();
     syncMenuTriggerBadge();
 
     const fileTrig = document.getElementById("kw-file-trigger");
-    const fileMenu = document.getElementById("kw-file-menu");
+    const positionFloatingFileMenu = () => {
+      if (!fileMenu || !fileTrig) return;
+      const anchorRect = (bar.getBoundingClientRect().width > 40 ? bar : fileTrig).getBoundingClientRect();
+      const trigRect = fileTrig.getBoundingClientRect();
+      const vw = window.innerWidth || 1024;
+      const vh = window.innerHeight || 768;
+      const menuW = Math.min(316, vw - 20);
+      fileMenu.style.width = `${menuW}px`;
+      const leftPx = Math.max(10, Math.min(vw - menuW - 10, anchorRect.left));
+      fileMenu.style.left = `${Math.round(leftPx)}px`;
+      fileMenu.style.right = "auto";
+      const spaceBelow = vh - trigRect.bottom - 12;
+      const spaceAbove = trigRect.top - 12;
+      if (spaceBelow >= 250 || spaceBelow >= spaceAbove) {
+        fileMenu.style.top = `${Math.max(10, Math.round(trigRect.bottom + 6))}px`;
+        fileMenu.style.bottom = "auto";
+        fileMenu.style.maxHeight = `${Math.max(150, Math.round(spaceBelow))}px`;
+      } else {
+        fileMenu.style.bottom = `${Math.max(10, Math.round(vh - trigRect.top + 6))}px`;
+        fileMenu.style.top = "auto";
+        fileMenu.style.maxHeight = `${Math.max(150, Math.round(spaceAbove))}px`;
+      }
+    };
     const closeFileMenu = () => {
       if (fileMenu) fileMenu.style.display = "none";
       fileTrig?.setAttribute("aria-expanded", "false");
     };
+    window.__closeKinderaFileMenu = closeFileMenu;
+    for (const evtName of ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart"]) {
+      fileMenu?.addEventListener(evtName, (ev) => ev.stopPropagation());
+    }
     fileTrig?.addEventListener("click", (ev) => {
       ev.stopPropagation();
       const open = fileMenu && fileMenu.style.display !== "block";
-      if (fileMenu) fileMenu.style.display = open ? "block" : "none";
+      if (fileMenu) {
+        if (open) positionFloatingFileMenu();
+        fileMenu.style.display = open ? "block" : "none";
+      }
       fileTrig.setAttribute("aria-expanded", open ? "true" : "false");
     });
     fileMenu?.querySelectorAll("button, label").forEach((el) => {
       el.addEventListener("mouseenter", () => { el.style.background = "rgba(148,163,184,0.12)"; });
       el.addEventListener("mouseleave", () => { el.style.background = "transparent"; });
     });
+    window.addEventListener("resize", () => {
+      if (fileMenu && fileMenu.style.display === "block") positionFloatingFileMenu();
+    });
     window.addEventListener("pointerdown", (ev) => {
-      if (bar && !bar.contains(ev.target)) closeFileMenu();
+      if (bar && !bar.contains(ev.target) && (!fileMenu || !fileMenu.contains(ev.target))) {
+        closeFileMenu();
+      }
     }, true);
     window.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") closeFileMenu();
@@ -1875,7 +2340,7 @@ async function _bootKinderaInBrowserImpl() {
 
     document.getElementById("kw-load-hf-custom")?.addEventListener("click", () => {
       closeFileMenu();
-      void promptAndStreamCustomHf();
+      void openCustomHfModal();
     });
 
     const voiceMutePill = document.getElementById("kw-voice-mute-pill");
@@ -1901,6 +2366,11 @@ async function _bootKinderaInBrowserImpl() {
     }
     liveHfSel?.addEventListener("change", (ev) => {
       const nextKey = ev.target.value;
+      if (nextKey === "custom") {
+        syncLiveHfSelectUi(activeHfTierKey);
+        void openCustomHfModal();
+        return;
+      }
       const playOv = document.getElementById("yt-play-overlay");
       if (playOv && !playOv.classList.contains("hidden")) {
         syncLiveHfSelectUi(nextKey);
