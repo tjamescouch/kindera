@@ -31,6 +31,31 @@ def _fmt_glsl_float(txt: str) -> str:
     return s
 
 
+def _flatten_add_sub_terms(e: object, sign: int = 1) -> List[Tuple[int, object]]:
+    """Flatten top-level associative `+` / `-` chains so GLSL never exceeds ANGLE's 256-node expression depth limit."""
+    if isinstance(e, N.BinOp) and e.op == "+":
+        return _flatten_add_sub_terms(e.left, sign) + _flatten_add_sub_terms(e.right, sign)
+    if isinstance(e, N.BinOp) and e.op == "-":
+        return _flatten_add_sub_terms(e.left, sign) + _flatten_add_sub_terms(e.right, -sign)
+    if isinstance(e, N.Neg):
+        return _flatten_add_sub_terms(e.expr, -sign)
+    return [(sign, e)]
+
+
+def expr_to_glsl_stmt_block(e: object, env_map: Dict[str, str]) -> str:
+    terms = _flatten_add_sub_terms(e, 1)
+    if len(terms) <= 4:
+        s = expr_to_glsl(e, env_map).replace("terrain_seeded(", "sel_terrain_seeded(")
+        return f"  return {s};"
+    lines: List[str] = ["  float acc = 0.0;"]
+    for sgn, term in terms:
+        t_glsl = expr_to_glsl(term, env_map).replace("terrain_seeded(", "sel_terrain_seeded(")
+        op = "+=" if sgn > 0 else "-="
+        lines.append(f"  acc {op} {t_glsl};")
+    lines.append("  return acc;")
+    return "\n".join(lines)
+
+
 def expr_to_glsl(e: object, env_map: Dict[str, str]) -> str:
     """Lower a `sel.nodes` expression tree to `#version 300 es` GLSL float source."""
     if isinstance(e, N.Num):
@@ -45,6 +70,8 @@ def expr_to_glsl(e: object, env_map: Dict[str, str]) -> str:
         if e.op in ("^", "**"):
             if isinstance(e.right, N.Num) and float(e.right.text) == 2.0:
                 return f"(({lhs}) * ({lhs}))"
+            if isinstance(e.right, N.Num) and float(e.right.text) == 3.0:
+                return f"(({lhs}) * ({lhs}) * ({lhs}))"
             return f"pow({lhs}, {rhs})"
         if e.op in ("+", "-", "*", "/"):
             return f"({lhs} {e.op} {rhs})"
@@ -53,7 +80,20 @@ def expr_to_glsl(e: object, env_map: Dict[str, str]) -> str:
         if not isinstance(e.fn, N.Name):
             raise ValueError(f"Expected named call, got {e.fn!r}")
         fn_name = e.fn.id
-        glsl_fn = {"wx": "sel_wx", "wy": "sel_wy", "wz": "sel_wz", "terrain_seeded": "sel_terrain_seeded", "terrain": "sel_terrain", "water": "sel_water"}.get(fn_name, fn_name)
+        glsl_fn = {
+            "wx": "sel_wx",
+            "wy": "sel_wy",
+            "wz": "sel_wz",
+            "terrain_seeded": "sel_terrain_seeded",
+            "terrain_grad_x": "sel_terrain_grad_x",
+            "terrain_grad_z": "sel_terrain_grad_z",
+            "terrain": "sel_terrain",
+            "water": "sel_water",
+            "water_grad_x": "sel_water_grad_x",
+            "water_grad_z": "sel_water_grad_z",
+            "pde_c2": "sel_pde_c2",
+            "pde_wave_step": "sel_pde_wave_step",
+        }.get(fn_name, fn_name)
         args_s = ", ".join(expr_to_glsl(a, env_map) for a in e.args)
         return f"{glsl_fn}({args_s})"
     if isinstance(e, N.Index):
@@ -103,8 +143,14 @@ def expr_to_py(e: object, env_map: Dict[str, str]) -> str:
             "wy": "sel_wy",
             "wz": "sel_wz",
             "terrain_seeded": "sel_terrain_seeded",
+            "terrain_grad_x": "sel_terrain_grad_x",
+            "terrain_grad_z": "sel_terrain_grad_z",
             "terrain": "sel_terrain",
             "water": "sel_water",
+            "water_grad_x": "sel_water_grad_x",
+            "water_grad_z": "sel_water_grad_z",
+            "pde_c2": "sel_pde_c2",
+            "pde_wave_step": "sel_pde_wave_step",
         }.get(fn_name, fn_name)
         args_s = ", ".join(expr_to_py(a, env_map) for a in e.args)
         return f"{py_fn}({args_s})"
@@ -122,6 +168,132 @@ def expr_to_py(e: object, env_map: Dict[str, str]) -> str:
                 return env_map[key2]
         raise ValueError(f"Unmapped Index node in Python lowering: {e!r}")
     raise ValueError(f"Unsupported SEL AST node in Python lowering: {e!r}")
+
+
+def _num_node(v: float) -> N.Num:
+    return N.Num(repr(float(v)))
+
+
+def _is_zero_node(e: object) -> bool:
+    return isinstance(e, N.Num) and float(e.text) == 0.0
+
+
+def _is_one_node(e: object) -> bool:
+    return isinstance(e, N.Num) and float(e.text) == 1.0
+
+
+def _add_node(a: object, b: object) -> object:
+    if _is_zero_node(a):
+        return b
+    if _is_zero_node(b):
+        return a
+    return N.BinOp("+", a, b)
+
+
+def _sub_node(a: object, b: object) -> object:
+    if _is_zero_node(b):
+        return a
+    if _is_zero_node(a):
+        return N.Neg(b)
+    return N.BinOp("-", a, b)
+
+
+def _mul_node(a: object, b: object) -> object:
+    if _is_zero_node(a) or _is_zero_node(b):
+        return _num_node(0.0)
+    if _is_one_node(a):
+        return b
+    if _is_one_node(b):
+        return a
+    return N.BinOp("*", a, b)
+
+
+def _subst_ast(e: object, mapping: Dict[str, object]) -> object:
+    if isinstance(e, N.Num):
+        return e
+    if isinstance(e, N.Name):
+        return mapping.get(e.id, e)
+    if isinstance(e, N.Neg):
+        return N.Neg(_subst_ast(e.expr, mapping))
+    if isinstance(e, N.BinOp):
+        return N.BinOp(e.op, _subst_ast(e.left, mapping), _subst_ast(e.right, mapping))
+    if isinstance(e, N.Call):
+        return N.Call(e.fn, tuple(_subst_ast(a, mapping) for a in e.args))
+    if isinstance(e, N.Binder):
+        return N.Binder(e.kind, e.binds, _subst_ast(e.body, mapping), e.temp, e.constraints, e.bare)
+    return e
+
+
+def _diff_sel_ast(e: object, var: str, fn_defs: Dict[str, N.Def]) -> object:
+    """Symbolic partial differentiation of Selection Calculus `'[var] expr` on `sel.nodes` AST."""
+    if isinstance(e, N.Num):
+        return _num_node(0.0)
+    if isinstance(e, N.Name):
+        return _num_node(1.0 if e.id == var else 0.0)
+    if isinstance(e, N.Neg):
+        d = _diff_sel_ast(e.expr, var, fn_defs)
+        return _num_node(0.0) if _is_zero_node(d) else N.Neg(d)
+    if isinstance(e, N.BinOp):
+        dl = _diff_sel_ast(e.left, var, fn_defs)
+        dr = _diff_sel_ast(e.right, var, fn_defs)
+        if e.op == "+":
+            return _add_node(dl, dr)
+        if e.op == "-":
+            return _sub_node(dl, dr)
+        if e.op == "*":
+            return _add_node(_mul_node(dl, e.right), _mul_node(e.left, dr))
+        if e.op == "/":
+            if _is_zero_node(dr):
+                return _num_node(0.0) if _is_zero_node(dl) else N.BinOp("/", dl, e.right)
+            return N.BinOp("/", _sub_node(_mul_node(dl, e.right), _mul_node(e.left, dr)), N.BinOp("^", e.right, _num_node(2.0)))
+        if e.op in ("^", "**") and isinstance(e.right, N.Num):
+            k = float(e.right.text)
+            if _is_zero_node(dl) or k == 0.0:
+                return _num_node(0.0)
+            base_pow = e.left if k == 2.0 else N.BinOp("^", e.left, _num_node(k - 1.0))
+            return _mul_node(_mul_node(_num_node(k), base_pow), dl)
+        raise ValueError(f"Unsupported power/op in symbolic SEL diff: {e.op}")
+    if isinstance(e, N.Call) and isinstance(e.fn, N.Name):
+        fname = e.fn.id
+        if fname in fn_defs:
+            fd = fn_defs[fname]
+            pnames = [p.id if isinstance(p, N.Name) else str(p) for p in (fd.params or ())]
+            inlined = _subst_ast(fd.body, dict(zip(pnames, e.args)))
+            return _diff_sel_ast(inlined, var, fn_defs)
+        u = e.args[0]
+        du = _diff_sel_ast(u, var, fn_defs)
+        if _is_zero_node(du):
+            return _num_node(0.0)
+        if fname == "sin":
+            return _mul_node(N.Call(N.Name("cos"), (u,)), du)
+        if fname == "cos":
+            return N.Neg(_mul_node(N.Call(N.Name("sin"), (u,)), du))
+        if fname == "exp":
+            return _mul_node(N.Call(N.Name("exp"), (u,)), du)
+        if fname == "sqrt":
+            return N.BinOp("/", du, _mul_node(_num_node(2.0), N.Call(N.Name("sqrt"), (u,))))
+    if isinstance(e, N.Binder) and e.kind == "grad":
+        b0 = e.binds[0]
+        inner_var = b0.name if hasattr(b0, "name") else str(b0)
+        inner = _expand_grad_binders(e.body, fn_defs)
+        return _diff_sel_ast(_diff_sel_ast(inner, inner_var, fn_defs), var, fn_defs)
+    raise ValueError(f"Unsupported SEL node in symbolic diff: {e!r}")
+
+
+def _expand_grad_binders(e: object, fn_defs: Dict[str, N.Def]) -> object:
+    if isinstance(e, (N.Num, N.Name)):
+        return e
+    if isinstance(e, N.Neg):
+        return N.Neg(_expand_grad_binders(e.expr, fn_defs))
+    if isinstance(e, N.BinOp):
+        return N.BinOp(e.op, _expand_grad_binders(e.left, fn_defs), _expand_grad_binders(e.right, fn_defs))
+    if isinstance(e, N.Call):
+        return N.Call(e.fn, tuple(_expand_grad_binders(a, fn_defs) for a in e.args))
+    if isinstance(e, N.Binder) and e.kind == "grad":
+        b0 = e.binds[0]
+        var = b0.name if hasattr(b0, "name") else str(b0)
+        return _diff_sel_ast(_expand_grad_binders(e.body, fn_defs), var, fn_defs)
+    return e
 
 
 def compile_sel_ballistics(sel_path: Path) -> Tuple[str, str]:
@@ -151,12 +323,15 @@ def compile_sel_ballistics(sel_path: Path) -> Tuple[str, str]:
 
     # 1. Lower 3D terrain elevation map & 3D wind vector field functions terrain, wx, wy, wz
     glsl_fns: List[str] = []
+    water_glsl_fns: List[str] = []
+    water_pde_glsl_fns: List[str] = []
     py_fns: List[str] = []
     js_fns: List[str] = []
-    for fname in ("terrain_seeded", "terrain", "water", "wx", "wy", "wz"):
+    for fname in ("terrain_seeded", "terrain_grad_x", "terrain_grad_z", "terrain", "water", "water_grad_x", "water_grad_z", "pde_c2", "pde_wave_step", "wx", "wy", "wz"):
         if fname not in fn_defs:
             continue
         fd = fn_defs[fname]
+        expanded_body = _expand_grad_binders(fd.body, fn_defs)
         pnames = [p.id if isinstance(p, N.Name) else str(p) for p in (fd.params or ())]
         f_env_g = dict(const_glsl_env)
         f_env_p = dict(const_py_env)
@@ -166,18 +341,29 @@ def compile_sel_ballistics(sel_path: Path) -> Tuple[str, str]:
         sig_g = ", ".join(f"float {pn}" for pn in pnames)
         sig_p = ", ".join(f"{pn}: float" for pn in pnames)
         sig_j = ", ".join(pnames)
-        g_expr = expr_to_glsl(fd.body, f_env_g)
+        g_expr = expr_to_glsl(expanded_body, f_env_g)
         j_expr = (
             g_expr.replace("sel_terrain_seeded(", "sel_terrain_seeded_js(")
             .replace("terrain_seeded(", "sel_terrain_seeded_js(")
+            .replace("sel_terrain_grad_x(", "sel_terrain_grad_x_js(")
+            .replace("sel_terrain_grad_z(", "sel_terrain_grad_z_js(")
+            .replace("sel_water(", "sel_water_js(")
+            .replace("sel_pde_c2(", "sel_pde_c2_js(")
+            .replace("sel_pde_wave_step(", "sel_pde_wave_step_js(")
             .replace("exp(", "Math.exp(")
             .replace("sin(", "Math.sin(")
             .replace("cos(", "Math.cos(")
+            .replace("sqrt(", "Math.sqrt(")
             .replace("pow(", "Math.pow(")
         )
-        g_expr_glsl = g_expr.replace("terrain_seeded(", "sel_terrain_seeded(")
-        glsl_fns.append(f"float sel_{fname}({sig_g}) {{\n  return {g_expr_glsl};\n}}")
-        py_fns.append(f"def sel_{fname}({sig_p}) -> float:\n    return {expr_to_py(fd.body, f_env_p)}\n")
+        g_body_stmts = expr_to_glsl_stmt_block(expanded_body, f_env_g)
+        fn_glsl_str = f"float sel_{fname}({sig_g}) {{\n{g_body_stmts}\n}}"
+        glsl_fns.append(fn_glsl_str)
+        if fname in ("water", "water_grad_x", "water_grad_z"):
+            water_glsl_fns.append(fn_glsl_str)
+        if fname in ("pde_c2", "pde_wave_step"):
+            water_pde_glsl_fns.append(fn_glsl_str)
+        py_fns.append(f"def sel_{fname}({sig_p}) -> float:\n    return {expr_to_py(expanded_body, f_env_p)}\n")
         js_fns.append(f"export function sel_{fname}_js({sig_j}) {{\n  return {j_expr};\n}}")
 
     # 2. Extract recurrence init & step equations from `aim.where`
@@ -296,13 +482,20 @@ float sel_aim_objective(vec3 hit, vec3 target, vec3 u_vec) {{
 }}
 """
 
+    water_glsl_block = "\n\n".join(water_glsl_fns)
+    water_pde_glsl_block = "\n\n".join(water_pde_glsl_fns)
     js_fns_block = "\n\n".join(js_fns)
     js_out = f"""// AUTO-GENERATED BY scripts/compile_sel_to_webgl.py FROM sel/hair_trigger_ballistics.sel
 // Pure Selection Calculus (.sel) AST lowered directly into WebGL2 (#version 300 es) GPU Shaders!
 
 export const HAIR_TRIGGER_SEL_SOURCE = {canonical_sel!r};
+export const SEL_WATER_GLSL = `{water_glsl_block}`;
+export const SEL_WATER_PDE_GLSL = `{water_pde_glsl_block}`;
 export const SEL_BALLISTICS_STEPS = {H_steps};
 export const SEL_BALLISTICS_DT = {consts["dt"]};
+export const SEL_MAX_GRAD_TANK = {consts.get("max_grad_tank", 0.44)};
+export const SEL_MAX_GRAD_HARVESTER = {consts.get("max_grad_harvester", 0.60)};
+export const SEL_MAX_GRAD_TROOP = {consts.get("max_grad_troop", 1.15)};
 
 {js_fns_block}
 

@@ -1623,9 +1623,15 @@ export class KinderaBrowserEngine {
    * Capture full per-layer residual, attention map, FFN ReLU sparsity, and Neural CT `act*` tensors!
    */
   _captureProbe(promptStr) {
-    if (this.paramCount >= 20_000_000 && this.gpu && this.lastNf) {
+    if (this.paramCount >= 20_000_000 && this.lastNf) {
       const lg = matVecF32(this.tensors["out0.Wo"], this.lastNf, this.spec.V, this.spec.DM);
+      if (!this.gpu && this.lastFfnAct) {
+        this._updateFastMechFromReadout(this.lastNf, this.lastFfnAct);
+      }
       return this._captureFastGpuMechSnapshot(lg, Math.max(1, this.kvCachedIds.length));
+    }
+    if (!this.gpu && this.paramCount >= 20_000_000) {
+      return;
     }
     const { DM, NH, DK, DH, NL, V, L } = this.spec;
     const HD = NH * DK;
@@ -2377,6 +2383,7 @@ export class KinderaBrowserEngine {
     }
     this.kvCachedIds = ctxIds.slice();
 
+    const { V } = this.spec;
     const effTemp = this.temperatureOverride !== null ? this.temperatureOverride : temperature;
     const genIds = [];
     const pieces = [];
