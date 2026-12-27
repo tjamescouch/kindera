@@ -715,12 +715,12 @@ export class KinderaBrowserEngine {
     return await this.initWebGpu();
   }
 
-  async hotSwapTensors(tensors, shapes, checkpointName = "custom_lily.npz", { onProgress = null } = {}) {
+  async hotSwapTensors(tensors, shapes, checkpointName = "custom_lily.npz", { onProgress = null, isBootstrap = false } = {}) {
     if (this.gpu) {
       this.gpu.destroy();
       this.gpu = null;
     }
-    this._installTensors(tensors, shapes, { checkpointName, isBootstrap: false, skipSyncLayerBuild: true });
+    this._installTensors(tensors, shapes, { checkpointName, isBootstrap: Boolean(isBootstrap), skipSyncLayerBuild: true });
     await yieldToBrowserUi();
     await this._rebuildLayerViewsAsync(onProgress);
     if (this._needsMotorCalibAfterAsyncViews) {
