@@ -73,10 +73,13 @@ function broadcastSseNamed(name, payload) {
 // Browser Web Speech API synthesizer for zero-server Lily / Sam / Twin / Referee voice + mouth lip-sync!
 function speakInBrowser(text, speaker = "lily") {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  const masterVol = typeof window.__HT_MASTER_VOLUME__ === "number" ? Math.max(0, Math.min(1, window.__HT_MASTER_VOLUME__)) : 0.45;
+  if (masterVol <= 0.005) return;
   const clean = String(text || "").replace(/\\e\[[^\]]*\]/g, "").trim();
   if (!clean) return;
   try {
     const utt = new SpeechSynthesisUtterance(clean);
+    utt.volume = masterVol;
     const voices = window.speechSynthesis.getVoices() || [];
     if (speaker === "sam") {
       utt.pitch = 0.92;
@@ -214,7 +217,13 @@ async function _bootKinderaInBrowserImpl() {
   await engine.initWebGpu();
   engine.recordBootContextProbe();
 
+  const nonTwinEngine = new KinderaBrowserEngine(tokenizer, {
+    bootstrapSeed: 91827319,
+    checkpointLabel: "nontwin-partner-1.9m.npz",
+  });
+
   const coordinator = new BrowserGameCoordinator(engine, {
+    nonTwinEngine,
     onBodyEvent: (b) => broadcastSseDefault(b),
     onSpeakEvent: (sp) => broadcastSseNamed("speak", sp),
     onGameEvent: (g) => broadcastSseNamed("game", g),
@@ -561,10 +570,20 @@ async function _bootKinderaInBrowserImpl() {
       return jsonResponse({ ok: true, gesture, trained: tr, motor_readout: engine.lastMotorReadout });
     }
 
+    if (route === "/voice/volume") {
+      const body = method === "POST" ? await parseBodyJson(init) : {};
+      if (typeof body.volume === "number" && typeof window !== "undefined") {
+        window.__HT_MASTER_VOLUME__ = Math.max(0, Math.min(1, body.volume));
+      }
+      return jsonResponse({ ok: true, volume: typeof window !== "undefined" ? (window.__HT_MASTER_VOLUME__ ?? 0.45) : 0.45 });
+    }
     if (route === "/game/state") return jsonResponse(coordinator.getState());
     if (route === "/game/action" && method === "POST") {
       const body = await parseBodyJson(init);
-      const { action, hint, mode, episodes, durationSec, reward, includeCode } = body;
+      const { action, hint, mode, episodes, durationSec, reward, includeCode, partner } = body;
+      if (partner === "human" || partner === "nontwin_llm") {
+        coordinator.setCoopPartner(partner, false);
+      }
       if (mode && mode !== coordinator.activeMode) {
         coordinator.setAutoPlay(false);
         coordinator.activeMode = mode;
@@ -593,7 +612,8 @@ async function _bootKinderaInBrowserImpl() {
         else if (action === "toggle_code") { engine.includeCode = typeof includeCode === "boolean" ? includeCode : !engine.includeCode; coordinator.corpusState.includeCode = engine.includeCode; st = coordinator.corpusState; }
         else { coordinator.corpusState = coordinator._freshCorpusState(m); st = coordinator.corpusState; broadcastSseNamed("game", st); }
       } else {
-        if (action === "start" || action === "reset") st = coordinator.startArenaMatch(m, true);
+        if (action === "set_partner") st = coordinator.setCoopPartner(partner || "nontwin_llm", true);
+        else if (action === "start" || action === "reset") st = coordinator.startArenaMatch(m, true);
         else if (action === "switch") st = coordinator.startArenaMatch(m, false);
         else if (action === "step") st = await coordinator.stepArenaMatch(hint || "");
         else if (action === "turbo") st = await coordinator.turboZipArena(episodes ?? 100, m);
@@ -1071,8 +1091,6 @@ async function _bootKinderaInBrowserImpl() {
           <input id="kw-ckpt-input" type="file" accept=".npz" style="display:none" />
         </label>
         <button id="kw-ckpt-export" type="button" role="menuitem" style="${itemCss}" title="Download current weights (including live ΔW &amp; Sleep Consolidations) as a .npz checkpoint">Save Checkpoint (.npz)</button>
-        <div style="height:1px;margin:4px 2px;background:rgba(148,163,184,0.16)"></div>
-        <button id="kw-referee-voice-toggle" type="button" role="menuitem" style="${itemCss}" title="Toggle Referee / Narrator voice announcements while keeping Lily &amp; Twin voices active">${refMuteLabel()}</button>
         <div style="height:1px;margin:4px 2px;background:rgba(148,163,184,0.16)"></div>
         <button id="kw-diloco-swarm" type="button" role="menuitem" style="${itemCss}" title="Connect to a private or known DiLoCo WebSocket hub (no default public address)">Connect DiLoCo Swarm…</button>
       </div>

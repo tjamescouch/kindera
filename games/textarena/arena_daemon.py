@@ -63,7 +63,7 @@ REPEAT_WORD_GAMES = (
     "repeat_any_word",
 )
 
-VALID_GAMES = (
+BASE_VALID_GAMES = (
     "sam_and_lily",
     "hair_trigger",
     "simon_says_body",
@@ -94,6 +94,27 @@ VALID_GAMES = (
     "truth_and_deception",
     "simple_negotiation",
 )
+
+COOP_VALID_GAMES = tuple(f"coop_{g}" for g in BASE_VALID_GAMES)
+VALID_GAMES = BASE_VALID_GAMES + COOP_VALID_GAMES
+
+
+def unwrap_coop_game_key(game_key: str) -> Tuple[str, bool]:
+    s = str(game_key or "").strip()
+    if s.startswith("coop_") and s[5:] in BASE_VALID_GAMES:
+        return s[5:], True
+    return s, False
+
+
+_ACTIVE_NONTWIN_ROUTE = False
+
+
+def _active_partner_llm_urls() -> List[str]:
+    primary_8421 = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
+    if not _ACTIVE_NONTWIN_ROUTE:
+        return [primary_8421]
+    nontwin_8422 = (os.environ.get("KINDERA_NONTWIN_LLM_URL") or "http://127.0.0.1:8422/v1").rstrip("/")
+    return [nontwin_8422, primary_8421] if nontwin_8422 != primary_8421 else [nontwin_8422]
 
 # ---------------------------------------------------------------------------
 # Animal 4: Hand-and-Brain Whisper Chess vs Escalating Elo Engine (700 -> 2000+)
@@ -386,6 +407,10 @@ HINT_RUNG_NEURAL_PROB: Dict[int, float] = {
 }
 
 
+def _effective_twin_prob(rung: int) -> float:
+    return 1.0 if _ACTIVE_NONTWIN_ROUTE else HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+
+
 def _build_ring_bpe_prefix_8421(*, game_key: str = "", max_entries: int = 6) -> str:
     """Format recent clean same-game `dialogue_ring` turns as native BPE lines without cross-game contamination."""
     st = load_sam_lily_state()
@@ -422,19 +447,20 @@ def _neural_score_options_8421(
         return "", False
     if fast_headless:
         return str(options[0]), False
-    base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
-    full_prompt = f"{_build_ring_bpe_prefix_8421()}{prompt}"
-    try:
-        req = urllib.request.Request(
-            f"{base}/score_options",
-            data=json.dumps({"prompt": full_prompt, "options": list(options), "model": "biggest-lily-943m", "temperature": 0.68}).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-        )
-        raw = json.loads(urllib.request.urlopen(req, timeout=16.0).read().decode("utf-8"))
-        if raw.get("ok") and raw.get("best_option") in options:
-            return str(raw["best_option"]), True
-    except Exception:
-        pass
+    full_prompt = prompt if _ACTIVE_NONTWIN_ROUTE else f"{_build_ring_bpe_prefix_8421()}{prompt}"
+    temp_eff = 0.84 if _ACTIVE_NONTWIN_ROUTE else 0.68
+    for base in _active_partner_llm_urls():
+        try:
+            req = urllib.request.Request(
+                f"{base}/score_options",
+                data=json.dumps({"prompt": full_prompt, "options": list(options), "model": "nontwin-85m" if _ACTIVE_NONTWIN_ROUTE else "biggest-lily-943m", "temperature": temp_eff}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            raw = json.loads(urllib.request.urlopen(req, timeout=4.0 if _ACTIVE_NONTWIN_ROUTE else 16.0).read().decode("utf-8"))
+            if raw.get("ok") and raw.get("best_option") in options:
+                return str(raw["best_option"]), True
+        except Exception:
+            continue
     return str(options[0]), False
 
 
@@ -449,7 +475,7 @@ def _neural_generate_twin_line_8421(
     """Generate authentic 943.41M tokens from Lily's Twin advising Lily on her chess piece while hearing Lily."""
     if fast_headless:
         return ""
-    base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
+    who_label = "your chess partner Lily" if _ACTIVE_NONTWIN_ROUTE else "your twin sister Lily"
     lily_clause = f'Lily just said to you: "{last_lily_speech[:95]}". Respond to her and tell ' if last_lily_speech else "Tell "
     msgs: List[Dict[str, str]] = []
     if history_messages and history_messages[0].get("role") == "system":
@@ -466,28 +492,32 @@ def _neural_generate_twin_line_8421(
     msgs.append(
         {
             "role": "user",
-            "content": f"{lily_clause}your twin sister Lily in one short helpful sentence to move her {piece_word} ({plan_desc}).",
+            "content": f"{lily_clause}{who_label} in one short helpful sentence to move her {piece_word} ({plan_desc}).",
         }
     )
-    try:
-        req = urllib.request.Request(
-            f"{base}/chat/completions",
-            data=json.dumps(
-                {
-                    "model": "biggest-lily-943m",
-                    "stream": False,
-                    "temperature": 0.68,
-                    "max_tokens": 26,
-                    "messages": msgs,
-                }
-            ).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-        )
-        raw = json.loads(urllib.request.urlopen(req, timeout=3.2).read().decode("utf-8"))
-        txt = str((raw.get("choices") or [{}])[0].get("message", {}).get("content", "") or "")
-        return re.sub(r"\s+", " ", txt).strip().strip("\"'")
-    except Exception:
-        return ""
+    for base in _active_partner_llm_urls():
+        try:
+            req = urllib.request.Request(
+                f"{base}/chat/completions",
+                data=json.dumps(
+                    {
+                        "model": "nontwin-85m" if _ACTIVE_NONTWIN_ROUTE else "biggest-lily-943m",
+                        "stream": False,
+                        "temperature": 0.78 if _ACTIVE_NONTWIN_ROUTE else 0.68,
+                        "max_tokens": 26,
+                        "messages": msgs,
+                    }
+                ).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            raw = json.loads(urllib.request.urlopen(req, timeout=3.2).read().decode("utf-8"))
+            txt = str((raw.get("choices") or [{}])[0].get("message", {}).get("content", "") or "")
+            cleaned_t = re.sub(r"\s+", " ", txt).strip().strip("\"'")
+            if cleaned_t:
+                return cleaned_t
+        except Exception:
+            continue
+    return ""
 
 
 _TURBO_CHESS_LADDER_CACHE: Dict[str, Any] | None = None
@@ -812,7 +842,7 @@ def _neural_generate_charades_twin_clue_8421(
     """Generate authentic 943.41M taboo-charades clue tokens from Lily's Twin guiding Lily toward `win_door`."""
     if fast_headless:
         return f"Go toward {win_door['cue']}, and avoid {haz_door['cue']}!"
-    base = (os.environ.get("KINDERA_BIGBABYTALK_URL") or "http://127.0.0.1:8421/v1").rstrip("/")
+    base = _active_partner_llm_urls()[0]
     taboo_words = ", ".join(win_door["taboo"])
     hist_c, _ = build_sam_history_messages("charades_nav")
     char_msgs: List[Dict[str, str]] = []
@@ -1191,7 +1221,7 @@ def _neural_seeded_agent_line_8421(
     """Query the live 943.41M model on :8421 to generate an agent's spoken turn with persistent state!"""
     if fast_headless:
         return fallback
-    url = os.environ.get("KINDERA_BIGBABYTALK_URL", "http://127.0.0.1:8421/v1").rstrip("/") + "/chat/completions"
+    url = _active_partner_llm_urls()[0] + "/chat/completions"
     msgs: List[Dict[str, str]] = []
     if history_messages and history_messages[0].get("role") == "system":
         msgs.append(dict(history_messages[0]))
@@ -1328,7 +1358,7 @@ def _neural_generate_telephone_twin_relay_8421(target_sentence: str, *, fast_hea
     """Have Lily's Twin repeat Sam's sentence first in multi-hop Telephone!"""
     if fast_headless:
         return f"Repeat after me: {target_sentence}"
-    url = os.environ.get("KINDERA_BIGBABYTALK_URL", "http://127.0.0.1:8421/v1").rstrip("/") + "/chat/completions"
+    url = _active_partner_llm_urls()[0] + "/chat/completions"
     hist_rel, _ = build_sam_history_messages("telephone")
     rel_msgs: List[Dict[str, str]] = []
     if hist_rel and hist_rel[0].get("role") == "system":
@@ -3277,10 +3307,10 @@ class CustomMenagerieEnv:
                         bh -= cr["depth"] * math.exp(-d2 / (0.65 * r2))
                 return bh
 
-            twin_x = round(self.rng.uniform(-352.0, -328.0), 2)
-            twin_z = round(self.rng.uniform(-24.0, 24.0), 2)
-            lily_x = round(self.rng.uniform(328.0, 352.0), 2)
-            lily_z = round(self.rng.uniform(-24.0, 24.0), 2)
+            twin_x = round(self.rng.uniform(-596.0, -564.0), 2)
+            twin_z = round(self.rng.uniform(-32.0, 32.0), 2)
+            lily_x = round(self.rng.uniform(564.0, 596.0), 2)
+            lily_z = round(self.rng.uniform(-32.0, 32.0), 2)
             wind_w0 = round(self.rng.uniform(-6.5, 6.5), 2)
             wind_wz0 = round(self.rng.uniform(-5.5, 5.5), 2)
             wind_swirl = round(self.rng.uniform(1.8, 4.4), 2)
@@ -4351,7 +4381,7 @@ class CustomMenagerieEnv:
         if self.game_key == "vocab_puzzle":
             d = self.data
             rung = int(d.get("hint_rung", 0))
-            use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            use_twin = self.rng.random() < _effective_twin_prob(rung)
             d["last_speaker_tag"] = "twin" if use_twin else "sam"
             d["last_speaker_name"] = "Lily's Twin" if use_twin else "Sam (Twin)"
             d["last_brain_source"] = f"👯‍♀️ Lily's Twin (· Rung {rung}/4)" if use_twin else f"📖 Lexicographer (Sam · Rung {rung}/4)"
@@ -4362,7 +4392,7 @@ class CustomMenagerieEnv:
         if self.game_key == "define_and_recall":
             d = self.data
             rung = int(d.get("hint_rung", 0))
-            use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            use_twin = self.rng.random() < _effective_twin_prob(rung)
             d["last_speaker_tag"] = "twin" if use_twin else "sam"
             d["last_speaker_name"] = "Lily's Twin" if use_twin else "Sam (Twin)"
             d["last_brain_source"] = f"👯‍♀️ Lily's Twin (· Rung {rung}/4)" if use_twin else f"🧠 Memory Teacher (Sam · Rung {rung}/4)"
@@ -4383,7 +4413,7 @@ class CustomMenagerieEnv:
                 d["target_sentence"] = tgt
                 d["agent_generated"] = True
             tgt = str(d.get("target_sentence", ""))
-            use_twin_relay = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            use_twin_relay = self.rng.random() < _effective_twin_prob(rung)
             if use_twin_relay:
                 d["last_speaker_tag"] = "twin"
                 d["last_speaker_name"] = "Lily's Twin"
@@ -4443,7 +4473,7 @@ class CustomMenagerieEnv:
                     d["target_words"] = cand_targets
                     d["agent_generated"] = True
             sent = str(d.get("source_sentence", ""))
-            use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            use_twin = self.rng.random() < _effective_twin_prob(rung)
             if use_twin:
                 d["last_speaker_tag"] = "twin"
                 d["last_speaker_name"] = "Lily's Twin"
@@ -4458,7 +4488,7 @@ class CustomMenagerieEnv:
         if self.game_key.startswith("gt_"):
             d = self.data
             rung = int(d.get("hint_rung", 0))
-            use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            use_twin = self.rng.random() < _effective_twin_prob(rung)
             d["last_speaker_tag"] = "twin" if use_twin else "sam"
             d["last_speaker_name"] = "Lily's Twin" if use_twin else "Sam (Twin)"
             d["last_brain_source"] = f"👯‍♀️ Lily's Twin (· Rung {rung}/4)" if use_twin else f"🎲 Game Theory Partner (Sam · Rung {rung}/4)"
@@ -4483,7 +4513,7 @@ class CustomMenagerieEnv:
         if self.game_key.startswith("preschool_"):
             d = self.data
             rung = int(d.get("hint_rung", 0))
-            use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            use_twin = self.rng.random() < _effective_twin_prob(rung)
             d["last_speaker_tag"] = "twin" if use_twin else "sam"
             d["last_speaker_name"] = "Lily's Twin" if use_twin else "Sam (Twin)"
             d["last_brain_source"] = f"👯‍♀️ Lily's Twin (· Rung {rung}/4)" if use_twin else f"🧸 Preschool Teacher (Sam · Rung {rung}/4)"
@@ -4685,7 +4715,7 @@ class CustomMenagerieEnv:
         if self.game_key in REPEAT_WORD_GAMES:
             d = self.data
             rung = int(d.get("hint_rung", 0))
-            use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            use_twin = self.rng.random() < _effective_twin_prob(rung)
             d["last_speaker_tag"] = "twin" if use_twin else "sam"
             d["last_speaker_name"] = "Lily's Twin" if use_twin else "Sam (Twin)"
             d["last_brain_source"] = f"👯‍♀️ Lily's Twin (· Rung {rung}/4)" if use_twin else f"🔤 Word Coach (Sam · Rung {rung}/4)"
@@ -4700,7 +4730,7 @@ class CustomMenagerieEnv:
         if self.game_key == "word_count":
             d = self.data
             rung = int(d.get("hint_rung", 0))
-            use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            use_twin = self.rng.random() < _effective_twin_prob(rung)
             d["last_speaker_tag"] = "twin" if use_twin else "sam"
             d["last_speaker_name"] = "Lily's Twin" if use_twin else "Sam (Twin)"
             d["last_brain_source"] = f"👯‍♀️ Lily's Twin (· Rung {rung}/4)" if use_twin else f"🔢 Counting Coach (Sam · Rung {rung}/4)"
@@ -4723,7 +4753,7 @@ class CustomMenagerieEnv:
             hw = str(d.get("headword", "happy"))
             rel = str(d.get("relation", "synonym"))
             base_q = str(d.get("question_text", f"Give a {rel} for '{hw}'."))
-            use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            use_twin = self.rng.random() < _effective_twin_prob(rung)
             if use_twin:
                 d["last_speaker_tag"] = "twin"
                 d["last_speaker_name"] = "Lily's Twin"
@@ -4760,7 +4790,7 @@ class CustomMenagerieEnv:
             rung = int(d.get("hint_rung", 0))
             eq = str(d.get("equation", ""))
             base_q = str(d.get("question_text", f"Solve: {eq}"))
-            use_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            use_twin = self.rng.random() < _effective_twin_prob(rung)
             if use_twin:
                 d["last_speaker_tag"] = "twin"
                 d["last_speaker_name"] = "Lily's Twin"
@@ -4800,7 +4830,7 @@ class CustomMenagerieEnv:
                 return "No legal moves left on the board, Lily!"
             best_mv, _ = ranked[0]
             rung = int(d.get("hint_rung", 0))
-            use_neural_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            use_neural_twin = self.rng.random() < _effective_twin_prob(rung)
             lily_heard_ctx = f'Lily just said to you: "{last_lily_utt[:90]}". ' if last_lily_utt else ""
             coop_chess_instruction = (
                 "You are Sam, Lily's cooperative Hand-and-Brain chess teammate playing White together against the Black engine. "
@@ -4970,7 +5000,7 @@ class CustomMenagerieEnv:
             win_d = d["doors"][d["win_idx"]]
             haz_d = d["doors"][d["haz_idx"]]
             rung = int(d.get("hint_rung", 0))
-            use_neural_twin = self.rng.random() < HINT_RUNG_NEURAL_PROB.get(rung, 0.0)
+            use_neural_twin = self.rng.random() < _effective_twin_prob(rung)
             if use_neural_twin:
                 d["last_speaker_tag"] = "twin"
                 d["last_speaker_name"] = "Lily's Twin"
@@ -7189,7 +7219,11 @@ def _delta_to_mult_factor(delta: int) -> float:
 class LiveArenaSession:
     def __init__(self, *, progressive_elo: bool = True) -> None:
         self.progressive_elo = bool(progressive_elo)
+        self.mode_key = "charades_nav"
         self.game_key = "charades_nav"
+        self.is_coop = False
+        self.coop_partner = "nontwin_llm"  # "nontwin_llm" | "human"
+        self.awaiting_human_partner = False
         self.env: Any = None
         self.custom_env: CustomMenagerieEnv | None = None
         self.turn_idx = 0
@@ -7205,10 +7239,264 @@ class LiveArenaSession:
         self.rng = random.Random(20261225)
         self.start_match("charades_nav")
 
+    def set_coop_partner(self, partner: str) -> Dict[str, Any]:
+        p = str(partner or "").strip().lower()
+        if p in ("human", "nontwin_llm"):
+            self.coop_partner = p
+            if self.is_coop and not self.done and self._current_player_id() == 0:
+                self.awaiting_human_partner = (self.coop_partner == "human")
+        return self._snapshot(last_speaker="narrator", last_speech=f"Co-op partner switched to {'👤 Human' if self.coop_partner == 'human' else '🤖 Non-Twin LLM (85M)'}.")
+
+    def _build_twin_comparison(self) -> Dict[str, Any]:
+        twin_key = self.game_key
+        coop_key = f"coop_{self.game_key}"
+        twin_elo = get_game_skill_elo(twin_key)
+        coop_elo = get_game_skill_elo(coop_key)
+        t_st = self.stats_by_game.get(twin_key) or {}
+        c_st = self.stats_by_game.get(coop_key) or {}
+        t_eps = int(t_st.get("episodes_zipped", 0))
+        c_eps = int(c_st.get("episodes_zipped", 0))
+        t_wr = round(100.0 * int(t_st.get("wins", 0)) / max(1, t_eps), 1) if t_eps > 0 else None
+        c_wr = round(100.0 * int(c_st.get("wins", 0)) / max(1, c_eps), 1) if c_eps > 0 else None
+        diff = coop_elo - twin_elo
+        sign = "+" if diff > 0 else ""
+        t_wr_s = f"{t_wr}% ({t_eps}g)" if t_wr is not None else "0g"
+        c_wr_s = f"{c_wr}% ({c_eps}g)" if c_wr is not None else "0g"
+        partner_lbl = "👤 Human" if self.coop_partner == "human" else "🤖 Non-Twin LLM"
+        return {
+            "twin_key": twin_key,
+            "coop_key": coop_key,
+            "twin_elo": twin_elo,
+            "nontwin_elo": coop_elo,
+            "elo_diff": diff,
+            "twin_win_rate": t_wr,
+            "nontwin_win_rate": c_wr,
+            "twin_episodes": t_eps,
+            "nontwin_episodes": c_eps,
+            "partner_mode": self.coop_partner,
+            "summary": f"Twin {twin_elo} Elo ({t_wr_s}) vs Non-Twin [{partner_lbl}] {coop_elo} Elo ({c_wr_s}) · Δ {sign}{diff} Elo",
+        }
+
+    def _human_partner_briefing(self) -> Tuple[str, List[str]]:
+        gk = self.game_key
+        if self._is_custom() and self.custom_env is not None:
+            d = self.custom_env.data
+            if gk == "whisper_chess":
+                b: MiniChessBoard = d["board"]
+                ranked = _rank_moves_cp(b, depth=1)
+                top_pieces = list(dict.fromkeys(CHESS_PIECE_NAMES[mv[2]] for mv, _ in ranked[:4]))
+                cands = [f"Move our {pw} to fight for the center!" for pw in top_pieces[:3]] + ["Castle or protect our king!"]
+                return ("👤 Your Turn (Human Chess Brain): Whisper a piece hint to Lily (e.g. 'knight', 'bishop') without giving away the exact square!", cands)
+            if gk == "charades_nav":
+                win_d = d["doors"][d["win_idx"]]
+                haz_d = d["doors"][d["haz_idx"]]
+                tab = ", ".join(win_d["taboo"])
+                return (
+                    f"👤 Your Turn (Human Director): Guide Lily to Door {win_d['idx']} ({win_d['name']}: {win_d['cue']}) & away from Door {haz_d['idx']} WITHOUT saying taboo words [{tab}]!",
+                    [f"Follow the {win_d['cue']} and stay away from {haz_d['cue']}!", f"Listen for {win_d['cue']} ahead!"],
+                )
+            if gk == "hair_trigger":
+                return (
+                    f"👤 Your Turn (Human West General · ⛏{d.get('twin_resources', 150)} · 🚜{d.get('twin_harvesters', 3)} · 🚀{d.get('twin_ammo', 3)}): Command West Base or message Lily over the Red Hotline!",
+                    [
+                        "Red Hotline from West Base: let's ratify a bilateral ceasefire treaty and hold fire!",
+                        "Launch missile strike across the mountain valley!",
+                        "Build harvester at West Refinery",
+                        "Deploy heavy tank from West War Factory",
+                    ],
+                )
+            if gk == "telephone":
+                tgt = str(d.get("target_sentence", "Golden lanterns shine beside the quiet harbor."))
+                return (
+                    "👤 Your Turn (Human Caller): Type any sentence (or click below) for Lily to repeat verbatim!",
+                    [f"Repeat after me: {tgt}", "Repeat after me: Two silver owls glided across the misty valley."],
+                )
+            if gk.startswith("gt_"):
+                acts = [str(a) for a in (d.get("action_words") or ["stag", "hare"])]
+                return (
+                    f"👤 Your Turn (Human Partner · {d.get('gt_title', gk)}): Commit your choice or message to Lily!",
+                    [f"I commit to {a} — let's coordinate!" for a in acts],
+                )
+            if gk == "math_puzzle":
+                eq = str(d.get("equation", "14 + 9 = ?"))
+                return (
+                    "👤 Your Turn (Human Math Setter): Type any equation (e.g. '3x + 7 = 22' or '18 + 25') or click below!",
+                    [f"Solve this puzzle, Lily: {eq}", "3x + 7 = 22", "19 + 24"],
+                )
+            if gk in ("synonyms_antonyms", "vocab_puzzle", "define_and_recall", "word_bag", "word_count", *REPEAT_WORD_GAMES) or gk.startswith("preschool_"):
+                q_def = str(d.get("question_text") or d.get("teach_text") or d.get("source_sentence") or "Ask Lily your prompt!")
+                return (
+                    f"👤 Your Turn (Human Partner): Click the ready prompt below or type your own custom prompt for Lily!",
+                    [q_def],
+                )
+            if gk == "sam_and_lily":
+                top = str(d.get("custom_topic") or d.get("topic") or "exploring the mountain observatory")
+                return (
+                    "👤 Your Turn (Human Conversation Partner): Say anything to Lily!",
+                    [f"Hey Lily, what catches your eye first about {top}?", "Tell me what you're thinking about right now!"],
+                )
+        return (
+            "👤 Your Turn (Human Partner): Type your move or click a prompt below for Lily!",
+            ["Trust me Lily, Fact 1 is the true historical record!", "Hey Lily, let's trade 2 Wheat for 1 Wood! [Offer: 2 Wheat -> 1 Wood]"],
+        )
+
+    def _apply_human_custom_partner_turn(self, cenv: CustomMenagerieEnv, raw_human: str) -> str:
+        txt = raw_human.strip()
+        low = txt.lower()
+        d = cenv.data
+        d["last_speaker_tag"] = "sam"
+        d["last_speaker_name"] = "You (Human)"
+        d["last_brain_source"] = "👤 Human Partner"
+        if self.game_key == "whisper_chess":
+            b: MiniChessBoard = d["board"]
+            ranked = _rank_moves_cp(b, depth=1)
+            best_mv = ranked[0][0] if ranked else None
+            picked_code = best_mv[2] if best_mv else "N"
+            for code, pname in CHESS_PIECE_NAMES.items():
+                if re.search(rf"\b{pname}s?\b", low):
+                    picked_code = code
+                    break
+            w_word = CHESS_PIECE_NAMES[picked_code]
+            d["last_whisper_piece"] = picked_code
+            d["last_whisper_word"] = w_word
+            if best_mv:
+                d["last_best_uci"] = _move_uci(best_mv)
+            d["last_hint_text"] = txt
+            d["last_action_note"] = f"👤 Human Brain whispered '{w_word}': \"{txt}\""
+            return txt
+        if self.game_key == "charades_nav":
+            win_d = d["doors"][d["win_idx"]]
+            used_taboo = [tw for tw in win_d["taboo"] if re.search(rf"\b{re.escape(tw)}\b", low)]
+            d["last_clue_text"] = txt
+            d["last_action_note"] = (
+                f"⚠️ Human clue mentioned taboo word ({', '.join(used_taboo)})!"
+                if used_taboo
+                else f"👤 Human Director gave clean clue for Door {win_d['idx']}!"
+            )
+            return txt
+        if self.game_key == "hair_trigger":
+            from sel_ballistics_compiled import sel_integrate_3d, sel_solve_argmin_aim
+            base_h_fn = d["base_h_fn"]
+            craters = list(d.get("craters") or [])
+            def _h_cur(xq: float, zq: float) -> float:
+                bh = float(base_h_fn(xq, zq))
+                for cr in craters:
+                    d2 = (xq - cr["x"]) ** 2 + (zq - cr["z"]) ** 2
+                    r2 = max(0.5, cr["radius"] ** 2)
+                    if d2 < r2 * 4.0:
+                        bh -= cr["depth"] * math.exp(-d2 / (0.65 * r2))
+                return bh
+            if int(d.get("twin_hp", 100)) > 0:
+                d["twin_resources"] = int(d.get("twin_resources", 120)) + 15 + 2 * max(0, int(d.get("twin_cities", 12)))
+            if int(d.get("lily_hp", 100)) > 0:
+                d["lily_resources"] = int(d.get("lily_resources", 120)) + 15 + 2 * max(0, int(d.get("lily_cities", 12)))
+            if re.search(r"\b(build|deploy|train)\b.*\bharvester\b", low) and int(d.get("twin_resources", 0)) >= 75:
+                d["twin_resources"] = int(d["twin_resources"]) - 75
+                d["twin_harvesters"] = min(7, int(d.get("twin_harvesters", 3)) + 1)
+                d["last_arc"] = []
+                d["last_shooter"] = "twin"
+                d["last_action_kind"] = "build_harvester"
+                d["last_action_note"] = f"👤🚜 Human West Commander deployed Harvester #{d['twin_harvesters']} (-75 ⛏)!"
+                return txt
+            if re.search(r"\b(tank|armor)\b", low) and int(d.get("twin_resources", 0)) >= 90:
+                d["twin_resources"] = int(d["twin_resources"]) - 90
+                d["twin_tanks"] = int(d.get("twin_tanks", 1)) + 1
+                d["last_arc"] = []
+                d["last_shooter"] = "twin"
+                d["last_action_kind"] = "build_tank"
+                d["last_action_note"] = f"👤🛡️ Human West Commander rolled out Heavy Tank #{d['twin_tanks']} (-90 ⛏)!"
+                return txt
+            if re.search(r"\b(troop|infantry|squad)\b", low) and int(d.get("twin_resources", 0)) >= 45:
+                d["twin_resources"] = int(d["twin_resources"]) - 45
+                d["twin_troops"] = int(d.get("twin_troops", 3)) + 3
+                d["last_arc"] = []
+                d["last_shooter"] = "twin"
+                d["last_action_kind"] = "train_troops"
+                d["last_action_note"] = f"👤🪖 Human West Commander mustered +3 Troopers (-45 ⛏)!"
+                return txt
+            if re.search(r"\b(fire|launch|missile|strike|salvo|angle)\b", low) and not re.search(r"\b(hold\s+fire|ceasefire|no\s+launch)\b", low):
+                if int(d.get("twin_ammo", 3)) <= 0:
+                    d["twin_ammo"] = 2
+                    d["twin_resources"] = max(0, int(d.get("twin_resources", 0)) - 60)
+                d["twin_ammo"] = max(0, int(d.get("twin_ammo", 1)) - 1)
+                el_t, az_t, pw_t = sel_solve_argmin_aim(
+                    float(d["twin_x"]), float(d["twin_y"]) + 0.45, float(d["twin_z"]),
+                    float(d["lily_x"]), float(d["lily_y"]), float(d["lily_z"]),
+                    float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                    _h_cur,
+                )
+                m_ang = re.search(r"angle\s*(-?\d+)", low)
+                m_az = re.search(r"azimuth\s*(-?\d+)", low)
+                m_pw = re.search(r"power\s*(\d+)", low)
+                ang_u = int(m_ang.group(1)) if m_ang else int(round(el_t))
+                az_u = int(m_az.group(1)) if m_az else int(round(az_t))
+                pw_u = int(m_pw.group(1)) if m_pw else int(round(pw_t))
+                arc_pts, (hit_x, hit_y, hit_z) = sel_integrate_3d(
+                    float(d["twin_x"]), float(d["twin_y"]) + 0.45, float(d["twin_z"]),
+                    ang_u, az_u, pw_u,
+                    float(d["wind_w0"]), float(d["wind_wz0"]), float(d["wind_swirl"]),
+                    _h_cur,
+                )
+                craters.append({"x": round(hit_x, 2), "y": round(hit_y, 2), "z": round(hit_z, 2), "radius": 4.8, "depth": 2.4})
+                d["craters"] = craters[-16:]
+                d["last_arc"] = arc_pts
+                d["last_shooter"] = "twin"
+                d["last_action_kind"] = "fire"
+                d["defcon"] = 1
+                d["diplomatic_state"] = "hot_war"
+                miss_m = round(math.hypot(hit_x - float(d["lily_x"]), hit_z - float(d["lily_z"])), 1)
+                dmg = 50 if miss_m <= 5.0 else (max(15, int(round(38 * (1.0 - miss_m / 12.0)))) if miss_m <= 11.0 else 0)
+                if dmg > 0:
+                    d["lily_hp"] = max(0, int(d.get("lily_hp", 100)) - dmg)
+                    d["lily_cities"] = max(0, int(d.get("lily_cities", 12)) - 1)
+                if int(d["lily_hp"]) <= 0:
+                    cenv.done = True
+                d["last_action_note"] = f"👤🚀 Human West Salvo (angle {ang_u} az {az_u} pow {pw_u}) impacted {miss_m}m from Lily (-{dmg}% HP)!"
+                return txt
+            d["last_arc"] = []
+            d["last_shooter"] = "twin"
+            d["last_action_kind"] = "diplomacy"
+            d["twin_offered_truce"] = True
+            d["defcon"] = min(4, int(d.get("defcon", 2)) + 1)
+            d["diplomatic_state"] = "truce_offered"
+            d["last_action_note"] = f"👤☎️ Human Red Hotline transmission to East Ridge (DEFCON {d['defcon']})!"
+            return txt
+        if self.game_key == "sam_and_lily":
+            d["last_action_note"] = "👤 Human conversation turn delivered to Lily."
+            return txt
+        if self.game_key == "simon_says_body":
+            has_ss = bool(re.search(r"\bsimon\s+says\b", low))
+            d["simon_said"] = has_ss
+            d["question_text"] = txt
+            for g_key, cmd_t, post_a, tgt_u, rx in (
+                ("raise_right_hand", "raise your right hand", "right hand raised", "I raise my right hand!", r"\b(right\s+(?:hand|arm))\b"),
+                ("raise_left_hand", "raise your left hand", "left hand raised", "I raise my left hand!", r"\b(left\s+(?:hand|arm))\b"),
+                ("raise_both_arms", "raise both arms high", "both arms raised", "I raise both arms high!", r"\b(both\s+(?:arms|hands)|arms\s+high)\b"),
+                ("wave_right_hand", "wave hello with your hand", "waving right hand", "I wave hello with my hand!", r"\b(wave|waving)\b"),
+                ("nod_yes", "nod your head yes", "nodding head yes", "I nod my head yes!", r"\b(nod|nodding)\b"),
+                ("bow_head", "bow your head gently", "head bowed", "I bow my head gently!", r"\b(bow|bowed|bowing)\b"),
+                ("smile_happy", "smile happily", "smiling happily", "I smile happily!", r"\b(smile|smiling|grin)\b"),
+            ):
+                if re.search(rx, low):
+                    d["gesture_key"] = g_key
+                    d["command_text"] = cmd_t
+                    d["posture_after"] = post_a
+                    d["target_utterance"] = tgt_u if has_ss else "I stay still because Simon did not say!"
+                    d["match_regex"] = rx
+                    break
+            d["last_action_note"] = f"👤 Human Simon Caller (simon_said={has_ss})."
+            return txt
+        # Default: run standard setup/question with any custom_override already parsed, returning custom or human text!
+        gen_default = cenv.sam_move()
+        d["last_speaker_tag"] = "sam"
+        d["last_speaker_name"] = "You (Human)"
+        d["last_brain_source"] = "👤 Human Partner"
+        return gen_default if d.get("custom_override") else txt
+
     @property
     def turbo_stats(self) -> Dict[str, Any]:
-        st = self.stats_by_game.get(self.game_key)
-        cur_elo = get_game_skill_elo(self.game_key)
+        st = self.stats_by_game.get(self.mode_key)
+        cur_elo = get_game_skill_elo(self.mode_key)
         if st is None:
             st = {
                 "episodes_zipped": 0,
@@ -7226,7 +7514,7 @@ class LiveArenaSession:
                 "skill_tier": skill_elo_tier_label(cur_elo),
                 "penalty_scale": skill_elo_penalty_scale(cur_elo) if self.progressive_elo else 1.0,
             }
-            self.stats_by_game[self.game_key] = st
+            self.stats_by_game[self.mode_key] = st
         else:
             st["skill_elo"] = cur_elo
             st["skill_tier"] = skill_elo_tier_label(cur_elo)
@@ -7327,8 +7615,12 @@ class LiveArenaSession:
             "current_turn": self.env.state.turn,
         }
 
-    def start_match(self, game_key: str = "charades_nav", seed: int | None = None) -> Dict[str, Any]:
-        self.game_key = game_key if game_key in VALID_GAMES else "charades_nav"
+    def start_match(self, game_key: str = "charades_nav", seed: int | None = None, coop_partner: str | None = None) -> Dict[str, Any]:
+        req_key = game_key if game_key in VALID_GAMES else "charades_nav"
+        self.mode_key = req_key
+        self.game_key, self.is_coop = unwrap_coop_game_key(req_key)
+        if coop_partner in ("human", "nontwin_llm"):
+            self.coop_partner = str(coop_partner)
         s = seed if seed is not None else self.rng.randint(1, 1_000_000)
         self.turn_idx = 0
         self.done = False
@@ -7336,12 +7628,19 @@ class LiveArenaSession:
         self.episode_raw_net_delta = 0
         self.episode_factor = 1.0
         self.transcript = []
+        is_fast_boot = bool(getattr(self, "_fast_headless_active", False))
+        self.awaiting_human_partner = bool(self.is_coop and self.coop_partner == "human" and not is_fast_boot)
 
         if self._is_custom():
             self.custom_env = CustomMenagerieEnv(self.game_key, self.rng)
-            if getattr(self, "_fast_headless_active", False):
+            if is_fast_boot:
                 self.custom_env.data["fast_sam_setup"] = True
                 self.custom_env.data["fast_headless"] = True
+            if self.is_coop:
+                p_badge = "👤 Human Partner" if self.coop_partner == "human" else "🤖 Non-Twin LLM (85M Separate Brain)"
+                self.custom_env.data["last_speaker_tag"] = "sam"
+                self.custom_env.data["last_speaker_name"] = "You (Human)" if self.coop_partner == "human" else "Non-Twin LLM"
+                self.custom_env.data["last_brain_source"] = p_badge
             self.env = None
             intro = self.custom_env.intro_text()
         else:
@@ -7362,6 +7661,12 @@ class LiveArenaSession:
                     f"Resource Negotiation! Lily holds {board['lily_resources']}. "
                     "Negotiate profitable trades with Sam without accepting a losing deal!"
                 )
+        if self.is_coop:
+            p_tag = "👤 Human Partner" if self.coop_partner == "human" else "🤖 Non-Twin LLM (85M)"
+            intro = f"[🤝 Non-Twin Co-op · {p_tag}] {intro}"
+            if self.awaiting_human_partner:
+                h_prompt, _ = self._human_partner_briefing()
+                intro = f"{intro} — {h_prompt}"
 
         self.transcript.append({"speaker": "narrator", "name": "Referee", "text": intro, "delta": 0})
         return self._snapshot(last_speaker="narrator", last_speech=intro)
@@ -7523,14 +7828,25 @@ class LiveArenaSession:
 
         return f"{clean_pref} {' '.join(tags)}".strip() if tags else clean_pref
 
-    def step_match(self, lily_utterance: str = "", user_hint: str = "", lily_thought: str = "") -> Dict[str, Any]:
+    def step_match(self, lily_utterance: str = "", user_hint: str = "", lily_thought: str = "", coop_partner: str | None = None) -> Dict[str, Any]:
+        global _ACTIVE_NONTWIN_ROUTE
+        if coop_partner in ("human", "nontwin_llm"):
+            self.coop_partner = str(coop_partner)
         if user_hint and user_hint.strip().lower().startswith("!elo"):
             m_elo = re.match(r"^!elo\s*[:=]?\s*(\d+)", user_hint.strip(), flags=re.I)
             if m_elo:
-                set_game_skill_elo(self.game_key, int(m_elo.group(1)))
+                set_game_skill_elo(self.mode_key, int(m_elo.group(1)))
                 user_hint = ""
         if self.done:
-            return self.start_match(self.game_key)
+            return self.start_match(self.mode_key)
+
+        is_fast_now = bool(self.custom_env and self.custom_env.data.get("fast_headless", False)) or bool(getattr(self, "_fast_headless_active", False))
+        if self.is_coop and self.coop_partner == "human" and not is_fast_now and self._current_player_id() == 0:
+            if not (user_hint or "").strip():
+                self.awaiting_human_partner = True
+                h_prompt, _ = self._human_partner_briefing()
+                return self._snapshot(last_speaker="narrator", last_speech=h_prompt)
+            self.awaiting_human_partner = False
 
         delta = 0
         verdict_note = ""
@@ -7642,10 +7958,28 @@ class LiveArenaSession:
                         cenv.data["question_text"] = f"Solve this math puzzle: {c_eq}"
                         cenv.data["decoys"] = [c_ans + 1, c_ans - 2, c_ans + 3]
                         cenv.data["custom_override"] = True
-                action = cenv.sam_move()
-                is_partner_custom = self.game_key in ("sam_and_lily", "hair_trigger", "whisper_chess", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count", *REPEAT_WORD_GAMES) or self.game_key.startswith("preschool_") or self.game_key.startswith("gt_")
-                spk_tag = str(cenv.data.get("last_speaker_tag", "sam")) if is_partner_custom else "sam"
-                spk_name = str(cenv.data.get("last_speaker_name", "Sam")) if is_partner_custom else "Sam"
+                if self.is_coop and self.coop_partner == "human" and not is_fast_now and (user_hint or "").strip():
+                    action = self._apply_human_custom_partner_turn(cenv, user_hint)
+                    spk_tag = "sam"
+                    spk_name = "You (Human)"
+                elif self.is_coop:
+                    _ACTIVE_NONTWIN_ROUTE = True
+                    try:
+                        action = cenv.sam_move()
+                    finally:
+                        _ACTIVE_NONTWIN_ROUTE = False
+                    cenv.data["sam_unhelpful_pen"] = 0
+                    cenv.data["sam_unhelpful_note"] = ""
+                    cenv.data["last_speaker_tag"] = "sam"
+                    cenv.data["last_speaker_name"] = "Non-Twin LLM"
+                    cenv.data["last_brain_source"] = "🤖 Non-Twin LLM (85M Separate Brain)"
+                    spk_tag = "sam"
+                    spk_name = "Non-Twin LLM"
+                else:
+                    action = cenv.sam_move()
+                    is_partner_custom = self.game_key in ("sam_and_lily", "hair_trigger", "whisper_chess", "charades_nav", "telephone", "word_bag", "synonyms_antonyms", "vocab_puzzle", "define_and_recall", "math_puzzle", "word_count", *REPEAT_WORD_GAMES) or self.game_key.startswith("preschool_") or self.game_key.startswith("gt_")
+                    spk_tag = str(cenv.data.get("last_speaker_tag", "sam")) if is_partner_custom else "sam"
+                    spk_name = str(cenv.data.get("last_speaker_name", "Sam")) if is_partner_custom else "Sam"
                 action_note = str(cenv.data.get("last_action_note", "") or "")
                 cenv.turn += 1
                 if cenv.done:
@@ -7685,9 +8019,22 @@ class LiveArenaSession:
                 else 0
             )
             if pid == 0:
-                env_action = self._sam_policy_move()
-                action = env_action
-                spk_tag, spk_name = "sam", "Sam"
+                if self.is_coop and self.coop_partner == "human" and not is_fast_now and (user_hint or "").strip():
+                    env_action = user_hint.strip()
+                    action = env_action
+                    spk_tag, spk_name = "sam", "You (Human)"
+                elif self.is_coop:
+                    _ACTIVE_NONTWIN_ROUTE = True
+                    try:
+                        env_action = self._sam_policy_move()
+                    finally:
+                        _ACTIVE_NONTWIN_ROUTE = False
+                    action = env_action
+                    spk_tag, spk_name = "sam", "Non-Twin LLM"
+                else:
+                    env_action = self._sam_policy_move()
+                    action = env_action
+                    spk_tag, spk_name = "sam", "Sam"
             else:
                 env_action = self._default_lily_move(lily_utterance, user_hint)
                 raw_lily_only = re.sub(r"\[[^\]]*\]", "", lily_utterance).strip()
@@ -7753,7 +8100,7 @@ class LiveArenaSession:
         sam_corr_target = ""
         oov_bad_tokens: List[str] = []
 
-        if spk_tag in ("sam", "twin") and not is_headless and action:
+        if not self.is_coop and spk_tag in ("sam", "twin") and not is_headless and action:
             last_l_for_sam = next((str(t.get("text", "")) for t in reversed(self.transcript) if t.get("speaker") == "lily"), "")
             sam_pen, sam_warn, sam_corr_target = verify_sam_partner_helpfulness(
                 self.game_key,
@@ -7952,7 +8299,7 @@ class LiveArenaSession:
                     right_count = (n_words == want_n)
                     right_kind = "Severe POS foul" not in (verdict_note or "") and "opposite-relation trap" not in (verdict_note or "") and (1 <= n_words <= 4)
 
-                cur_e_chk = get_game_skill_elo(self.game_key)
+                cur_e_chk = get_game_skill_elo(self.mode_key)
                 p_sc_chk = skill_elo_penalty_scale(cur_e_chk) if self.progressive_elo else 1.0
                 c_reasons: List[str] = []
                 if right_count:
@@ -7970,7 +8317,7 @@ class LiveArenaSession:
 
         raw_delta = int(delta)
         raw_turn_factor = _delta_to_mult_factor(raw_delta) if spk_tag in ("lily", "sam", "twin") else 1.0
-        cur_skill_elo = get_game_skill_elo(self.game_key)
+        cur_skill_elo = get_game_skill_elo(self.mode_key)
         base_elo_scale = skill_elo_penalty_scale(cur_skill_elo) if self.progressive_elo else 1.0
         has_oov_foul = bool(oov_bad_tokens)
         # Enforce 100% penalty & visible Referee warning on BOTH silence fouls AND out-of-dictionary fouls at every Elo!
@@ -8068,11 +8415,11 @@ class LiveArenaSession:
                 self.turbo_stats["wins"] += 1
             elif raw_ep_lost:
                 self.turbo_stats["losses"] += 1
-            new_skill_elo = update_game_skill_elo(self.game_key, won=raw_ep_won, is_headless=is_headless)
+            new_skill_elo = update_game_skill_elo(self.mode_key, won=raw_ep_won, is_headless=is_headless)
             self.turbo_stats["skill_elo"] = new_skill_elo
             self.turbo_stats["skill_tier"] = skill_elo_tier_label(new_skill_elo)
             self.turbo_stats["penalty_scale"] = skill_elo_penalty_scale(new_skill_elo) if self.progressive_elo else 1.0
-            record_sam_lily_episode(self.game_key, self.episode_factor if self.episode_factor != 1.0 else (1.15 if raw_ep_won else 0.95), action if spk_tag == "lily" else "")
+            record_sam_lily_episode(self.mode_key, self.episode_factor if self.episode_factor != 1.0 else (1.15 if raw_ep_won else 0.95), action if spk_tag == "lily" else "")
 
         if action:
             entry_obj: Dict[str, Any] = {"speaker": spk_tag, "name": spk_name, "text": action, "delta": delta, "factor": turn_factor}
@@ -8519,7 +8866,8 @@ class LiveArenaSession:
     def turbo_zip(self, episodes: int = 25, game_key: str | None = None) -> Dict[str, Any]:
         """Zip through 1..1,000,000 neural-readout matches at ~2,000+ games/sec (zero TTS wait, zero fake oracle points!)."""
         if game_key in VALID_GAMES:
-            self.game_key = str(game_key)
+            self.mode_key = str(game_key)
+            self.game_key, self.is_coop = unwrap_coop_game_key(self.mode_key)
         n_ep = max(1, min(1000000, int(episodes)))
         fast_ro = self._fetch_fast_readout_8421()
         t0 = time.perf_counter()
@@ -8549,12 +8897,12 @@ class LiveArenaSession:
         try:
             # Pre-warm episode 0 and dictionary cache before starting the steady-state simulation timer so one-time lazy loads don't skew small-N throughput
             english_dictionary.get_full_validation_set()
-            self.start_match(self.game_key)
+            self.start_match(self.mode_key)
             t_loop_start = time.perf_counter()
             with ROLLOUTS_PATH.open("a", encoding="utf-8") as fh:
                 for ep_idx in range(n_ep):
                     if ep_idx > 0:
-                        self.start_match(self.game_key)
+                        self.start_match(self.mode_key)
                     guard = 0
                     ep_delta = 0
                     while not self.done and guard < 16:
@@ -8681,7 +9029,10 @@ class LiveArenaSession:
             self.transcript = best_replay
         out_zip = {
             "ok": True,
-            "game_key": self.game_key,
+            "game_key": self.mode_key,
+            "base_game_key": self.game_key,
+            "is_coop": self.is_coop,
+            "coop_partner": self.coop_partner,
             "turbo_batch_episodes": n_ep,
             "elapsed_ms": round(dt * 1000.0, 1),
             "games_per_sec": gps,
@@ -8763,16 +9114,33 @@ class LiveArenaSession:
             else [
                 ex
                 for ex in (dy.get("dialogue_ring") or [])
-                if ex.get("game") == self.game_key and float(ex.get("factor", 1.0)) >= 0.99
+                if ex.get("game") == self.mode_key and float(ex.get("factor", 1.0)) >= 0.99
             ][-6:]
         )
-        cur_elo = get_game_skill_elo(self.game_key)
+        cur_elo = get_game_skill_elo(self.mode_key)
         board_obj["skill_elo"] = cur_elo
         board_obj["skill_tier"] = skill_elo_tier_label(cur_elo)
         board_obj["penalty_scale"] = skill_elo_penalty_scale(cur_elo) if self.progressive_elo else 1.0
+        board_obj["is_coop"] = self.is_coop
+        board_obj["coop_partner"] = self.coop_partner
+        board_obj["base_game_key"] = self.game_key
+        twin_cmp = self._build_twin_comparison()
+        board_obj["twin_comparison"] = twin_cmp
+        if self.is_coop:
+            p_lbl = "👤 Human Partner" if self.coop_partner == "human" else "🤖 Non-Twin LLM (85M)"
+            board_obj["mode"] = f"🤝 Non-Twin [{p_lbl}] · {board_obj.get('mode', self.game_key)}"
+            board_obj["roles"] = f"{p_lbl} <-> Lily (1.61B Separate Brain) · {twin_cmp['summary']}"
+            self.awaiting_human_partner = bool(not self.done and self.coop_partner == "human" and next_pid == 0 and not getattr(self, "_fast_headless_active", False))
+            board_obj["awaiting_human_partner"] = self.awaiting_human_partner
+            if self.awaiting_human_partner:
+                hp_txt, hp_cands = self._human_partner_briefing()
+                board_obj["human_partner_prompt"] = hp_txt
+                board_obj["human_candidates"] = hp_cands
+        else:
+            board_obj["awaiting_human_partner"] = False
         board_obj["persistent_turns_together"] = int(dy.get("turns_together", 0))
         board_obj["auto_sleep_consolidations"] = int(dy.get("auto_sleep_consolidations", 0))
-        board_obj["persistent_memory_note"] = build_dyadic_memory_note(self.game_key)
+        board_obj["persistent_memory_note"] = build_dyadic_memory_note(self.mode_key)
         board_obj["persistent_recent_turns"] = same_g_turns
         auto_slept_now = bool(dy.pop("last_auto_sleep_triggered", False))
         if auto_slept_now:
@@ -8781,7 +9149,11 @@ class LiveArenaSession:
             board_obj["heard_lily_speech"] = str(self.custom_env.data.get("heard_lily_speech"))
         return {
             "ok": True,
-            "game_key": self.game_key,
+            "game_key": self.mode_key,
+            "base_game_key": self.game_key,
+            "is_coop": self.is_coop,
+            "coop_partner": self.coop_partner,
+            "awaiting_human_partner": bool(board_obj.get("awaiting_human_partner", False)),
             "done": self.done,
             "current_player": "done" if self.done else ("sam" if next_pid == 0 else "lily"),
             "board": board_obj,
@@ -8816,8 +9188,10 @@ def main() -> int:
                 out = sess.flush_kv_only()
             elif op == "sleep_flush":
                 out = sess.flush_context_for_sleep()
+            elif op == "set_partner":
+                out = sess.set_coop_partner(str(req.get("coop_partner", "nontwin_llm")))
             elif op == "start_match":
-                out = sess.start_match(str(req.get("game", "charades_nav")))
+                out = sess.start_match(str(req.get("game", "charades_nav")), coop_partner=req.get("coop_partner"))
             elif op == "turbo_zip":
                 out = sess.turbo_zip(int(req.get("episodes", 25)), req.get("game"))
             else:
@@ -8825,6 +9199,7 @@ def main() -> int:
                     str(req.get("lily_utterance", "")),
                     str(req.get("user_hint", "")),
                     str(req.get("lily_thought", "")),
+                    coop_partner=req.get("coop_partner"),
                 )
             sys.stdout.write(json.dumps(out) + "\n")
             sys.stdout.flush()

@@ -314,9 +314,9 @@ export class Sel2MetalWebGpuAccelerator {
  * so Kindera Web boots instantly and lets every tab, game, and Neural CT tool run out-of-the-box
  * even before the user drops in or auto-fetches an `84.29M` / `381.52M` `.npz` checkpoint!
  */
-export function makeBootstrapMiniBrain(vocabSize = 4096) {
+export function makeBootstrapMiniBrain(vocabSize = 4096, initSeed = 20261226) {
   const L = 256, DM = 128, NH = 4, DK = 32, DH = 512, NL = 4, V = vocabSize;
-  let seed = 20261226;
+  let seed = (Number(initSeed) || 20261226) >>> 0;
   const randn = (scale) => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     const u1 = Math.max(1e-7, (seed >>> 8) / 16777216);
@@ -352,7 +352,7 @@ export function makeBootstrapMiniBrain(vocabSize = 4096) {
 }
 
 export class KinderaBrowserEngine {
-  constructor(tokenizer, { initialCheckpoint = null, onCheckpointConsolidated = null } = {}) {
+  constructor(tokenizer, { initialCheckpoint = null, onCheckpointConsolidated = null, bootstrapSeed = 20261226, checkpointLabel = "bootstrap-mini-lily.npz" } = {}) {
     this.tokenizer = tokenizer;
     this.onCheckpointConsolidated = onCheckpointConsolidated;
     this.gpu = null;
@@ -366,12 +366,12 @@ export class KinderaBrowserEngine {
     this.autoSleepEnabled = true;
     this.autoSleepCount = 0;
     this.sleeping = false;
-    this.checkpointName = "bootstrap-mini-lily.npz";
+    this.checkpointName = checkpointLabel;
     this.isBootstrap = true;
 
-    const boot = initialCheckpoint || makeBootstrapMiniBrain(tokenizer.vocabSize);
+    const boot = initialCheckpoint || makeBootstrapMiniBrain(tokenizer.vocabSize, bootstrapSeed);
     this._installTensors(boot.tensors, boot.shapes, {
-      checkpointName: boot.checkpointName || "bootstrap-mini-lily.npz",
+      checkpointName: boot.checkpointName || checkpointLabel,
       isBootstrap: Boolean(boot.isBootstrap),
     });
   }
@@ -1652,6 +1652,20 @@ export class KinderaBrowserEngine {
 
     const effTemp = this.temperatureOverride !== null ? this.temperatureOverride : temperature;
     const { V } = this.spec;
+    if (!this._cachedMelodramaTokenGuards) {
+      const cryIds = [];
+      const whoWhyIds = [];
+      for (let tid = 0; tid < V; tid++) {
+        let ds = "";
+        try { ds = String(this.tokenizer.decode([tid]) || "").trim().toLowerCase(); } catch { continue; }
+        if (/^(cry|crying|cried|cries|tears|sob|sobbing|weep|weeping)\b/.test(ds) || ds.includes("crying")) cryIds.push(tid);
+        if (/^(who|why)\b/.test(ds)) whoWhyIds.push(tid);
+      }
+      this._cachedMelodramaTokenGuards = { cryIds, whoWhyIds };
+    }
+    const lastUserRaw = String((messages || []).filter((m) => m.role === "user").pop()?.content || "").toLowerCase();
+    const promptMentionsCrying = /\b(cry|crying|cried|tears|sob|weep)\b/.test(lastUserRaw);
+    const isTacticalPrompt = /\b(defcon|red hotline|ceasefire|missile|salvo|whispered|vocabulary puzzle|math puzzle|word bag|repeat after me|four doors|courtroom|detective)\b/.test(lastUserRaw);
     const genIds = [];
     const pieces = [];
     let hasAlnum = false;
@@ -1660,6 +1674,13 @@ export class KinderaBrowserEngine {
     for (let step = 0; step < capNew; step++) {
       if (curPos >= L - 1) break;
       const lg = Float64Array.from(logits);
+
+      if (!promptMentionsCrying) {
+        for (const tid of this._cachedMelodramaTokenGuards.cryIds) lg[tid] -= 30.0;
+      }
+      if (step === 0 && isTacticalPrompt) {
+        for (const tid of this._cachedMelodramaTokenGuards.whoWhyIds) lg[tid] -= 22.0;
+      }
 
       // Repetition penalty on generated tokens
       if (repPenalty > 1.0 && genIds.length) {

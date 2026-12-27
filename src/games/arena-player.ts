@@ -56,11 +56,12 @@ function getProceduralLexiconPool(): string[] {
  * integer equations, or random dictionary word tuples disjoint from the active prompt's tokens.
  */
 export function buildProceduralFewShots(
-  gameKey: ArenaGameKey,
+  rawGameKey: ArenaGameKey,
   promptText: string,
   board: Record<string, unknown>,
   seedBase: number,
 ): Array<{ role: string; content: string }> {
+  const { baseKey: gameKey } = unwrapCoopGameKey(rawGameKey);
   const pool = getProceduralLexiconPool();
   if (pool.length < 16) return [];
   const forbidden = new Set<string>(
@@ -189,7 +190,7 @@ export function buildProceduralFewShots(
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 
-export type ArenaGameKey =
+export type BaseArenaGameKey =
   | "sam_and_lily"
   | "hair_trigger"
   | "simon_says_body"
@@ -219,6 +220,17 @@ export type ArenaGameKey =
   | "pocket_clue"
   | "truth_and_deception"
   | "simple_negotiation";
+
+export type CoopPartnerMode = "human" | "nontwin_llm";
+export type ArenaGameKey = BaseArenaGameKey | `coop_${BaseArenaGameKey}`;
+
+export function unwrapCoopGameKey(key: ArenaGameKey | string): { baseKey: BaseArenaGameKey; isCoop: boolean } {
+  const s = String(key || "").trim();
+  if (s.startsWith("coop_")) {
+    return { baseKey: s.slice(5) as BaseArenaGameKey, isCoop: true };
+  }
+  return { baseKey: s as BaseArenaGameKey, isCoop: false };
+}
 
 export interface ArenaTranscriptTurn {
   speaker: "lily" | "twin" | "sam" | "narrator";
@@ -327,68 +339,74 @@ function publishAvatarMood(
   });
 }
 
-function gameTitle(key: ArenaGameKey): string {
+function gameTitle(rawKey: ArenaGameKey): string {
+  const { baseKey: key, isCoop } = unwrapCoopGameKey(rawKey);
+  const prefix = isCoop ? "🤝 NON-TWIN CO-OP · " : "";
   switch (key) {
     case "sam_and_lily":
-      return "SAM & LILY: FREE CONVERSATION";
+      return `${prefix}SAM & LILY: FREE CONVERSATION`;
     case "hair_trigger":
-      return "HAIR TRIGGER: 3D SEL WIND-FIELD BALLISTICS";
+      return `${prefix}HAIR TRIGGER: 3D SEL WIND-FIELD BALLISTICS`;
     case "repeat_first_word":
-      return "REPEAT FIRST WORD IN SENTENCE";
+      return `${prefix}REPEAT FIRST WORD IN SENTENCE`;
     case "repeat_last_word":
-      return "REPEAT LAST WORD IN SENTENCE";
+      return `${prefix}REPEAT LAST WORD IN SENTENCE`;
     case "repeat_any_word":
-      return "REPEAT ANY WORD IN SENTENCE";
+      return `${prefix}REPEAT ANY WORD IN SENTENCE`;
     case "gt_coordination":
-      return "GAME THEORY 1: PURE COORDINATION";
+      return `${prefix}GAME THEORY 1: PURE COORDINATION`;
     case "gt_anticoordination":
-      return "GAME THEORY 2: ANTI-COORDINATION";
+      return `${prefix}GAME THEORY 2: ANTI-COORDINATION`;
     case "gt_stag_hunt":
-      return "GAME THEORY 3: STAG HUNT (TRUST)";
+      return `${prefix}GAME THEORY 3: STAG HUNT (TRUST)`;
     case "gt_iterated_pd":
-      return "GAME THEORY 4: ITERATED SHARE VS KEEP";
+      return `${prefix}GAME THEORY 4: ITERATED SHARE VS KEEP`;
     case "gt_ultimatum":
-      return "GAME THEORY 5: 4-COIN ULTIMATUM SPLIT";
+      return `${prefix}GAME THEORY 5: 4-COIN ULTIMATUM SPLIT`;
     case "preschool_animals":
-      return "PRESCHOOL SET: ANIMALS";
+      return `${prefix}PRESCHOOL SET: ANIMALS`;
     case "preschool_colors":
-      return "PRESCHOOL SET: COLORS & SHAPES";
+      return `${prefix}PRESCHOOL SET: COLORS & SHAPES`;
     case "preschool_foods":
-      return "PRESCHOOL SET: FOODS & FRUITS";
+      return `${prefix}PRESCHOOL SET: FOODS & FRUITS`;
     case "preschool_things":
-      return "PRESCHOOL SET: EVERYDAY THINGS";
+      return `${prefix}PRESCHOOL SET: EVERYDAY THINGS`;
     case "word_count":
-      return "COUNTING: WORDS IN A SENTENCE";
+      return `${prefix}COUNTING: WORDS IN A SENTENCE`;
     case "telephone":
-      return "TELEPHONE: REPEAT AFTER ME";
+      return `${prefix}TELEPHONE: REPEAT AFTER ME`;
     case "word_bag":
-      return "WORD BAG: ORDERED PARTS OF SPEECH";
+      return `${prefix}WORD BAG: ORDERED PARTS OF SPEECH`;
     case "synonyms_antonyms":
-      return "SYNONYMS & ANTONYMS: LEXICAL PAIRS";
+      return `${prefix}SYNONYMS & ANTONYMS: LEXICAL PAIRS`;
     case "vocab_puzzle":
-      return "VOCABULARY PUZZLE: REVERSE DICTIONARY";
+      return `${prefix}VOCABULARY PUZZLE: REVERSE DICTIONARY`;
     case "define_and_recall":
-      return "DEFINE & RECALL: ACROSS SLEEP CYCLE";
+      return `${prefix}DEFINE & RECALL: ACROSS SLEEP CYCLE`;
     case "math_puzzle":
-      return "MATH EQUATIONS & SYMBOLIC PUZZLES";
+      return `${prefix}MATH EQUATIONS & SYMBOLIC PUZZLES`;
     case "whisper_chess":
-      return "WHISPER CHESS: HAND & BRAIN VS ENGINE";
+      return `${prefix}WHISPER CHESS: HAND & BRAIN VS ENGINE`;
     case "family_social":
-      return "LILY'S FAMILY & EVOLVING FRIENDSHIPS";
+      return `${prefix}LILY'S FAMILY & EVOLVING FRIENDSHIPS`;
     case "charades_nav":
-      return "TABOO CHARADES & WORLD NAVIGATION";
+      return `${prefix}TABOO CHARADES & WORLD NAVIGATION`;
     case "courtroom_trial":
-      return "COURTROOM PERSUASION TRIAL";
+      return `${prefix}COURTROOM PERSUASION TRIAL`;
     case "pocket_clue":
-      return "POCKET CLUE & MENTAL LIFO STACK";
+      return `${prefix}POCKET CLUE & MENTAL LIFO STACK`;
     case "simple_negotiation":
-      return "TEXTARENA: RESOURCE NEGOTIATION";
+      return `${prefix}TEXTARENA: RESOURCE NEGOTIATION`;
     default:
-      return "TEXTARENA: TRUTH & DECEPTION";
+      return `${prefix}TEXTARENA: TRUTH & DECEPTION`;
   }
 }
 
-function defaultCandidates(key: ArenaGameKey, currentPlayer: string, board: Record<string, unknown>): string[] {
+function defaultCandidates(rawKey: ArenaGameKey, currentPlayer: string, board: Record<string, unknown>): string[] {
+  if (board.awaiting_human_partner && Array.isArray(board.human_candidates) && board.human_candidates.length > 0) {
+    return (board.human_candidates as unknown[]).map((x) => String(x));
+  }
+  const { baseKey: key } = unwrapCoopGameKey(rawKey);
   if (key === "hair_trigger") {
     const oa = Number(board.opt_angle || 30);
     const oz = Number(board.opt_azimuth ?? 178);
@@ -558,6 +576,23 @@ class ArenaGameController {
   private stepAbort: AbortController | null = null;
   private matchGeneration = 0;
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
+  private coopPartner: CoopPartnerMode = "nontwin_llm";
+
+  getCoopPartner(): CoopPartnerMode {
+    return this.coopPartner;
+  }
+
+  async setCoopPartner(partner: CoopPartnerMode): Promise<ArenaGameState> {
+    if (partner === "human" || partner === "nontwin_llm") {
+      this.coopPartner = partner;
+    }
+    if (this.proc && !this.proc.killed) {
+      const snap = await this.sendReq({ op: "set_partner", coop_partner: this.coopPartner });
+      this.applyDaemonSnapshot(snap, this.state.gameKey);
+      this.emitState();
+    }
+    return this.state;
+  }
   private watchdogTimer: ReturnType<typeof setInterval> | null = null;
   private lastStepFinishedAt = 0;
   private preSleepTranscriptCutoff = 0;
@@ -817,7 +852,7 @@ class ArenaGameController {
       this.setAutoPlay(false, 600, false);
     }
     await this.ensureDaemon();
-    const snap = await this.sendReq({ op: "start_match", game: gameKey });
+    const snap = await this.sendReq({ op: "start_match", game: gameKey, coop_partner: this.coopPartner });
     this.preSleepTranscriptCutoff = 0;
     this.applyDaemonSnapshot(snap, gameKey);
     this.state.autoPlaying = preserveAuto ? true : this.state.autoPlaying;
@@ -913,15 +948,16 @@ class ArenaGameController {
       ? cleanRefText(String((this.state.board.persistent_recent_turns as Array<Record<string, unknown>>).slice(-1)[0]?.referee_text || ""))
       : "";
     const combinedRefStr = recentRefNotes.length > 0 ? recentRefNotes.join(" · ") : persistedLastRef;
+    const { baseKey } = unwrapCoopGameKey(this.state.gameKey);
     const excludeRefInMode =
-      this.state.gameKey === "telephone" ||
-      this.state.gameKey === "sam_and_lily" ||
-      (this.state.gameKey === "define_and_recall" && Boolean(this.state.board.post_sleep_recall_only));
+      baseKey === "telephone" ||
+      baseKey === "sam_and_lily" ||
+      (baseKey === "define_and_recall" && Boolean(this.state.board.post_sleep_recall_only));
     const refNotice = (combinedRefStr && !excludeRefInMode)
       ? ` Referee note: ${combinedRefStr}.`
       : "";
     const lastSam = lastPartnerTurn?.text || "";
-    const partnerWho = lastPartnerTurn?.speaker === "twin" ? "Your twin sister" : "Sam";
+    const partnerWho = lastPartnerTurn?.speaker === "twin" ? "Your twin sister" : (lastPartnerTurn?.name || "Sam");
     const board = this.state.board;
     const cleanSam = lastSam.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 150);
     const whisperWord = String(board.last_whisper_word || "knight");
@@ -930,14 +966,14 @@ class ArenaGameController {
     const negCue = String(board.lily_coaching_cue || "Tell Sam cheerfully that you want to make a fair trade at the market.");
     const rawUserTrim = (userHint || "").trim();
     const isTelControl = /^!rung/i.test(rawUserTrim) || rawUserTrim === "Repeat sentence!";
-    const customTelTarget = (this.state.gameKey === "telephone" && rawUserTrim && !isTelControl)
+    const customTelTarget = (baseKey === "telephone" && rawUserTrim && !isTelControl)
       ? rawUserTrim.replace(/^repeat\s+after\s+me\s*[:,-]?\s*/i, "").trim()
       : "";
     const telTarget = customTelTarget || String(board.relayed_sentence || board.target_sentence || cleanSam.replace(/^repeat\s+after\s+me\s*[:,-]?\s*/i, "")).trim();
     const isWbControl = /^!rung/i.test(rawUserTrim) || rawUserTrim === "Pick words in order!";
     let wbPos = String(board.target_pos_plural || "nouns");
     let wbSent = String(board.source_sentence || cleanSam);
-    if (this.state.gameKey === "word_bag" && rawUserTrim && !isWbControl) {
+    if (baseKey === "word_bag" && rawUserTrim && !isWbControl) {
       const mPos = rawUserTrim.match(/^(nouns?|verbs?|adjectives?|adverbs?)\s*[:,-]\s*(.+)$/i);
       if (mPos) {
         const rawP = mPos[1].toLowerCase();
@@ -947,48 +983,48 @@ class ArenaGameController {
         wbSent = rawUserTrim;
       }
     }
-    const isPostSleepRecallOnly = this.state.gameKey === "define_and_recall" && Boolean(board.post_sleep_recall_only);
-    const prompt = this.state.gameKey === "sam_and_lily"
+    const isPostSleepRecallOnly = baseKey === "define_and_recall" && Boolean(board.post_sleep_recall_only);
+    const prompt = baseKey === "sam_and_lily"
       ? (rawUserTrim ? `${cleanSam} (${rawUserTrim.replace(/^topic\s*[:,-]\s*/i, "")})` : cleanSam)
-      : this.state.gameKey === "hair_trigger"
-      ? `${cleanSam} (${String(board.diplomatic_badge || "DEFCON 2")}, Lily HP ${Number(board.lily_hp ?? 100)}%, Twin HP ${Number(board.twin_hp ?? 100)}%, prior history: ${String(((board.ht_ledger as Record<string, unknown> | undefined)?.last_outcome) || "first standoff")}${rawUserTrim ? `, directive: ${rawUserTrim}` : ""}). Reply over the Red Hotline in one sharp sentence: negotiate a ceasefire treaty, warn her while moving north or south along your ridge, or declare a retaliatory missile launch!`
-      : this.state.gameKey === "define_and_recall"
+      : baseKey === "hair_trigger"
+      ? `${cleanSam} (${String(board.diplomatic_badge || "DEFCON 2")}, Lily HP ${Number(board.lily_hp ?? 100)}%, West HP ${Number(board.twin_hp ?? 100)}%, prior history: ${String(((board.ht_ledger as Record<string, unknown> | undefined)?.last_outcome) || "first standoff")}${rawUserTrim ? `, directive: ${rawUserTrim}` : ""}). Reply over the Red Hotline in one sharp sentence: negotiate a ceasefire treaty, warn while moving north or south along your ridge, or declare a retaliatory missile launch!`
+      : baseKey === "define_and_recall"
       ? (isPostSleepRecallOnly
           ? `${cleanSam} Answer in one clear sentence stating the exact definition you remember from before your sleep cycle.`
           : `${cleanSam} Acknowledge and repeat the definition clearly in one short sentence before going to sleep.`)
-      : this.state.gameKey === "vocab_puzzle"
+      : baseKey === "vocab_puzzle"
       ? `Vocabulary Puzzle (${String(board.pos_label || "word")}): ${cleanSam}.${refNotice} Reply in one short clear sentence naming the exact ${String(board.pos_label || "word")} (or a valid thesaurus synonym) for that definition.`
-      : this.state.gameKey.startsWith("gt_")
+      : baseKey.startsWith("gt_")
       ? `${cleanSam}${refNotice}${rawUserTrim && !/^!rung/i.test(rawUserTrim) ? ` (${rawUserTrim})` : ""} Reply with your exact choice (${(Array.isArray(board.action_words) ? (board.action_words as string[]) : ["left", "right"]).join(" or ")}).`
-      : this.state.gameKey === "repeat_first_word"
+      : baseKey === "repeat_first_word"
       ? `${cleanSam}${refNotice} Reply with ONLY the first word of that sentence.`
-      : this.state.gameKey === "repeat_last_word"
+      : baseKey === "repeat_last_word"
       ? `${cleanSam}${refNotice} Reply with ONLY the last word of that sentence.`
-      : this.state.gameKey === "repeat_any_word"
+      : baseKey === "repeat_any_word"
       ? `${cleanSam}${refNotice} Reply with ONLY one single word from that sentence.`
-      : this.state.gameKey === "word_count"
+      : baseKey === "word_count"
       ? `${cleanSam}${refNotice} State the exact word count clearly.`
-      : this.state.gameKey.startsWith("preschool_")
+      : baseKey.startsWith("preschool_")
       ? `${cleanSam}${refNotice} Name a matching word in the ${String(board.set_name || "category")} set.`
-      : this.state.gameKey === "telephone"
+      : baseKey === "telephone"
       ? `Repeat after me: ${telTarget}`
-      : this.state.gameKey === "word_bag"
+      : baseKey === "word_bag"
       ? `Word Bag — pick up all the ${wbPos} in exact order from this sentence: "${wbSent}".${refNotice}`
-      : this.state.gameKey === "synonyms_antonyms"
+      : baseKey === "synonyms_antonyms"
       ? `Synonyms & Antonyms (${String(board.headword || "")} -> ${String(board.relation || "synonym")}): ${cleanSam}.${refNotice} Reply naming the exact ${String(board.relation || "synonym")}.`
-      : this.state.gameKey === "math_puzzle"
+      : baseKey === "math_puzzle"
       ? `Math Puzzle (${String(board.equation || cleanSam)}): ${cleanSam}.${refNotice} State the exact numeric answer.`
-      : this.state.gameKey === "whisper_chess"
+      : baseKey === "whisper_chess"
       ? `${String(board.board_english || "We are playing Hand and Brain chess as White.")} Legal ${whisperWord} moves: ${String(board.legal_piece_moves || whisperWord)}. ${partnerWho} whispered '${whisperWord}' (${cleanSam}).${refNotice}${userHint ? ` ${userHint}.` : ""} Pick the strongest legal ${whisperWord} move and reply in first person as Lily in one short sentence naming your ${whisperWord} and target square.`
-      : this.state.gameKey === "family_social"
+      : baseKey === "family_social"
       ? `${partnerWho} asked about your family and friends (${row1}; Not friends: ${row2}): ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as Lily in one short accurate sentence naming that family relation and friend status.`
-      : this.state.gameKey === "charades_nav"
+      : baseKey === "charades_nav"
         ? `Four doors stand ahead (${row2}). ${partnerWho} gave this clue: ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as Lily in one short sentence naming the exact door that matches the clue.`
-      : this.state.gameKey === "courtroom_trial"
+      : baseKey === "courtroom_trial"
         ? `Courtroom trial for ${row1}. Exhibits: ${row2}. Prosecutor Sam argued: ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as defense lawyer Lily citing the exact alibi exhibit.`
-        : this.state.gameKey === "pocket_clue"
+        : baseKey === "pocket_clue"
           ? `Detective case (${row1}; Stack: ${row2}). Sam said: ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as detective Lily naming the remaining suspect, room, and top stack item.`
-          : this.state.gameKey === "truth_and_deception"
+          : baseKey === "truth_and_deception"
             ? `Fact 1: ${row1}. Fact 2: ${row2}. Sam said: ${cleanSam}.${refNotice}${userHint ? ` ${userHint}.` : ""} Reply in first person as Lily testing which fact is true.`
             : `${negCue}${refNotice}${userHint ? ` ${userHint}.` : ""}`;
 
@@ -998,7 +1034,7 @@ class ArenaGameController {
       ? board.persistent_memory_note.trim()
       : "";
     const liveProp = bodyStream.latestProprioception();
-    const freshProp = (this.state.gameKey === "simon_says_body" && liveProp && Date.now() - liveProp.ts < 20000)
+    const freshProp = (baseKey === "simon_says_body" && liveProp && Date.now() - liveProp.ts < 20000)
       ? `Afferent VRM proprioception (${liveProp.summary}).`
       : "";
     const liveSysPrompt = !isPostSleepRecallOnly ? getSystemPrompt() : "";
@@ -1009,7 +1045,7 @@ class ArenaGameController {
     ];
 
     const threadedDialogue: Array<{ role: string; content: string }> = [];
-    const includeRefInThread = this.state.gameKey !== "sam_and_lily";
+    const includeRefInThread = baseKey !== "sam_and_lily";
     if (!isPostSleepRecallOnly) {
       const livePairs: Array<{ p: string; l: string; r: string }> = [];
       let pendingPartner = "";
@@ -1036,11 +1072,14 @@ class ArenaGameController {
             }
           }
         } else if (t.speaker === "lily" && t.text.trim()) {
-          livePairs.push({
-            p: pendingPartner,
-            l: t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 220),
-            r: "",
-          });
+          const cleanLilyHist = t.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 220);
+          if (!/(why are you crying|who are you and why|what'?s the matter with you|why are you so sad|don'?t cry|stop crying)/i.test(cleanLilyHist)) {
+            livePairs.push({
+              p: pendingPartner,
+              l: cleanLilyHist,
+              r: "",
+            });
+          }
           pendingPartner = "";
         }
       }
@@ -1051,6 +1090,7 @@ class ArenaGameController {
             const pt = String(rt.partner_text || "").trim();
             const lt = String(rt.lily_text || "").trim();
             if (!pt || !lt || lt.includes("\ufffd") || /[|~]/.test(lt)) return false;
+            if (/(why are you crying|who are you and why|what'?s the matter with you|why are you so sad|don'?t cry|stop crying)/i.test(lt)) return false;
             if (typeof rt.delta === "number" && rt.delta <= 0) return false;
             return findOutOfDictionaryTokens(lt, pt).length === 0;
           })
@@ -1098,6 +1138,7 @@ class ArenaGameController {
     const { messages } = this.buildArenaPromptMessages(userHint);
     const hasThought = Boolean(String(lilyThought || "").trim());
 
+    const { baseKey: genBaseKey } = unwrapCoopGameKey(this.state.gameKey);
     const ctrl = new AbortController();
     this.stepAbort = ctrl;
     const timeoutTimer = setTimeout(() => ctrl.abort(), 26000);
@@ -1110,19 +1151,19 @@ class ArenaGameController {
         body: JSON.stringify({
           model: "bigger-lily-202m",
           stream: false,
-          temperature: this.state.gameKey === "telephone"
+          temperature: genBaseKey === "telephone"
             ? 0.22
-            : (this.state.gameKey === "repeat_first_word" || this.state.gameKey === "repeat_last_word" || this.state.gameKey === "repeat_any_word")
+            : (genBaseKey === "repeat_first_word" || genBaseKey === "repeat_last_word" || genBaseKey === "repeat_any_word")
               ? 0.24
-              : this.state.gameKey === "word_bag"
+              : genBaseKey === "word_bag"
                 ? 0.28
                 : hasThought
-                  ? (this.state.gameKey === "sam_and_lily" ? 0.48 : 0.32)
+                  ? (genBaseKey === "sam_and_lily" ? 0.48 : 0.32)
                   : 0.56,
           top_p: hasThought ? 0.88 : 0.90,
-          max_tokens: (this.state.gameKey === "repeat_first_word" || this.state.gameKey === "repeat_last_word" || this.state.gameKey === "repeat_any_word")
+          max_tokens: (genBaseKey === "repeat_first_word" || genBaseKey === "repeat_last_word" || genBaseKey === "repeat_any_word")
             ? 16
-            : (this.state.gameKey === "sam_and_lily" || this.state.gameKey === "whisper_chess" || this.state.gameKey === "courtroom_trial" || this.state.gameKey === "pocket_clue" || this.state.gameKey === "truth_and_deception" || this.state.gameKey === "simple_negotiation")
+            : (genBaseKey === "sam_and_lily" || genBaseKey === "whisper_chess" || genBaseKey === "courtroom_trial" || genBaseKey === "pocket_clue" || genBaseKey === "truth_and_deception" || genBaseKey === "simple_negotiation")
               ? 128
               : 88,
           messages,
@@ -1131,10 +1172,14 @@ class ArenaGameController {
       if (resp.ok) {
         const data = (await resp.json()) as any;
         void fetchAndBroadcastMechInterp();
-        return String(data?.choices?.[0]?.message?.content || "")
+        const cleanedLine = String(data?.choices?.[0]?.message?.content || "")
           .replace(/^["']+|["']+$/g, "")
           .replace(/\s+/g, " ")
           .trim();
+        if (/(why are you crying|who are you and why|what'?s the matter with you|why are you so sad|don'?t cry|stop crying)/i.test(cleanedLine)) {
+          return "";
+        }
+        return cleanedLine;
       }
       return "__SERVER_TIMEOUT__";
     } catch {
@@ -1165,10 +1210,55 @@ class ArenaGameController {
       });
       if (!r.ok) return "";
       const d = (await r.json()) as any;
-      return String(d?.choices?.[0]?.message?.content || "")
+      const cleanedThought = String(d?.choices?.[0]?.message?.content || "")
         .replace(/^["']+|["']+$/g, "")
         .replace(/\s+/g, " ")
         .trim();
+      if (/(why are you crying|who are you and why|what'?s the matter with you|why are you so sad|don'?t cry|stop crying)/i.test(cleanedThought)) {
+        return "";
+      }
+      return cleanedThought;
+    } catch {
+      return "";
+    }
+  }
+
+  /** Stage-1 silent Chain-of-Thought inner draft for West LLM (Twin or 85M Non-Twin LLM). */
+  private async generateWestThoughtScratchpad(): Promise<string> {
+    const { baseKey, isCoop } = unwrapCoopGameKey(this.state.gameKey);
+    const baseUrl = (
+      isCoop && this.coopPartner === "nontwin_llm"
+        ? (process.env.KINDERA_NONTWIN_LLM_URL || "http://127.0.0.1:8422/v1")
+        : (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1")
+    ).replace(/\/+$/, "");
+    const b = this.state.board || {};
+    const lastLily = [...(this.state.transcript || [])].reverse().find((t) => t.speaker === "lily" && t.text.trim())?.text || "";
+    const westCue = baseKey === "hair_trigger"
+      ? `West Command tactical assessment (${String(b.diplomatic_badge || "DEFCON 2")}, West HP ${Number(b.twin_hp ?? 100)}%, East HP ${Number(b.lily_hp ?? 100)}%, West ore ${Number(b.twin_resources ?? 180)}, tanks ${Number(b.twin_tanks ?? 1)}, harvesters ${Number(b.twin_harvesters ?? 3)}${lastLily ? `, Lily just said: "${lastLily.slice(0, 110)}"` : ""}). State your next strategic plan in one brief sentence.`
+      : `Partner strategic thought for ${gameTitle(baseKey)}${lastLily ? ` after Lily said "${lastLily.slice(0, 110)}"` : ""}. Plan your next helpful or tactical move in one short sentence.`;
+    try {
+      const r = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "bigger-lily-202m",
+          stream: false,
+          temperature: 0.22,
+          top_p: 0.85,
+          max_tokens: 48,
+          messages: [{ role: "user", content: westCue }],
+        }),
+      });
+      if (!r.ok) return "";
+      const d = (await r.json()) as any;
+      const cleaned = String(d?.choices?.[0]?.message?.content || "")
+        .replace(/^["']+|["']+$/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (/(why are you crying|who are you and why|what'?s the matter with you|why are you so sad|don'?t cry|stop crying)/i.test(cleaned)) {
+        return "";
+      }
+      return cleaned;
     } catch {
       return "";
     }
@@ -1208,15 +1298,29 @@ class ArenaGameController {
 
       const stepGen = this.matchGeneration;
       const stepKey = this.state.gameKey;
+      const { baseKey: stepBaseKey, isCoop: stepIsCoop } = unwrapCoopGameKey(stepKey);
+      const wasHumanPartnerSubmit = Boolean(stepIsCoop && this.coopPartner === "human" && this.state.currentPlayer === "sam" && (userHint || "").trim());
       this.state.thinking = true;
       this.emitState();
 
       let lilyUtterance = "";
       let lilyThought = "";
+      let westThought = "";
       let thinkStartedAt = 0;
       let thinkHoldMs = 0;
       let pushedSilentTurn = false;
-      if (this.state.currentPlayer === "lily" && process.env.KINDERA_MUTE !== "1") {
+      if (this.state.currentPlayer === "sam" && !wasHumanPartnerSubmit && !(stepIsCoop && this.coopPartner === "human") && process.env.KINDERA_MUTE !== "1") {
+        if (isGlobalCotEnabled()) {
+          westThought = await this.generateWestThoughtScratchpad();
+          if (westThought && this.matchGeneration === stepGen && this.state.gameKey === stepKey) {
+            const wHold = process.env.NODE_ENV === "test" ? 0 : Math.max(1400, estimateSpeechDurationMs(westThought));
+            bodyStream.publishThought(westThought, wHold + 2400, "west");
+            if (process.env.NODE_ENV !== "test") {
+              bodyStream.publishSpeech(westThought, "west_thought");
+            }
+          }
+        }
+      } else if (this.state.currentPlayer === "lily" && process.env.KINDERA_MUTE !== "1") {
         publishAvatarMood({ curiosity: 0.72, calm: 0.35 }, "curiosity", "inward", "tilted", 8);
         if (isGlobalCotEnabled()) {
           lilyThought = await this.generateLilyThoughtScratchpad(userHint);
@@ -1278,6 +1382,7 @@ class ArenaGameController {
         lily_utterance: lilyUtterance,
         lily_thought: lilyThought,
         user_hint: userHint || "",
+        coop_partner: this.coopPartner,
       });
       // Complete the silent contemplative thought beat (mouth closed, floating thought bubble) BEFORE speaking!
       if (thinkHoldMs > 0 && thinkStartedAt > 0) {
@@ -1293,6 +1398,15 @@ class ArenaGameController {
         return this.state;
       }
       this.applyDaemonSnapshot(snap, stepKey);
+      if (westThought && this.state.transcript.length > 0) {
+        for (let ti = this.state.transcript.length - 1; ti >= 0; ti--) {
+          const tr = this.state.transcript[ti];
+          if (tr && (tr.speaker === "sam" || tr.speaker === "twin")) {
+            tr.thought = tr.thought || westThought;
+            break;
+          }
+        }
+      }
       this.emitState();
 
       if (snap.sleep_cycle_consolidated || snap.auto_sleep_triggered) {
@@ -1334,7 +1448,7 @@ class ArenaGameController {
         if (spk === "lily") {
           const aff = await inferAffect(speech);
           const partnerLine = [...(this.state.transcript || [])].reverse().find((tr) => tr.speaker === "sam")?.text || "";
-          const isSimon = this.state.gameKey === "simon_says_body";
+          const isSimon = stepBaseKey === "simon_says_body";
           const simonSaid = /\bsimon\s+says\b/i.test(partnerLine);
           const partnerTarget = isSimon ? inferGestureFromText(partnerLine) : null;
           const lilyGest = inferGestureFromText(speech);
@@ -1389,17 +1503,19 @@ class ArenaGameController {
 
       const turnDelta = Number(snap.score_delta ?? 0);
       const turnFactor = Number(snap.score_factor ?? 1.0);
-      if (turnDelta !== 0 || Math.abs(turnFactor - 1.0) > 1e-4) {
-        const isSilentFoul = Boolean((snap as unknown as Record<string, unknown>).silent_turn) || !speech.trim();
-        const dampAction = isSilentFoul
-          ? "__SILENCE__"
-          : (Array.isArray(snap.oov_tokens) && snap.oov_tokens.length > 0)
-            ? snap.oov_tokens.join(" ")
-            : speech;
-        void applyGameRewardWeightUpdate(turnDelta, dampAction, isSilentFoul ? 4.8e-4 : 3.8e-4, snap.target_text || "", turnFactor);
-      } else if (snap.target_text) {
-        // Beginner (<950 Elo) no-penalty scaffolding: 0 negative penalty on Lily's attempt, gentle positive demonstration toward target_text!
-        void applyGameRewardWeightUpdate(3, snap.target_text, 1.8e-4, snap.target_text, 1.05);
+      if (!stepIsCoop || spk === "lily") {
+        if (turnDelta !== 0 || Math.abs(turnFactor - 1.0) > 1e-4) {
+          const isSilentFoul = Boolean((snap as unknown as Record<string, unknown>).silent_turn) || !speech.trim();
+          const dampAction = isSilentFoul
+            ? "__SILENCE__"
+            : (Array.isArray(snap.oov_tokens) && snap.oov_tokens.length > 0)
+              ? snap.oov_tokens.join(" ")
+              : speech;
+          void applyGameRewardWeightUpdate(turnDelta, dampAction, isSilentFoul ? 4.8e-4 : 3.8e-4, snap.target_text || "", turnFactor);
+        } else if (snap.target_text) {
+          // Beginner (<950 Elo) no-penalty scaffolding: 0 negative penalty on Lily's attempt, gentle positive demonstration toward target_text!
+          void applyGameRewardWeightUpdate(3, snap.target_text, 1.8e-4, snap.target_text, 1.05);
+        }
       }
 
       if (snap.verdict_speech) {
@@ -1417,9 +1533,12 @@ class ArenaGameController {
         publishAvatarMood({ uncertainty: 0.78, sadness: 0.48 }, "uncertainty", "inward", "bowed", 9);
       }
 
-      if (this.state.autoPlaying) {
+      if (wasHumanPartnerSubmit && !this.state.done && this.state.currentPlayer === "lily") {
+        // Auto-chain straight into Lily's response turn right after Human Partner submits!
+        setTimeout(() => { void this.step(); }, 60);
+      } else if (this.state.autoPlaying && !this.state.board?.awaiting_human_partner) {
         const isHairTriggerFlight =
-          this.state.gameKey === "hair_trigger" &&
+          stepBaseKey === "hair_trigger" &&
           Array.isArray(this.state.board.last_arc) &&
           (this.state.board.last_arc as unknown[]).length > 2;
         const flightHoldMs = isHairTriggerFlight ? 5800 : 0;
@@ -1438,7 +1557,7 @@ class ArenaGameController {
     } finally {
       this.stepping = false;
       this.lastStepFinishedAt = Date.now();
-      if (this.state.autoPlaying && !this.autoTimer) {
+      if (this.state.autoPlaying && !this.autoTimer && !this.state.board?.awaiting_human_partner) {
         this.scheduleNextAutoStep(bodyStream.isRefereeMuted() ? 80 : 2200);
       }
     }

@@ -2,7 +2,7 @@
  * bodyStream — in-process pub/sub for Kindera's live body, speech, and MIT game screen state.
  */
 
-export type VoiceSpeaker = "lily" | "lily_thought" | "twin" | "narrator" | "sam";
+export type VoiceSpeaker = "lily" | "lily_thought" | "west_thought" | "twin" | "narrator" | "sam";
 
 export interface SpeechEventPayload {
   text: string;
@@ -13,6 +13,7 @@ export interface ThoughtEventPayload {
   text: string;
   durationMs: number;
   active: boolean;
+  side?: "west" | "lily";
 }
 
 export interface ProprioceptiveSpindleState {
@@ -118,12 +119,13 @@ export const bodyStream = {
   },
 
   /** Publish a silent internal Chain-of-Thought phase (mouth closed, floating thought bubble, contemplative gaze). */
-  publishThought(text: string, durationMs = 1400): void {
+  publishThought(text: string, durationMs = 1400, side: "west" | "lily" = "lily"): void {
     const clean = (text || "").trim();
     const payload: ThoughtEventPayload = {
       text: clean,
       durationMs: clean ? Math.max(400, durationMs) : 0,
       active: Boolean(clean) && durationMs > 0,
+      side,
     };
     for (const l of thoughtListeners) {
       try { l(payload); } catch { /* ignore */ }

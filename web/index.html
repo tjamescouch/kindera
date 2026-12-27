@@ -14,7 +14,7 @@
       #05080d;
   }
   #hud {
-    position: fixed; left: 14px; bottom: 12px; color: #3f7d7a;
+    position: fixed; left: 116px; bottom: 15px; color: #3f7d7a;
     font: 12px/1.5 ui-monospace, Menlo, monospace; opacity: .75; letter-spacing: .04em;
     pointer-events: none; text-shadow: 0 0 8px #0a1f1e;
   }
@@ -940,21 +940,29 @@ await window.__KINDERA_BOOT_PROMISE__;
   <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:6px 10px;border-radius:7px;background:rgba(10,14,19,.88);border:1px solid rgba(251,191,36,.48);color:#fef3c7;font-size:10px;backdrop-filter:blur(6px);box-shadow:0 6px 20px rgba(0,0,0,.6)">WEST ⛏150 · 🚜3 · 🚀3 · 🛡2 &nbsp;|&nbsp; EAST ⛏150 · 🚜3 · 🚀3 · 🛡2</div>
   <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);max-width:min(760px,calc(100vw - 290px));padding:7px 14px;border-radius:9px;background:rgba(10,11,16,.86);border:1px solid rgba(248,113,113,.45);color:#f8fafc;font:600 11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 8px 28px rgba(0,0,0,.72);backdrop-filter:blur(8px);text-align:center">📡 RED HOTLINE · 1.4km continental C&amp;C harvesters &amp; 680m ballistic radar online · Click any 🚜 harvester then click crystals to target!</div>
 </div>
-<div id="lily-retina-hud" title="Drag image or card anywhere to move window" style="display:none;position:fixed;left:12px;bottom:14px;z-index:26;width:274px;padding:7px 8px;border-radius:11px;background:rgba(12,12,16,.90);border:1px solid rgba(239,68,68,.42);box-shadow:0 8px 24px rgba(0,0,0,.68);backdrop-filter:blur(8px);font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0;cursor:grab;user-select:none;touch-action:none">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:3px">
-    <span style="font-weight:700;color:#fca5a5;font-size:10px">⠿ ☢ Hair Trigger</span>
+<div id="lily-retina-hud" title="Drag either eye image or card anywhere to move window" style="display:none;position:fixed;left:12px;bottom:50px;z-index:26;width:348px;padding:7px 8px;border-radius:11px;background:rgba(12,12,16,.90);border:1px solid rgba(239,68,68,.42);box-shadow:0 8px 24px rgba(0,0,0,.68);backdrop-filter:blur(8px);font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0;cursor:grab;user-select:none;touch-action:none">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:3px">
+    <span style="font-weight:700;color:#fca5a5;font-size:10px">⠿ ☢ Dual Eyes</span>
     <div style="display:flex;gap:2px;flex-wrap:wrap;justify-content:flex-end">
       <button id="ht-hud-mine-btn" type="button" title="Build new tracked C&amp;C Ore Harvester at East Refinery (-75 ore -> +1 autonomous mining truck!)" style="background:rgba(6,95,70,.5);border:1px solid rgba(52,211,153,.65);color:#d1fae5;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🚜+Harv</button>
       <button id="ht-hud-ammo-btn" type="button" title="Forge +2 ballistic warheads &amp; +1 ABM (-60 ore)" style="background:rgba(153,27,27,.5);border:1px solid rgba(248,113,113,.68);color:#fee2e2;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏭</button>
       <button id="ht-hud-abm-btn" type="button" title="Launch Mid-Air ABM Missile Defense Interceptor!" style="background:rgba(8,145,178,.42);border:1px solid rgba(34,211,238,.68);color:#cffafe;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🛡 ABM</button>
       <button id="ht-hud-build-btn" type="button" title="Build civilian city district (-50 ore -> +2 ore/turn)" style="background:rgba(180,83,9,.42);border:1px solid rgba(251,191,36,.58);color:#fef3c7;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏗 City</button>
-      <button id="ht-hud-music-btn" type="button" title="Cycle next Lyria soundtrack song in the mix" style="background:rgba(88,28,135,.45);border:1px solid rgba(192,132,252,.55);color:#f3e8ff;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🎵</button>
       <button id="ht-hud-step-btn" type="button" title="Step next turn immediately" style="background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.45);color:#e2e8f0;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">⏭</button>
       <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Brain Vision Center Split" style="background:rgba(15,118,110,.35);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">◫ Brain</button>
     </div>
   </div>
   <div style="display:flex;gap:7px;align-items:center">
-    <canvas id="lily-retina-img" width="72" height="72" title="Click and drag this image to move the Eye Camera window anywhere on screen" style="width:64px;height:64px;border-radius:7px;border:1px solid rgba(248,113,113,.45);background:#0c0d12;flex-shrink:0;cursor:grab"></canvas>
+    <div style="display:flex;gap:5px;flex-shrink:0">
+      <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
+        <canvas id="west-retina-img" width="72" height="72" title="West Player 3D Eye Feed — click and drag to move window" style="width:64px;height:64px;border-radius:7px;border:1px solid rgba(248,113,113,.62);background:#0c0d12;cursor:grab"></canvas>
+        <span id="west-retina-lbl" style="font-size:8.5px;font-weight:700;color:#fca5a5;letter-spacing:.03em">⌖ WEST · TWIN</span>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
+        <canvas id="lily-retina-img" width="72" height="72" title="East Player (Lily) 3D Eye Feed — click and drag to move window" style="width:64px;height:64px;border-radius:7px;border:1px solid rgba(94,234,212,.62);background:#0c0d12;cursor:grab"></canvas>
+        <span id="east-retina-lbl" style="font-size:8.5px;font-weight:700;color:#5eead4;letter-spacing:.03em">⌖ EAST · LILY</span>
+      </div>
+    </div>
     <div style="min-width:0;flex:1">
       <div id="lily-retina-pos" style="color:#fecaca;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">260m massif ready</div>
       <div id="lily-retina-vis" style="color:#94a3b8;font-size:9.5px;max-height:26px;overflow:hidden;margin:2px 0 4px">SEL→WebGL2 3D Wind</div>
@@ -1043,6 +1051,7 @@ await window.__KINDERA_BOOT_PROMISE__;
         </div>
         <div id="game-picker-cats">
           <button type="button" class="gp-cat active" data-gpcat="all">All</button>
+          <button type="button" class="gp-cat" data-gpcat="coop" title="Non-Twin versions of all Twin Brain games — choose Human or Non-Twin LLM!">🤝 Co-op (Non-Twin)</button>
           <button type="button" class="gp-cat" data-gpcat="preschool">Words &amp; Preschool</button>
           <button type="button" class="gp-cat" data-gpcat="gt">Game Theory</button>
           <button type="button" class="gp-cat" data-gpcat="lang">Vocab &amp; Math</button>
@@ -1109,7 +1118,44 @@ await window.__KINDERA_BOOT_PROMISE__;
         <option value="simple_negotiation">🤝 Simple Negotiation (MIT TextArena)</option>
         <option value="zork">🗡 Zork I (Infocom Z-Machine)</option>
       </optgroup>
+      <optgroup label="🤝 Co-op &amp; Non-Twin (Human or Non-Twin LLM)">
+        <option value="coop_hair_trigger">🤝🚀 Hair Trigger · Non-Twin (Human or Non-Twin LLM vs Lily)</option>
+        <option value="coop_whisper_chess">🤝♟️ Whisper Chess · Non-Twin (Human or Non-Twin LLM Brain + Lily)</option>
+        <option value="coop_charades_nav">🤝🧭 Charades Nav · Non-Twin (Human or Non-Twin LLM Clue + Lily)</option>
+        <option value="coop_sam_and_lily">🤝🗣️ Free Conversation · Non-Twin (Human or Non-Twin LLM &lt;-&gt; Lily)</option>
+        <option value="coop_telephone">🤝📞 Telephone · Non-Twin (Human or Non-Twin LLM Relay -&gt; Lily)</option>
+        <option value="coop_word_bag">🤝🎒 Word Bag · Non-Twin (Human or Non-Twin LLM Caller -&gt; Lily)</option>
+        <option value="coop_synonyms_antonyms">🤝🔄 Synonyms &amp; Antonyms · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_vocab_puzzle">🤝📖 Vocabulary Puzzle · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_define_and_recall">🤝🧠 Define &amp; Recall · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_math_puzzle">🤝🧮 Math Puzzle · Non-Twin (Human or Non-Twin LLM Setter)</option>
+        <option value="coop_gt_coordination">🤝🎯 Pure Coordination · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_gt_anticoordination">🤝🚪 Anti-Coordination · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_gt_stag_hunt">🤝🦌 Stag Hunt · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_gt_iterated_pd">🤝🤝 Iterated Share vs Keep · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_gt_ultimatum">🤝🪙 4-Coin Ultimatum · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_simon_says_body">🤝🫡 Simon Says Body · Non-Twin (Human or Non-Twin LLM Caller)</option>
+        <option value="coop_repeat_first_word">🤝🥇 Repeat First Word · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_repeat_last_word">🤝🏁 Repeat Last Word · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_repeat_any_word">🤝🎯 Repeat Any Word · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_word_count">🤝🔢 Counting · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_preschool_animals">🤝🐾 Animals Set · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_preschool_colors">🤝🎨 Colors &amp; Shapes · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_preschool_foods">🤝🍎 Foods &amp; Fruits · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_preschool_things">🤝🌳 Everyday Sets · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_family_social">🤝🏡 Family &amp; Friends · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_courtroom_trial">🤝⚖️ Courtroom Trial · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_pocket_clue">🤝🔎 Clue &amp; Stack · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_truth_and_deception">🤝🕵️ Truth &amp; Deception · Non-Twin (Human or Non-Twin LLM)</option>
+        <option value="coop_simple_negotiation">🤝🤝 Simple Negotiation · Non-Twin (Human or Non-Twin LLM)</option>
+      </optgroup>
     </select>
+    <div id="coop-partner-wrap" style="display:none;align-items:center;gap:3px;background:rgba(12,26,38,.92);border:1px solid rgba(56,189,248,.42);border-radius:7px;padding:2px 5px;font:700 10.5px ui-monospace,Menlo,monospace;color:#bae6fd" title="Choose Partner 0 in Non-Twin Co-op modes: play yourself (Human) or use a separate Non-Twin LLM!">
+      <span style="opacity:.82;font-size:9.5px">Partner:</span>
+      <button type="button" id="coop-p-human" style="background:transparent;color:#cbd5e1;border:1px solid rgba(148,163,184,.28);border-radius:5px;padding:2px 6px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer" title="You play Partner 0 / West Commander directly with Lily">👤 Human</button>
+      <button type="button" id="coop-p-llm" style="background:rgba(14,116,144,.55);color:#e0f2fe;border:1px solid #38bdf8;border-radius:5px;padding:2px 6px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer" title="Separate Non-Twin LLM plays Partner 0 (no shared Twin weights)">🤖 Non-Twin LLM</button>
+    </div>
+    <button type="button" class="g-step-btn" id="twin-compare-flip-btn" style="display:none;padding:3px 7px;font-size:10.5px;color:#fde68a;border-color:rgba(250,204,21,.4)" title="Flip directly between Same-Weights Twin Brain and Non-Twin Co-op version of this game to see the difference!">⇄ Non-Twin</button>
     <button class="g-step-btn" id="game-prev-btn" title="Previous game">◀</button>
     <button class="g-step-btn" id="game-next-btn" title="Next game">▶</button>
     <div id="game-cycle-wrap" style="display:inline-flex;align-items:center;gap:3px;margin-left:2px;background:rgba(9,24,29,.9);border:1px solid rgba(45,212,191,.34);border-radius:7px;padding:1px 5px 1px 2px" title="Cycle Mode: play N rounds on each mode, then automatically advance to the next game or corpus">
@@ -1345,6 +1391,30 @@ await window.__KINDERA_BOOT_PROMISE__;
     <button class="z-btn" id="z-send">Send</button>
   </div>
 </aside>
+<button id="ht-settings-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="System Settings (Master Volume &amp; Audio)" style="position:fixed;left:12px;bottom:12px;z-index:115;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:8px;background:rgba(12,17,24,.90);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;font:600 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(10px);box-shadow:0 6px 20px rgba(0,0,0,.55)">
+  <span style="font-size:13px">⚙️</span><span>Settings</span>
+</button>
+<div id="ht-settings-popup" role="dialog" aria-label="System Settings" style="display:none;position:fixed;left:12px;bottom:48px;z-index:120;width:282px;padding:12px 14px;border-radius:12px;background:rgba(10,15,23,.96);border:1px solid rgba(94,234,212,.38);box-shadow:0 16px 40px rgba(0,0,0,.78);backdrop-filter:blur(14px);color:#e2e8f0;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.18)">
+    <span style="font-weight:700;color:#f8fafc;font-size:12px">⚙️ System Settings</span>
+    <button id="ht-settings-close" type="button" style="background:transparent;border:none;color:#94a3b8;font-size:13px;cursor:pointer;padding:0 4px">✕</button>
+  </div>
+  <div style="margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+      <label for="ht-master-vol-slider" style="color:#cbd5e1;font-weight:600;display:inline-flex;align-items:center;gap:5px"><span id="ht-master-vol-icon">🔉</span> Master Volume</label>
+      <span id="ht-master-vol-val" style="color:#5eead4;font-weight:700">45%</span>
+    </div>
+    <input id="ht-master-vol-slider" type="range" min="0" max="100" step="1" value="45" style="width:100%;accent-color:#2dd4bf;cursor:pointer" />
+  </div>
+  <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;margin-bottom:6px;border-top:1px solid rgba(148,163,184,.14)">
+    <span style="color:#94a3b8;font-size:10.5px">Referee Voice</span>
+    <button id="ht-settings-ref-btn" type="button" style="background:rgba(15,29,42,.9);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;border-radius:6px;padding:3px 8px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🔇 OFF</button>
+  </div>
+  <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid rgba(148,163,184,.14)">
+    <span style="color:#94a3b8;font-size:10.5px">Soundtrack</span>
+    <button id="ht-hud-music-btn" type="button" title="Cycle next Steel Lung / Lyria soundtrack song" style="background:rgba(88,28,135,.45);border:1px solid rgba(192,132,252,.55);color:#f3e8ff;border-radius:6px;padding:3px 8px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🎵 Next Track</button>
+  </div>
+</div>
 <div id="eye-viewfinder" title="Lily's Screen-Capture Eye — drag anywhere on screen so she sees what's underneath, click 🪞 for mirror default, ✏️ to draw on glass, or drop an image!">
   <div id="eye-viewfinder-bar">
     <span id="eye-viewfinder-lbl" style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">⠿ 👁 <span id="eye-vf-mode-txt">Mirror</span></span>
@@ -1403,11 +1473,22 @@ const GAME_SHORT_ALIASES = {
   mp: "math_puzzle",
 };
 const _rawGameQ = (_bootSearch.get("g") || _bootSearch.get("game") || "").trim().toLowerCase();
-const BOOT_GAME_PARAM = GAME_SHORT_ALIASES[_rawGameQ] || _rawGameQ || "hair_trigger";
+const _rawPartnerQ = (_bootSearch.get("partner") || "").trim().toLowerCase();
+let activeCoopPartner = (_rawPartnerQ === "human" || _rawPartnerQ === "nontwin_llm")
+  ? _rawPartnerQ
+  : ((typeof localStorage !== "undefined" && localStorage.getItem("kindera_coop_partner")) || "nontwin_llm");
+function isHairTriggerMode(m) {
+  return m === "hair_trigger" || m === "coop_hair_trigger";
+}
+function unwrapCoopModeKey(m) {
+  const s = String(m || "");
+  return s.startsWith("coop_") ? { base: s.slice(5), isCoop: true } : { base: s, isCoop: false };
+}
+const BOOT_GAME_PARAM = GAME_SHORT_ALIASES[_rawGameQ] || _rawGameQ || "";
 const BOOT_SPLIT_PARAM = _bootSearch.get("s") ?? _bootSearch.get("split");
 const _rawViewQ = (_bootSearch.get("v") || _bootSearch.get("view") || "").trim().toLowerCase();
 const BOOT_VIEW_PARAM = (_rawViewQ === "brain" || _rawViewQ === "tensors" || _rawViewQ === "ct") ? "scanner" : _rawViewQ;
-const BOOT_TENSOR_DEFAULT = _rawViewQ === "scanner" || _rawViewQ === "tensors" || _rawViewQ === "ct"; // Standalone Hair Trigger boots full-screen into the 3D island by default!
+const BOOT_TENSOR_DEFAULT = (!BOOT_GAME_PARAM && !BOOT_VIEW_PARAM) || BOOT_VIEW_PARAM === "scanner";
 let bootTensorLockActive = BOOT_TENSOR_DEFAULT;
 let currentMode = BOOT_GAME_PARAM || "chat";
 
@@ -1415,7 +1496,7 @@ let currentMode = BOOT_GAME_PARAM || "chat";
 const scene = new THREE.Scene();
 let splitRatio = BOOT_SPLIT_PARAM !== null
   ? Math.max(0, Math.min(1, parseFloat(BOOT_SPLIT_PARAM) || 0))
-  : (BOOT_TENSOR_DEFAULT ? 0.0 : (BOOT_GAME_PARAM === "hair_trigger" ? 1.0 : 0.50));
+  : (BOOT_TENSOR_DEFAULT ? 0.0 : (isHairTriggerMode(BOOT_GAME_PARAM) ? 1.0 : 0.50));
 let initialPaneBooted = false;
 
 function applySplitRatio(nextRatio) {
@@ -2498,7 +2579,7 @@ function mountLoadedMainVrm(gltf) {
     const portraitTarget = new THREE.Vector3(0, headPos.y - 0.125, headPos.z);
     defaultCamPos.copy(portraitPos);
     defaultCamTarget.copy(portraitTarget);
-    if (!hmRoomVisible && currentMode !== "hair_trigger") {
+    if (!hmRoomVisible && !isHairTriggerMode(currentMode)) {
       // 85mm portrait prime lens (25.5 deg vertical FOV) for flattering proportions without wide-angle distortion
       camera.fov = 25.5;
       camera.updateProjectionMatrix();
@@ -2554,7 +2635,7 @@ function mountLoadedMainVrm(gltf) {
   if (vrm.lookAt) vrm.lookAt.target = gazeTargetObj;
   if (twinOnStage) ensureTwinVrmLoaded();
   ensureHeightMap3DRoomMounted();
-  syncHairTriggerWorldVisibility(currentMode === "hair_trigger" || hmManualMountainView);
+  syncHairTriggerWorldVisibility(isHairTriggerMode(currentMode) || hmManualMountainView);
   const hudEl = document.getElementById("hud-state");
   if (hudEl && /loading 3D mesh/i.test(hudEl.textContent || "")) hudEl.textContent = "ready";
 }
@@ -2603,8 +2684,8 @@ let htCurrentTurnPlayer = "sam";
 let htCamGoalPos = new THREE.Vector3(0, 48, 152);
 let htCamGoalTarget = new THREE.Vector3(0, 15, -12);
 let htLastImpactPt = null;
-const HT_GRID_N = 288;
-const HT_WORLD_SPAN = 1800.0; // Full colossal 1,400m x 1,200m (1.4 km) continental island + outer submarine shelf!
+const HT_GRID_N = 352;
+const HT_WORLD_SPAN = 3400.0; // Colossal 2,800m x 2,400m (2.8 km) Sub-Continent + outer submarine shelf!
 let hmAbmState = {
   armedEast: true,
   armedWest: true,
@@ -2617,10 +2698,10 @@ let hmAbmState = {
   interceptAtT: 0.64,
   interceptCount: 0,
 };
-const HT_AVATAR_TINY_SCALE = 0.08; // Micro-human leaders against 128m peaks & 680m trans-continental range!
+const HT_AVATAR_TINY_SCALE = 0.06;
 let hmWorldAgentTarget = {
-  lily: { x: 340.0, y: 22.0, z: 0.0, yaw: -Math.PI * 0.5 },
-  twin: { x: -340.0, y: 21.5, z: 0.0, yaw: Math.PI * 0.5 },
+  lily: { x: 580.0, y: 23.0, z: 0.0, yaw: -Math.PI * 0.5 },
+  twin: { x: -580.0, y: 23.0, z: 0.0, yaw: Math.PI * 0.5 },
   lilyHp: 100,
   twinHp: 100,
   lilyResources: 150,
@@ -2899,8 +2980,18 @@ function htGrimStrataColor(h, xm, zm, craterHeat = 0) {
 }
 
 // --- Multi-Track Lyria 4 Soundtrack Rotation Mixer (`/music/tracks` + `/music/*.mp3`, zero synthetic chimes) ---
+let masterAudioVolume = 0.45;
+try {
+  const savedMv = localStorage.getItem("hair_trigger_master_volume");
+  if (savedMv !== null && Number.isFinite(parseFloat(savedMv))) {
+    masterAudioVolume = Math.max(0, Math.min(1, parseFloat(savedMv)));
+  }
+} catch {}
+window.__HT_MASTER_VOLUME__ = masterAudioVolume;
+
 const htAudio = {
   ctx: null,
+  masterGain: null,
   tracks: [],
   trackIdx: 0,
   lyriaEl: null,
@@ -2912,7 +3003,14 @@ const htAudio = {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     this.ctx = new AC();
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.value = masterAudioVolume;
+    this.masterGain.connect(this.ctx.destination);
     return this.ctx;
+  },
+  outNode() {
+    const ctx = this.ensure();
+    return this.masterGain || (ctx ? ctx.destination : null);
   },
   updateHudChip() {
     const btn = document.getElementById("ht-hud-music-btn");
@@ -2949,7 +3047,7 @@ const htAudio = {
     const tr = this.tracks[this.trackIdx];
     if (!this.lyriaEl) {
       this.lyriaEl = new Audio();
-      this.lyriaEl.volume = 0.34;
+      this.lyriaEl.volume = 0.34 * masterAudioVolume;
       this.lyriaEl.addEventListener("ended", () => {
         if (this.active && narrateZorkDm) {
           this.playTrackAt(this.trackIdx + 1);
@@ -2968,7 +3066,7 @@ const htAudio = {
   nextTrack() {
     void this.checkLyriaTrack().then((ok) => {
       if (!ok || !this.tracks.length) return;
-      this.active = currentMode === "hair_trigger";
+      this.active = isHairTriggerMode(currentMode);
       this.playTrackAt(this.trackIdx + 1);
     });
   },
@@ -3014,7 +3112,7 @@ const htAudio = {
     g.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
     src.connect(bp);
     bp.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.outNode());
     src.start(now);
     src.stop(now + durationSec + 0.05);
   },
@@ -3032,7 +3130,7 @@ const htAudio = {
     og.gain.setValueAtTime(0.28, now);
     og.gain.exponentialRampToValueAtTime(0.0001, now + 1.35);
     osc.connect(og);
-    og.connect(ctx.destination);
+    og.connect(this.outNode());
     osc.start(now);
     osc.stop(now + 1.4);
 
@@ -3051,7 +3149,7 @@ const htAudio = {
     ng.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
     ns.connect(lp);
     lp.connect(ng);
-    ng.connect(ctx.destination);
+    ng.connect(this.outNode());
     ns.start(now);
   },
 };
@@ -3500,7 +3598,7 @@ function syncHairTriggerWorldVisibility(wantVisible) {
     if (changed) {
       setHairTriggerCameraPreset("wide");
     }
-    htAudio.setDystopianDrone(currentMode === "hair_trigger");
+    htAudio.setDystopianDrone(isHairTriggerMode(currentMode));
   } else {
     scene.fog = null;
     orbitControls.screenSpacePanning = true;
@@ -3769,10 +3867,44 @@ let lilyEyeCam = null;
 let lilyEyeRT = null;
 let lilyEyeBuf = null;
 let lilyEyeCv = null;
+let westEyeCam = null;
+let westEyeRT = null;
+let westEyeBuf = null;
+let westEyeCv = null;
 let lilyLastVisionPostMs = 0;
+
+function blitRetinaBufferToCanvas(srcBuf, scratchCv, outCv) {
+  const ctx2d = scratchCv.getContext("2d");
+  if (!ctx2d) return;
+  const imgData = ctx2d.createImageData(96, 96);
+  for (let y = 0; y < 96; y++) {
+    const srcOff = (95 - y) * 96 * 4;
+    const dstOff = y * 96 * 4;
+    const skyT = y / 95;
+    const skyR = 78 + 54 * skyT;
+    const skyG = 52 + 34 * skyT;
+    const skyB = 58 + 32 * skyT;
+    for (let x = 0; x < 96 * 4; x += 4) {
+      const a = srcBuf[srcOff + x + 3] / 255;
+      const rLin = (srcBuf[srcOff + x] * a + skyR * (1 - a)) / 255;
+      const gLin = (srcBuf[srcOff + x + 1] * a + skyG * (1 - a)) / 255;
+      const bLin = (srcBuf[srcOff + x + 2] * a + skyB * (1 - a)) / 255;
+      imgData.data[dstOff + x]     = Math.min(255, Math.round(Math.pow(Math.max(0, rLin), 0.76) * 255));
+      imgData.data[dstOff + x + 1] = Math.min(255, Math.round(Math.pow(Math.max(0, gLin), 0.76) * 255));
+      imgData.data[dstOff + x + 2] = Math.min(255, Math.round(Math.pow(Math.max(0, bLin), 0.76) * 255));
+      imgData.data[dstOff + x + 3] = 255;
+    }
+  }
+  ctx2d.putImageData(imgData, 0, 0);
+  if (outCv && outCv.getContext) {
+    const outCtx = outCv.getContext("2d");
+    if (outCtx) outCtx.drawImage(scratchCv, 0, 0, outCv.width, outCv.height);
+  }
+}
 
 function captureLilyFirstPersonRetina() {
   const outCv = document.getElementById("lily-retina-img");
+  const westOutCv = document.getElementById("west-retina-img");
   if (!hmRoomVisible || !renderer || !scene || !outCv) return;
   if (!lilyEyeCam) {
     lilyEyeCam = new THREE.PerspectiveCamera(62, 1.0, 0.5, 4200.0);
@@ -3786,14 +3918,43 @@ function captureLilyFirstPersonRetina() {
     lilyEyeCv.width = 96;
     lilyEyeCv.height = 96;
   }
+  if (!westEyeCam && westOutCv) {
+    westEyeCam = new THREE.PerspectiveCamera(62, 1.0, 0.5, 4200.0);
+    westEyeRT = new THREE.WebGLRenderTarget(96, 96, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      format: THREE.RGBAFormat,
+    });
+    westEyeBuf = new Uint8Array(96 * 96 * 4);
+    westEyeCv = document.createElement("canvas");
+    westEyeCv.width = 96;
+    westEyeCv.height = 96;
+  }
+  const _headVec = new THREE.Vector3();
+  let hasTrueHeadEye = false;
+  if (vrm && vrm.humanoid) {
+    const headNode = vrm.humanoid.getNormalizedBoneNode("head");
+    if (headNode) {
+      headNode.updateWorldMatrix(true, false);
+      headNode.getWorldPosition(_headVec);
+      if (Number.isFinite(_headVec.x) && _headVec.lengthSq() > 0.01) {
+        hasTrueHeadEye = true;
+      }
+    }
+  }
   const lx = hmWorldAgentTarget.lily.x;
-  const ly = hmWorldAgentTarget.lily.y + 7.5;
   const lz = hmWorldAgentTarget.lily.z;
-  lilyEyeCam.position.set(lx - 18.0, Math.max(ly, evalHairTriggerMeters(lx - 18.0, lz) + 6.5), lz + 10.0);
+  const tx = hmWorldAgentTarget.twin.x;
+  const tz = hmWorldAgentTarget.twin.z;
+  const parapetX = Math.min(lx - 14.0, 272.0);
+  const groundY = Math.max(evalHairTriggerMeters(lx, lz), evalHairTriggerMeters(parapetX, lz));
+  const eyeY = hasTrueHeadEye ? Math.max(_headVec.y + 11.0, groundY + 11.5) : Math.max(hmWorldAgentTarget.lily.y + 11.0, groundY + 11.5);
+  lilyEyeCam.position.set(parapetX, eyeY, lz);
   if (hmActiveArc && hmShellMesh && hmShellMesh.visible) {
     lilyEyeCam.lookAt(hmShellMesh.position.x, hmShellMesh.position.y, hmShellMesh.position.z);
   } else {
-    lilyEyeCam.lookAt(185.0, evalHairTriggerMeters(185.0, 12.0) + 4.0, 12.0);
+    const ty = Math.max(hmWorldAgentTarget.twin.y, evalHairTriggerMeters(tx, tz)) + 8.0;
+    lilyEyeCam.lookAt(tx, ty, tz);
   }
   lilyEyeCam.updateMatrixWorld();
   const prevTarget = renderer.getRenderTarget();
@@ -3807,24 +3968,48 @@ function captureLilyFirstPersonRetina() {
     if (vrm) vrm.scene.visible = prevLilyVis;
     renderer.setRenderTarget(prevTarget);
   }
-  const ctx2d = lilyEyeCv.getContext("2d");
-  if (!ctx2d) return;
-  const imgData = ctx2d.createImageData(96, 96);
-  // Flip WebGL bottom-up rows into top-down sRGB-boosted canvas pixels so dark terrain & warheads pop crisply!
-  for (let y = 0; y < 96; y++) {
-    const srcOff = (95 - y) * 96 * 4;
-    const dstOff = y * 96 * 4;
-    for (let x = 0; x < 96 * 4; x += 4) {
-      imgData.data[dstOff + x]     = Math.min(255, Math.round(Math.pow(lilyEyeBuf[srcOff + x] / 255, 0.72) * 255));
-      imgData.data[dstOff + x + 1] = Math.min(255, Math.round(Math.pow(lilyEyeBuf[srcOff + x + 1] / 255, 0.72) * 255));
-      imgData.data[dstOff + x + 2] = Math.min(255, Math.round(Math.pow(lilyEyeBuf[srcOff + x + 2] / 255, 0.72) * 255));
-      imgData.data[dstOff + x + 3] = 255;
+  blitRetinaBufferToCanvas(lilyEyeBuf, lilyEyeCv, outCv);
+
+  if (westEyeCam && westOutCv) {
+    const _westHeadVec = new THREE.Vector3();
+    let hasWestHead = false;
+    if (vrmTwin && vrmTwin.humanoid) {
+      const wHeadNode = vrmTwin.humanoid.getNormalizedBoneNode("head");
+      if (wHeadNode) {
+        wHeadNode.updateWorldMatrix(true, false);
+        wHeadNode.getWorldPosition(_westHeadVec);
+        if (Number.isFinite(_westHeadVec.x) && _westHeadVec.lengthSq() > 0.01) {
+          hasWestHead = true;
+        }
+      }
     }
-  }
-  ctx2d.putImageData(imgData, 0, 0);
-  if (outCv.getContext) {
-    const outCtx = outCv.getContext("2d");
-    if (outCtx) outCtx.drawImage(lilyEyeCv, 0, 0, outCv.width, outCv.height);
+    const westParapetX = Math.max(tx + 14.0, -272.0);
+    const westGroundY = Math.max(evalHairTriggerMeters(tx, tz), evalHairTriggerMeters(westParapetX, tz));
+    const westEyeY = hasWestHead ? Math.max(_westHeadVec.y + 11.0, westGroundY + 11.5) : Math.max(hmWorldAgentTarget.twin.y + 11.0, westGroundY + 11.5);
+    westEyeCam.position.set(westParapetX, westEyeY, tz);
+    if (hmActiveArc && hmShellMesh && hmShellMesh.visible) {
+      westEyeCam.lookAt(hmShellMesh.position.x, hmShellMesh.position.y, hmShellMesh.position.z);
+    } else {
+      const eastLookY = Math.max(hmWorldAgentTarget.lily.y, evalHairTriggerMeters(lx, lz)) + 8.0;
+      westEyeCam.lookAt(lx, eastLookY, lz);
+    }
+    westEyeCam.updateMatrixWorld();
+    const prevTwinVis = vrmTwin ? vrmTwin.scene.visible : true;
+    if (vrmTwin) vrmTwin.scene.visible = false;
+    try {
+      renderer.setRenderTarget(westEyeRT);
+      renderer.render(scene, westEyeCam);
+      renderer.readRenderTargetPixels(westEyeRT, 0, 0, 96, 96, westEyeBuf);
+    } finally {
+      if (vrmTwin) vrmTwin.scene.visible = prevTwinVis;
+      renderer.setRenderTarget(prevTarget);
+    }
+    blitRetinaBufferToCanvas(westEyeBuf, westEyeCv, westOutCv);
+    const westLbl = document.getElementById("west-retina-lbl");
+    if (westLbl) {
+      const isCoopNow = String(currentMode || "").startsWith("coop_");
+      westLbl.textContent = !isCoopNow ? "⌖ WEST · TWIN" : (activeCoopPartner === "human" ? "⌖ WEST · YOU" : "⌖ WEST · 85M");
+    }
   }
   const posEl = document.getElementById("lily-retina-pos");
   if (posEl) {
@@ -4078,7 +4263,7 @@ setTimeout(() => {
     playOvBoot.classList.add("hidden");
     const onceUnlock = () => {
       unlockVoice();
-      htAudio.setDystopianDrone(currentMode === "hair_trigger" && !BOOT_TENSOR_DEFAULT);
+      htAudio.setDystopianDrone(isHairTriggerMode(currentMode) && !BOOT_TENSOR_DEFAULT);
       window.removeEventListener("pointerdown", onceUnlock);
       window.removeEventListener("keydown", onceUnlock);
     };
@@ -4549,14 +4734,49 @@ async function pumpSpeech() {
   else { speaking = false; mouthDrive = 0; }
 }
 let sharedLilyAnalyser = null;
+let sharedVoiceMasterGain = null;
 const sharedAnalyserData = new Float32Array(512);
+function getVoiceMasterGain(ctx) {
+  if (!sharedVoiceMasterGain) {
+    sharedVoiceMasterGain = ctx.createGain();
+    sharedVoiceMasterGain.gain.value = masterAudioVolume;
+    sharedVoiceMasterGain.connect(ctx.destination);
+  }
+  return sharedVoiceMasterGain;
+}
 function getLilyAnalyser(ctx) {
   if (!sharedLilyAnalyser) {
     sharedLilyAnalyser = ctx.createAnalyser();
     sharedLilyAnalyser.fftSize = 512;
-    sharedLilyAnalyser.connect(ctx.destination);
+    sharedLilyAnalyser.connect(getVoiceMasterGain(ctx));
   }
   return sharedLilyAnalyser;
+}
+
+function applyMasterVolumeEverywhere(vol, persist = true) {
+  masterAudioVolume = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 0.45));
+  window.__HT_MASTER_VOLUME__ = masterAudioVolume;
+  if (persist) {
+    try { localStorage.setItem("hair_trigger_master_volume", String(masterAudioVolume)); } catch {}
+  }
+  if (htAudio.masterGain) htAudio.masterGain.gain.value = masterAudioVolume;
+  if (htAudio.lyriaEl) htAudio.lyriaEl.volume = 0.34 * masterAudioVolume;
+  if (sharedVoiceMasterGain) sharedVoiceMasterGain.gain.value = masterAudioVolume;
+  if (masterAudioVolume <= 0.005 && window.speechSynthesis) {
+    try { window.speechSynthesis.cancel(); } catch {}
+  }
+  const pct = Math.round(masterAudioVolume * 100);
+  const sl = document.getElementById("ht-master-vol-slider");
+  const vl = document.getElementById("ht-master-vol-val");
+  const ic = document.getElementById("ht-master-vol-icon");
+  if (sl && Number(sl.value) !== pct) sl.value = String(pct);
+  if (vl) vl.textContent = `${pct}%`;
+  if (ic) ic.textContent = pct === 0 ? "🔇" : (pct < 50 ? "🔉" : "🔊");
+  fetch("/voice/volume", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ volume: masterAudioVolume }),
+  }).catch(() => {});
 }
 
 async function speakLocalWav(clean, marks, speaker = "lily") {
@@ -4593,7 +4813,7 @@ async function speakLocalWav(clean, marks, speaker = "lily") {
       const thoughtGain = ctx.createGain();
       thoughtGain.gain.value = 0.84;
       src.connect(thoughtGain);
-      thoughtGain.connect(ctx.destination);
+      thoughtGain.connect(getVoiceMasterGain(ctx));
       await new Promise((resolve) => { src.onended = resolve; src.start(); });
     } else if (speaker === "lily" || speaker === "twin") {
       if (speaker === "twin") setTwinOnStage(true);
@@ -4629,7 +4849,7 @@ async function speakLocalWav(clean, marks, speaker = "lily") {
       twinSpeaking = false;
       mouthDrive = 0;
       twinMouthDrive = 0;
-      src.connect(ctx.destination);
+      src.connect(getVoiceMasterGain(ctx));
       await new Promise((resolve) => { src.onended = resolve; src.start(); });
     }
   } finally {
@@ -4657,6 +4877,7 @@ function speakNarratorWebSpeech(clean, driveTwin = false) {
     if (dmVoice) u.voice = dmVoice;
     u.rate = 1.05;
     u.pitch = driveTwin ? 1.02 : 0.9;
+    u.volume = masterAudioVolume;
     if (driveTwin) {
       u.onboundary = () => { twinMouthDrive = 0.72 + Math.random() * 0.28; };
     }
@@ -4853,7 +5074,7 @@ function speakWebSpeech(clean, marks, muteMouth = false) {
       if (voice) u.voice = voice;
       u.rate = muteMouth ? clamp(rate * 0.94, 0.72, 1.18) : rate;
       u.pitch = muteMouth ? clamp(pitch * 0.97, 0.65, 1.45) : pitch;
-      if (muteMouth) u.volume = 0.85;
+      u.volume = clamp((muteMouth ? 0.85 : 1.0) * masterAudioVolume, 0, 1);
       let firedIdx = 0;
       u.onboundary = (e) => {
         if (!muteMouth) {
@@ -4913,7 +5134,7 @@ async function handleYoutubePlayStart(e) {
     setWorkspaceView("scanner");
     return;
   }
-  htAudio.setDystopianDrone(currentMode === "hair_trigger");
+  htAudio.setDystopianDrone(isHairTriggerMode(currentMode));
   if (currentMode === "chat") {
     await sendGameAction("switch", undefined, "chat");
     zHint.focus();
@@ -5420,40 +5641,32 @@ window.toggleRefereeVoice = (forceMuted) => {
   return muteReferee;
 };
 syncRefereeMuteUI(true);
-
-// Mount lightweight top-left `File ▾` menu on local Node server mode when `inbrowser-host.mjs` is not active!
-setTimeout(() => {
-  if (window.parent !== window || document.getElementById("kw-ckpt-bar") || window.__KINDERA_BOOT_PROMISE__) return;
-  const bar = document.createElement("div");
-  bar.id = "kw-ckpt-bar";
-  bar.style.cssText = "position:fixed;top:8px;left:10px;z-index:90;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;color:#cbd5e1;user-select:none";
-  const itemCss = "display:flex;align-items:center;justify-content:space-between;width:100%;padding:6px 10px;border:0;border-radius:6px;background:transparent;color:#dbe4ee;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;text-align:left;cursor:pointer";
-  bar.innerHTML = `
-    <button id="kw-file-trigger" type="button" aria-haspopup="menu" aria-expanded="false" style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:rgba(9,15,22,0.88);border:1px solid rgba(148,163,184,0.28);color:#e2e8f0;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,0.4)">
-      <img src="./logo.png" width="15" height="15" alt="" style="border-radius:3px;flex-shrink:0" />
-      <span>File</span>
-      <span style="opacity:0.6;font-size:9.5px">▾</span>
-    </button>
-    <div id="kw-file-menu" role="menu" style="display:none;position:absolute;top:calc(100% + 5px);left:0;width:230px;padding:6px;border-radius:9px;background:rgba(9,15,22,0.97);border:1px solid rgba(148,163,184,0.28);box-shadow:0 14px 34px rgba(0,0,0,0.72);backdrop-filter:blur(12px)">
-      <button id="kw-referee-voice-toggle" type="button" role="menuitem" style="${itemCss}">${muteReferee ? "🔇 Referee Voice: OFF" : "🔊 Referee Voice: ON"}</button>
-    </div>
-  `;
-  document.body.appendChild(bar);
-  const trig = document.getElementById("kw-file-trigger");
-  const menu = document.getElementById("kw-file-menu");
-  trig?.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-    const open = menu.style.display !== "block";
-    menu.style.display = open ? "block" : "none";
+// Referee voice & all sound settings are consolidated inside the bottom-left ⚙️ Settings popup.
+if (/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || "") && !window.__KINDERA_BOOT_PROMISE__) {
+  let bgGen = null;
+  let bgUiGen = null;
+  const pollBg = async () => {
+    try {
+      const r = await fetch("/__bluegreen/status?t=" + Date.now(), { cache: "no-store" });
+      if (!r.ok) return false;
+      const d = await r.json();
+      if (!d || !d.ok) return false;
+      if (bgGen === null) {
+        bgGen = d.generation;
+        bgUiGen = d.uiGeneration ?? 1;
+      } else if (!d.deploying && (d.generation !== bgGen || (d.uiGeneration ?? 1) !== bgUiGen)) {
+        window.location.reload();
+        return false;
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  };
+  pollBg().then((supported) => {
+    if (supported) setInterval(pollBg, 1600);
   });
-  document.getElementById("kw-referee-voice-toggle")?.addEventListener("click", () => {
-    window.toggleRefereeVoice();
-    if (menu) menu.style.display = "none";
-  });
-  window.addEventListener("click", (ev) => {
-    if (!bar.contains(ev.target) && menu) menu.style.display = "none";
-  });
-}, 260);
+}
 const zReset = document.getElementById("z-reset");
 const zHint = document.getElementById("zork-hint");
 const zSend = document.getElementById("z-send");
@@ -6238,6 +6451,56 @@ function setWorkspaceView(view) {
   applySplitRatio(splitRatio);
 }
 
+// Wire bottom-left Antigravity-style `⚙️ Settings` Pop-up & Master Volume Slider at boot!
+(() => {
+  const sBtn = document.getElementById("ht-settings-btn");
+  const sPop = document.getElementById("ht-settings-popup");
+  const sClose = document.getElementById("ht-settings-close");
+  const sSlider = document.getElementById("ht-master-vol-slider");
+  const sRefBtn = document.getElementById("ht-settings-ref-btn");
+  const syncRefInSettings = () => {
+    if (sRefBtn) {
+      sRefBtn.textContent = muteReferee ? "🔇 OFF" : "🔊 ON";
+      sRefBtn.style.color = muteReferee ? "#94a3b8" : "#5eead4";
+    }
+  };
+  applyMasterVolumeEverywhere(masterAudioVolume, false);
+  syncRefInSettings();
+  const toggleSettings = (open) => {
+    if (!sPop || !sBtn) return;
+    const next = typeof open === "boolean" ? open : (sPop.style.display === "none");
+    sPop.style.display = next ? "block" : "none";
+    sBtn.setAttribute("aria-expanded", next ? "true" : "false");
+    syncRefInSettings();
+  };
+  sBtn?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    unlockVoice();
+    toggleSettings();
+  });
+  sClose?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    toggleSettings(false);
+  });
+  sPop?.addEventListener("click", (ev) => ev.stopPropagation());
+  sSlider?.addEventListener("input", (ev) => {
+    unlockVoice();
+    applyMasterVolumeEverywhere(Number(ev.target.value) / 100, true);
+  });
+  sRefBtn?.addEventListener("click", () => {
+    unlockVoice();
+    muteReferee = !muteReferee;
+    syncRefereeMuteUI(true);
+    syncRefInSettings();
+  });
+  document.addEventListener("click", () => {
+    if (sPop && sPop.style.display !== "none") toggleSettings(false);
+  });
+  window.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && sPop && sPop.style.display !== "none") toggleSettings(false);
+  });
+})();
+
 function setCtTabOpen(open) {
   setWorkspaceView(open ? "scanner" : "game");
 }
@@ -6341,18 +6604,29 @@ function setActiveTabUI(mode, forceExitCt = false) {
       zTurbo.textContent = mode === "zork" ? "⚡ Zip Moves" : "⚡ Zip Games";
     }
   }
-  if (mode !== "hair_trigger" && mode !== "whisper_chess" && mode !== "charades_nav" && mode !== "telephone" && mode !== "word_bag" && mode !== "synonyms_antonyms" && mode !== "vocab_puzzle" && mode !== "define_and_recall" && mode !== "math_puzzle" && mode !== "word_count" && !String(mode || "").startsWith("repeat_") && !String(mode || "").startsWith("preschool_") && !String(mode || "").startsWith("gt_")) {
+  if (String(mode || "").startsWith("coop_") || (mode !== "hair_trigger" && mode !== "whisper_chess" && mode !== "charades_nav" && mode !== "telephone" && mode !== "word_bag" && mode !== "synonyms_antonyms" && mode !== "vocab_puzzle" && mode !== "define_and_recall" && mode !== "math_puzzle" && mode !== "word_count" && !String(mode || "").startsWith("repeat_") && !String(mode || "").startsWith("preschool_") && !String(mode || "").startsWith("gt_"))) {
     setTwinOnStage(false);
   }
+  const { base: modeBase, isCoop: modeIsCoop } = unwrapCoopModeKey(mode);
+  const coopWrapEl = document.getElementById("coop-partner-wrap");
+  if (coopWrapEl) coopWrapEl.style.display = modeIsCoop ? "inline-flex" : "none";
+  const flipTwinBtn = document.getElementById("twin-compare-flip-btn");
+  if (flipTwinBtn) {
+    const canFlip = !isChat && !isCorpus && mode !== "zork";
+    flipTwinBtn.style.display = canFlip ? "inline-block" : "none";
+    flipTwinBtn.textContent = modeIsCoop ? "⇄ Twin Version" : "⇄ Non-Twin";
+    flipTwinBtn.style.color = modeIsCoop ? "#67e8f9" : "#fde68a";
+  }
+  syncCoopPartnerButtonsUI();
   if (typeof syncHairTriggerWorldVisibility === "function") {
-    if (mode === "hair_trigger") {
+    if (isHairTriggerMode(mode)) {
       syncHairTriggerWorldVisibility(true);
     } else if (!hmManualMountainView) {
       syncHairTriggerWorldVisibility(false);
     }
   }
   const chessWrapEl = document.getElementById("chess-board-wrap");
-  if (chessWrapEl && mode !== "whisper_chess") {
+  if (chessWrapEl && modeBase !== "whisper_chess") {
     chessWrapEl.style.display = "none";
   }
   zHint.placeholder = isChat
@@ -6443,7 +6717,70 @@ const ALL_GAME_MODES = [
   "truth_and_deception",
   "simple_negotiation",
   "zork",
+  "coop_hair_trigger",
+  "coop_whisper_chess",
+  "coop_charades_nav",
+  "coop_sam_and_lily",
+  "coop_telephone",
+  "coop_word_bag",
+  "coop_synonyms_antonyms",
+  "coop_vocab_puzzle",
+  "coop_define_and_recall",
+  "coop_math_puzzle",
+  "coop_gt_coordination",
+  "coop_gt_anticoordination",
+  "coop_gt_stag_hunt",
+  "coop_gt_iterated_pd",
+  "coop_gt_ultimatum",
+  "coop_simon_says_body",
+  "coop_repeat_first_word",
+  "coop_repeat_last_word",
+  "coop_repeat_any_word",
+  "coop_word_count",
+  "coop_preschool_animals",
+  "coop_preschool_colors",
+  "coop_preschool_foods",
+  "coop_preschool_things",
+  "coop_family_social",
+  "coop_courtroom_trial",
+  "coop_pocket_clue",
+  "coop_truth_and_deception",
+  "coop_simple_negotiation",
 ];
+
+function syncCoopPartnerButtonsUI() {
+  const bHum = document.getElementById("coop-p-human");
+  const bLlm = document.getElementById("coop-p-llm");
+  const isHum = activeCoopPartner === "human";
+  if (bHum) {
+    bHum.style.background = isHum ? "rgba(16,185,129,.42)" : "transparent";
+    bHum.style.borderColor = isHum ? "#34d399" : "rgba(148,163,184,.28)";
+    bHum.style.color = isHum ? "#ecfdf5" : "#cbd5e1";
+  }
+  if (bLlm) {
+    bLlm.style.background = !isHum ? "rgba(14,116,144,.55)" : "transparent";
+    bLlm.style.borderColor = !isHum ? "#38bdf8" : "rgba(148,163,184,.28)";
+    bLlm.style.color = !isHum ? "#e0f2fe" : "#cbd5e1";
+  }
+}
+
+document.getElementById("coop-p-human")?.addEventListener("click", () => {
+  activeCoopPartner = "human";
+  try { localStorage.setItem("kindera_coop_partner", "human"); } catch {}
+  syncCoopPartnerButtonsUI();
+  void sendGameAction("set_partner", undefined, currentMode, undefined, undefined, undefined, { partner: "human" });
+});
+document.getElementById("coop-p-llm")?.addEventListener("click", () => {
+  activeCoopPartner = "nontwin_llm";
+  try { localStorage.setItem("kindera_coop_partner", "nontwin_llm"); } catch {}
+  syncCoopPartnerButtonsUI();
+  void sendGameAction("set_partner", undefined, currentMode, undefined, undefined, undefined, { partner: "nontwin_llm" });
+});
+document.getElementById("twin-compare-flip-btn")?.addEventListener("click", () => {
+  const { base, isCoop } = unwrapCoopModeKey(currentMode);
+  const target = isCoop ? base : `coop_${base}`;
+  chooseGameFromPicker(target);
+});
 
 let manualModeLockUntil = 0;
 let requestedManualMode = null;
@@ -6713,6 +7050,7 @@ let gpVisibleItems = [];
 function classifyGamePickerCat(groupLabel, val) {
   const g = String(groupLabel || "").toLowerCase();
   const v = String(val || "").toLowerCase();
+  if (v.startsWith("coop_") || g.includes("co-op") || g.includes("non-twin")) return "coop";
   if (v.startsWith("corpus_") || g.includes("corpora")) return "corpora";
   if (v.startsWith("gt_") || g.includes("game theory")) return "gt";
   if (v.startsWith("preschool_") || v.startsWith("repeat_") || v === "word_count" || g.includes("preschool")) return "preschool";
@@ -6857,6 +7195,7 @@ window.addEventListener("keydown", (e) => {
     }
   }
 });
+
 syncSearchableGamePickerButton(currentMode);
 document.getElementById("game-prev-btn")?.addEventListener("click", () => {
   const idx = Math.max(0, ALL_GAME_MODES.indexOf(currentMode));
@@ -7645,7 +7984,7 @@ async function sendGameAction(action, hint, modeOverride, episodes, reward, dura
     const r = await fetch("/game/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, hint, mode: effMode, episodes, durationSec, reward, ...(extraBody || {}) }),
+      body: JSON.stringify({ action, hint, mode: effMode, episodes, durationSec, reward, partner: activeCoopPartner, ...(extraBody || {}) }),
     });
     if (r.ok) renderGameState(await r.json());
   } catch (e) {
@@ -8003,26 +8342,40 @@ function renderArenaState(st) {
   }
 
   const b = st.board || {};
-  const showTwinNow = gk === "sam_and_lily" || gk === "hair_trigger" || ((gk === "whisper_chess" || gk === "charades_nav" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "vocab_puzzle" || gk === "math_puzzle" || gk.startsWith("gt_")) && (
+  if (b.coop_partner === "human" || b.coop_partner === "nontwin_llm") {
+    activeCoopPartner = b.coop_partner;
+    syncCoopPartnerButtonsUI();
+  }
+  const { base: gkBase, isCoop: gkIsCoop } = unwrapCoopModeKey(gk);
+  const showTwinNow = !gkIsCoop && (gk === "sam_and_lily" || gk === "hair_trigger" || ((gk === "whisper_chess" || gk === "charades_nav" || gk === "telephone" || gk === "word_bag" || gk === "synonyms_antonyms" || gk === "vocab_puzzle" || gk === "math_puzzle" || gk.startsWith("gt_")) && (
     Number(b.hint_rung ?? 0) >= 2 ||
     String(b.brain_source || "").includes("Twin") ||
     (st.transcript || []).some((t) => t.speaker === "twin")
-  ));
+  )));
   setTwinOnStage(showTwinNow);
-  if (gk === "hair_trigger") {
+  if (b.awaiting_human_partner && zHint) {
+    zHint.placeholder = String(b.human_partner_prompt || "👤 Your Turn (Human Partner): Type your prompt or move for Lily and press Send…");
+  }
+  if (isHairTriggerMode(gk)) {
     applyHairTriggerBoard(b, st.currentPlayer || "sam");
+    const westRet = document.getElementById("ht-west-reticle");
+    if (westRet) {
+      const wTitle = gkIsCoop ? (activeCoopPartner === "human" ? "YOU (HUMAN)" : "NON-TWIN LLM") : "TWIN";
+      westRet.textContent = `⌖ WEST · ${wTitle} ${Math.round(b.twin_hp ?? 100)}%`;
+    }
     const tickerEl = document.getElementById("ht-hotline-ticker");
     if (tickerEl) {
       const rawTr = Array.isArray(st.transcript) ? st.transcript : [];
       let lastDial = null;
       for (let i = rawTr.length - 1; i >= 0; i--) {
-        if (rawTr[i] && (rawTr[i].speaker === "twin" || rawTr[i].speaker === "lily") && String(rawTr[i].text || "").trim()) {
+        if (rawTr[i] && (rawTr[i].speaker === "twin" || rawTr[i].speaker === "sam" || rawTr[i].speaker === "lily") && String(rawTr[i].text || "").trim()) {
           lastDial = rawTr[i];
           break;
         }
       }
+      const westLbl = gkIsCoop ? (activeCoopPartner === "human" ? "WEST (HUMAN)" : "WEST (NON-TWIN LLM)") : "WEST SILO (TWIN)";
       const whoBadge = lastDial
-        ? (lastDial.speaker === "twin" ? "📡 WEST SILO (TWIN)" : "📡 EAST SILO (LILY)")
+        ? ((lastDial.speaker === "twin" || lastDial.speaker === "sam") ? `📡 ${westLbl}` : "📡 EAST SILO (LILY)")
         : "📡 RED HOTLINE";
       const msgTxt = lastDial ? String(lastDial.text || "").trim().slice(0, 145) : String(b.row1_val || "Standoff active");
       const statusSuffix = hmActiveArc
@@ -8031,7 +8384,7 @@ function renderArenaState(st) {
       tickerEl.textContent = `${whoBadge}: "${msgTxt}"${statusSuffix}`;
     }
   }
-  renderChessBoardCard(gk === "whisper_chess" ? b : null);
+  renderChessBoardCard(gkBase === "whisper_chess" ? b : null);
   zwLbl1.textContent = b.row1_label || "📜 Row 1:";
   zInv.textContent = b.row1_val || b.fact1 || b.lily_resources || "—";
   zwLbl2.textContent = b.row2_label || "📜 Row 2:";
@@ -9425,7 +9778,7 @@ function frame() {
 
       // Trigger discrete 1.1s camera glide ONLY when turn phase changes AND user hasn't manually moved the camera recently!
       const nowCamMs = performance.now();
-      if (!htRocketPovEnabled && htAutoCamEnabled && currentMode === "hair_trigger" && !htUserInteractingCam && nowCamMs >= htManualCamHoldUntil) {
+      if (!htRocketPovEnabled && htAutoCamEnabled && isHairTriggerMode(currentMode) && !htUserInteractingCam && nowCamMs >= htManualCamHoldUntil) {
         const tx = hmWorldAgentTarget.twin.x, ty = hmWorldAgentTarget.twin.y, tz = hmWorldAgentTarget.twin.z;
         const lx = hmWorldAgentTarget.lily.x, ly = hmWorldAgentTarget.lily.y, lz = hmWorldAgentTarget.lily.z;
         let phaseKey = `turn_${htCurrentTurnPlayer}`;
