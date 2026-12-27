@@ -28,15 +28,14 @@ describe("Hair Trigger v1.1.0 — 1.4km SEL Continent, C&C Autonomous Harvesters
     assert.ok(webglSrc.includes("SEL_ARGMIN_SOLVER_FRAG"));
   });
 
-  it("scales landmass to 1.4km (680m inter-base range) with lowered -8.5m SEL ocean and File-menu Referee mute", () => {
+  it("scales landmass to 2.8km (1160m inter-base range) with lowered -8.5m SEL ocean and Settings popup Referee mute", () => {
     const indexHtml = readFileSync(join(repoRoot, "avatar", "index.html"), "utf8");
-    const hostMjs = readFileSync(join(repoRoot, "web", "inbrowser-host.mjs"), "utf8");
-    assert.ok(indexHtml.includes('const HT_WORLD_SPAN = 1800.0;'));
+    assert.ok(indexHtml.includes('const HT_WORLD_SPAN = 3400.0;'));
     assert.ok(indexHtml.includes('createCnCHarvesterVehicle'));
     assert.ok(indexHtml.includes('createCnCRefineryMesh'));
     assert.ok(indexHtml.includes('id="eye-viewfinder"'));
     assert.ok(!indexHtml.includes('<div id="eye"'));
-    assert.ok(hostMjs.includes('id="kw-referee-voice-toggle"'));
+    assert.ok(indexHtml.includes('id="ht-settings-btn"'));
     assert.ok(indexHtml.includes('window.toggleRefereeVoice'));
 
     const pyDir = join(repoRoot, "games", "textarena");
@@ -48,16 +47,16 @@ describe("Hair Trigger v1.1.0 — 1.4km SEL Continent, C&C Autonomous Harvesters
           "import json, math, sys",
           `sys.path.insert(0, ${JSON.stringify(pyDir)})`,
           "from sel_ballistics_compiled import sel_terrain, sel_terrain_seeded, sel_water, sel_wind_vec3, sel_integrate_3d",
-          "h_west = sel_terrain(-340.0, 0.0)",
-          "h_east = sel_terrain(340.0, 0.0)",
+          "h_west = sel_terrain(-580.0, 0.0)",
+          "h_east = sel_terrain(580.0, 0.0)",
           "h_mid = sel_terrain(0.0, 0.0)",
           "h_seeded_a = sel_terrain_seeded(0.0, 0.0, 12345.0, 1.15, 0.92, 12.0)",
           "h_seeded_b = sel_terrain_seeded(0.0, 0.0, 67890.0, 0.86, 1.22, -12.0)",
           "assert abs(h_seeded_a - h_seeded_b) > 0.5, 'seeded terrain constants must vary procedural topography'",
-          "h_ocean = sel_terrain(820.0, 0.0)",
-          "w_sea = sel_water(820.0, 0.0, 1.0, 4.0, -2.5)",
+          "h_ocean = sel_terrain(1620.0, 0.0)",
+          "w_sea = sel_water(1620.0, 0.0, 1.0, 4.0, -2.5)",
           "wx, wy, wz = sel_wind_vec3(0.0, 45.0, 0.0, 4.0, -2.5, 1.8)",
-          "pts, hit = sel_integrate_3d(-340.0, h_west + 0.5, 0.0, 32.0, 0.0, 118.0, 4.0, -2.5, 1.8, sel_terrain)",
+          "pts, hit = sel_integrate_3d(-580.0, h_west + 0.5, 0.0, 32.0, 0.0, 148.0, 4.0, -2.5, 1.8, sel_terrain)",
           "print(json.dumps({'h_west': h_west, 'h_east': h_east, 'h_mid': h_mid, 'h_ocean': h_ocean, 'w_sea': w_sea, 'w_norm': math.hypot(wx, wy, wz), 'pts': len(pts), 'hit_x': hit[0]}))",
         ].join("; "),
       ],
@@ -75,10 +74,10 @@ describe("Hair Trigger v1.1.0 — 1.4km SEL Continent, C&C Autonomous Harvesters
     };
     assert.ok(parsed.h_west > 12.0 && parsed.h_east > 12.0);
     assert.ok(parsed.h_mid > 8.0);
-    assert.ok(parsed.h_ocean < parsed.w_sea, "Outer ocean shelf at 820m must sit below lowered -8.5m SEL sea level");
+    assert.ok(parsed.h_ocean < parsed.w_sea, "Outer ocean shelf at 1620m must sit below lowered -8.5m SEL sea level");
     assert.ok(parsed.w_norm > 1.0);
     assert.ok(parsed.pts > 12);
-    assert.ok(parsed.hit_x > -120.0);
+    assert.ok(parsed.hit_x > -320.0);
   });
 
   it("supports C&C Harvester construction, Refinery ore unloading, and warhead/ABM fabrication", async () => {

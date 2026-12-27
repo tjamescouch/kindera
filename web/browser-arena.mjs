@@ -172,7 +172,14 @@ export const CONCISE_WORD_BUDGETS = {
   gt_ultimatum: 9,
 };
 
-export function computeExtraWordPenalty(gameKey, spokenText) {
+export function unwrapCoopMode(rawKey) {
+  const s = String(rawKey || "").trim();
+  if (s.startsWith("coop_")) return { baseKey: s.slice(5), isCoop: true };
+  return { baseKey: s, isCoop: false };
+}
+
+export function computeExtraWordPenalty(rawGameKey, spokenText) {
+  const { baseKey: gameKey } = unwrapCoopMode(rawGameKey);
   if (!spokenText || gameKey === "sam_and_lily" || gameKey === "chat") return { penalty: 0, wordCount: 0, budget: 0 };
   const budget = CONCISE_WORD_BUDGETS[gameKey] ?? 10;
   const words = String(spokenText).trim().match(/[A-Za-z0-9']+/g) || [];
@@ -182,7 +189,8 @@ export function computeExtraWordPenalty(gameKey, spokenText) {
   return { penalty, wordCount: words.length, budget };
 }
 
-export function computeConsolationBonus(gameKey, spokenText) {
+export function computeConsolationBonus(rawGameKey, spokenText) {
+  const { baseKey: gameKey } = unwrapCoopMode(rawGameKey);
   const words = String(spokenText || "").trim().match(/[A-Za-z0-9']+/g) || [];
   if (!words.length) return { bonus: 0, reasons: [] };
   const low = String(spokenText || "").toLowerCase();
@@ -333,8 +341,9 @@ const ZORK_WORLD = {
 };
 
 export class BrowserGameCoordinator {
-  constructor(engine, { onBodyEvent, onSpeakEvent, onGameEvent, onMechEvent } = {}) {
+  constructor(engine, { nonTwinEngine = null, onBodyEvent, onSpeakEvent, onGameEvent, onMechEvent } = {}) {
     this.engine = engine;
+    this.nonTwinEngine = nonTwinEngine;
     this.onBodyEvent = onBodyEvent;
     this.onSpeakEvent = onSpeakEvent;
     this.onGameEvent = onGameEvent;
@@ -344,6 +353,8 @@ export class BrowserGameCoordinator {
     this.refereeMuted = false;
     this.autoFlushKvOnSleep = true;
     this.activeMode = "hair_trigger";
+    this.coopPartner = "nontwin_llm"; // "human" | "nontwin_llm"
+    this.modeStats = {};
     this.bodyPostureKey = "hands_down";
     this.bodyPostureDesc = "hands resting down";
 
@@ -572,7 +583,82 @@ export class BrowserGameCoordinator {
   // 33 Arena Games (including Embodied `🫡 Simon Says Body`!)
   // =========================================================================
 
-  _buildScenario(gameKey) {
+  setCoopPartner(partner, emit = true) {
+    const p = String(partner || "").trim().toLowerCase();
+    if (p === "human" || p === "nontwin_llm") {
+      this.coopPartner = p;
+      if (this.currentMatch && unwrapCoopMode(this.currentMatch.gameKey).isCoop && !this.currentMatch.done) {
+        this.startArenaMatch(this.currentMatch.gameKey, false);
+        return this._arenaSnapshot();
+      }
+    }
+    const st = this.getState();
+    if (emit) this.onGameEvent?.(st);
+    return st;
+  }
+
+  _recordModeOutcome(modeKey, won) {
+    if (!this.modeStats[modeKey]) this.modeStats[modeKey] = { episodes: 0, wins: 0 };
+    this.modeStats[modeKey].episodes += 1;
+    if (won) this.modeStats[modeKey].wins += 1;
+  }
+
+  _buildTwinComparison(rawGameKey) {
+    const { baseKey } = unwrapCoopMode(rawGameKey);
+    const twinKey = baseKey;
+    const coopKey = `coop_${baseKey}`;
+    const twinElo = this._eloOf(twinKey);
+    const coopElo = this._eloOf(coopKey);
+    const tRec = this.modeStats[twinKey] || { episodes: 0, wins: 0 };
+    const cRec = this.modeStats[coopKey] || { episodes: 0, wins: 0 };
+    const tWr = tRec.episodes > 0 ? Number(((100 * tRec.wins) / tRec.episodes).toFixed(1)) : null;
+    const cWr = cRec.episodes > 0 ? Number(((100 * cRec.wins) / cRec.episodes).toFixed(1)) : null;
+    const diff = coopElo - twinElo;
+    const sign = diff > 0 ? "+" : "";
+    const pLbl = this.coopPartner === "human" ? "👤 Human" : "🤖 Non-Twin LLM";
+    return {
+      twin_key: twinKey,
+      coop_key: coopKey,
+      twin_elo: twinElo,
+      nontwin_elo: coopElo,
+      elo_diff: diff,
+      twin_win_rate: tWr,
+      nontwin_win_rate: cWr,
+      twin_episodes: tRec.episodes,
+      nontwin_episodes: cRec.episodes,
+      partner_mode: this.coopPartner,
+      summary: `Twin ${twinElo} Elo (${tWr !== null ? tWr + "%/" + tRec.episodes + "g" : "0g"}) vs Non-Twin [${pLbl}] ${coopElo} Elo (${cWr !== null ? cWr + "%/" + cRec.episodes + "g" : "0g"}) · Δ ${sign}${diff} Elo`,
+    };
+  }
+
+  _buildScenario(rawGameKey) {
+    const { baseKey: gameKey, isCoop } = unwrapCoopMode(rawGameKey);
+    const sc = this._buildBaseScenario(gameKey);
+    if (isCoop) {
+      const isHuman = this.coopPartner === "human";
+      sc.isCoop = true;
+      sc.coopPartner = this.coopPartner;
+      sc.partnerSpeaker = "sam";
+      sc.partnerName = isHuman ? "You (Human)" : "Non-Twin LLM";
+      sc.title = `🤝 Non-Twin [${isHuman ? "👤 Human" : "🤖 Non-Twin LLM"}] · ${sc.title}`;
+      if (!isHuman && this.nonTwinEngine) {
+        // Query the separate independent Non-Twin LLM engine to choose/modulate Partner 0's prompt!
+        const ntPick = this.nonTwinEngine.scoreCandidateOptions(
+          sc.partnerPrompt,
+          [sc.partnerPrompt, ...(sc.candidates || []).slice(0, 2)],
+          0.65,
+        );
+        if (gameKey === "sam_and_lily" && !this.nonTwinEngine.isBootstrap) {
+          // Keep conversational prompt crisp
+        } else if (gameKey === "hair_trigger" && ntPick && typeof ntPick.bestIdx === "number" && ntPick.bestIdx === 1) {
+          sc.partnerPrompt = `Non-Twin West Commander (${this.nonTwinEngine.checkpointName}): holding salvo for bilateral ceasefire negotiation — ${sc.partnerPrompt}`;
+        }
+      }
+    }
+    return sc;
+  }
+
+  _buildBaseScenario(gameKey) {
     const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
     if (gameKey === "simon_says_body") {
       const otherActions = BODY_ACTIONS.filter((a) => a.key !== this.bodyPostureKey);
@@ -706,8 +792,8 @@ export class BrowserGameCoordinator {
         const tC0 = Number((0.84 + Math.random() * 0.42).toFixed(3));
         const tC1 = Number((0.82 + Math.random() * 0.44).toFixed(3));
         const tC2 = Number(((Math.random() - 0.5) * 32.0).toFixed(2));
-        const tx = -340 + (Math.random() * 16 - 8), tz = Math.random() * 32 - 16;
-        const lx = 340 + (Math.random() * 16 - 8), lz = Math.random() * 32 - 16;
+        const tx = -580 + (Math.random() * 24 - 12), tz = Math.random() * 44 - 22;
+        const lx = 580 + (Math.random() * 24 - 12), lz = Math.random() * 44 - 22;
         this._htWorld = {
           terrain_seed: tSeed, terrain_c0: tC0, terrain_c1: tC1, terrain_c2: tC2,
           twin_x: Number(tx.toFixed(2)), twin_y: Number(sel_terrain_seeded_js(tx, tz, tSeed, tC0, tC1, tC2).toFixed(2)), twin_z: Number(tz.toFixed(2)),
@@ -858,7 +944,8 @@ export class BrowserGameCoordinator {
     };
   }
 
-  _scoreUtterance(gameKey, sc, spoken) {
+  _scoreUtterance(rawGameKey, sc, spoken) {
+    const { baseKey: gameKey } = unwrapCoopMode(rawGameKey);
     const clean = String(spoken || "").trim();
     if (!clean || !/[A-Za-z0-9]/.test(clean)) {
       return { rawDelta: -45, isSilence: true, won: false, partial: false, verdict: "⚠️ Silence foul (-45 pts / ×0.25): Lily must speak aloud!" };
@@ -1076,18 +1163,24 @@ export class BrowserGameCoordinator {
 
   startArenaMatch(gameKey, speakIntro = false) {
     this.activeMode = gameKey;
+    const { isCoop } = unwrapCoopMode(gameKey);
     const sc = this._buildScenario(gameKey);
     const elo = this._eloOf(gameKey);
     this.stats.skill_elo = elo;
     this.stats.skill_tier = skillEloLabel(elo);
+    const awaitingHuman = Boolean(isCoop && this.coopPartner === "human");
+    const introMsg = awaitingHuman
+      ? `${sc.title} · 👤 Your Turn (Human Partner): Type or click your Partner prompt/move below for Lily!`
+      : `${sc.title} · ${skillEloLabel(elo)}`;
     this.currentMatch = {
       gameKey,
       scenario: sc,
       turn: 0,
       done: false,
       autoPlay: false,
+      awaitingHumanPartner: awaitingHuman,
       transcript: [
-        { speaker: "narrator", name: "Referee", text: `${sc.title} · ${skillEloLabel(elo)}`, delta: 0 },
+        { speaker: "narrator", name: "Referee", text: introMsg, delta: 0 },
       ],
     };
     if (speakIntro && !this.refereeMuted) {
@@ -1104,21 +1197,52 @@ export class BrowserGameCoordinator {
     }
     const m = this.currentMatch;
     const sc = m.scenario;
+    const { baseKey, isCoop } = unwrapCoopMode(m.gameKey);
+    const trimmedHint = String(userOverrideHint || "").trim();
 
-    // Step 1: Partner speaks prompt
+    // Step 1: Partner speaks prompt (Human Partner, Non-Twin LLM, or Twin/Sam!)
     if (m.turn === 0) {
-      m.turn = 1;
-      m.transcript.push({
-        speaker: sc.partnerSpeaker,
-        name: sc.partnerName,
-        text: sc.partnerPrompt,
-        delta: 0,
-      });
-      if (!headless) {
-        this.onSpeakEvent?.({ text: sc.partnerPrompt, speaker: sc.partnerSpeaker });
-        const snap = this._arenaSnapshot();
-        this.onGameEvent?.(snap);
-        return snap;
+      if (isCoop && this.coopPartner === "human" && !headless) {
+        if (!trimmedHint) {
+          m.awaitingHumanPartner = true;
+          const snap = this._arenaSnapshot();
+          this.onGameEvent?.(snap);
+          return snap;
+        }
+        // Human Partner submitted their turn! Record it and immediately continue to Lily's response!
+        m.awaitingHumanPartner = false;
+        sc.partnerPrompt = trimmedHint;
+        sc.partnerName = "You (Human)";
+        sc.partnerSpeaker = "sam";
+        m.turn = 1;
+        m.transcript.push({
+          speaker: "sam",
+          name: "You (Human)",
+          text: trimmedHint,
+          delta: 0,
+        });
+        userOverrideHint = "";
+      } else {
+        m.awaitingHumanPartner = false;
+        if (isCoop && !headless && this.nonTwinEngine && !this.nonTwinEngine.isBootstrap && (baseKey === "sam_and_lily" || baseKey === "whisper_chess" || baseKey === "hair_trigger")) {
+          try {
+            const ntLine = await this.nonTwinEngine.generateReply([{ role: "user", content: sc.partnerPrompt }], { maxNewTokens: 26, temperature: 0.55 });
+            if (ntLine && ntLine.trim()) sc.partnerPrompt = ntLine.trim();
+          } catch {}
+        }
+        m.turn = 1;
+        m.transcript.push({
+          speaker: sc.partnerSpeaker,
+          name: sc.partnerName,
+          text: sc.partnerPrompt,
+          delta: 0,
+        });
+        if (!headless) {
+          this.onSpeakEvent?.({ text: sc.partnerPrompt, speaker: sc.partnerSpeaker });
+          const snap = this._arenaSnapshot();
+          this.onGameEvent?.(snap);
+          return snap;
+        }
       }
     }
 
@@ -1133,12 +1257,12 @@ export class BrowserGameCoordinator {
         const picked = this.engine.scoreCandidateOptions(sc.partnerPrompt, sc.candidates, 0.25);
         lilyText = picked.bestOption;
         if (this.engine.cotEnabled) {
-          const bBudget = CONCISE_WORD_BUDGETS[m.gameKey] ?? 10;
+          const bBudget = CONCISE_WORD_BUDGETS[baseKey] ?? 10;
           lilyThought = `Goal: answer concisely (≤${bBudget} words) -> "${lilyText}"`;
         }
       } else {
         // Real loaded `.npz` checkpoint (`!isBootstrap`): run two-stage visible Chain-of-Thought -> concise free-form answer!
-        const bBudget = m.gameKey === "sam_and_lily" ? 0 : (CONCISE_WORD_BUDGETS[m.gameKey] ?? 10);
+        const bBudget = baseKey === "sam_and_lily" ? 0 : (CONCISE_WORD_BUDGETS[baseKey] ?? 10);
         const gen = await this.engine.generateThoughtAndReply(
           [{ role: "user", content: sc.partnerPrompt }],
           { conciseBudget: bBudget, maxThoughtTokens: 22, maxNewTokens: 28, temperature: 0.34 },
@@ -1174,6 +1298,7 @@ export class BrowserGameCoordinator {
     }
     const cleanWin = Boolean(res.won && effDelta > 0);
     const eloAfter = this._updateElo(m.gameKey, cleanWin, res.partial && effDelta >= 0);
+    this._recordModeOutcome(m.gameKey, cleanWin);
 
     let verdictNote = rawVerdict;
     if (rawWithVerbosity < 0 && !res.isSilence && pScale < 0.999) {
@@ -1195,7 +1320,7 @@ export class BrowserGameCoordinator {
     this.stats.skill_tier = skillEloLabel(eloAfter);
 
     const factor = effDelta > 0 ? 1.24 : (effDelta < 0 ? 0.72 : 1.0);
-    if (m.gameKey === "simon_says_body" && typeof this.engine.trainMotorHead === "function") {
+    if (baseKey === "simon_says_body" && typeof this.engine.trainMotorHead === "function") {
       const targetMotor = sc.expectedGesture || "hold_still";
       this.engine.trainMotorHead(targetMotor, Math.max(1.0, Math.abs(effDelta || 4)), sc.partnerPrompt);
     }
@@ -1212,7 +1337,7 @@ export class BrowserGameCoordinator {
 
     if (!headless) {
       // On non-Simon arena games, also let Lily's premotor readout express natural head/arm gestures!
-      if (m.gameKey !== "simon_says_body" && typeof this.engine.predictMotorGesture === "function") {
+      if (baseKey !== "simon_says_body" && typeof this.engine.predictMotorGesture === "function") {
         const mp = this.engine.predictMotorGesture(lilyText);
         if (mp && mp.prob >= 0.22 && mp.gesture !== "hold_still" && mp.gesture !== "close_eyes") {
           this._emitGestureBody(mp.gesture, effDelta >= 0 ? { joy: 0.72, curiosity: 0.45 } : { curiosity: 0.62 }, effDelta >= 0 ? "joy" : "curiosity");
@@ -1288,10 +1413,20 @@ export class BrowserGameCoordinator {
   _arenaSnapshot(scoreDelta = 0) {
     const m = this.currentMatch;
     const sc = m.scenario;
+    const { baseKey, isCoop } = unwrapCoopMode(m.gameKey);
+    const twinCmp = this._buildTwinComparison(m.gameKey);
+    const awaitingHuman = Boolean(m.awaitingHumanPartner && !m.done && m.turn === 0);
+    const humanCands = [sc.partnerPrompt, ...(sc.candidates || []).slice(0, 2)].filter(Boolean);
     return {
       ok: true,
       gameKind: "arena",
       gameKey: m.gameKey,
+      baseGameKey: baseKey,
+      isCoop,
+      coopPartner: this.coopPartner,
+      awaitingHumanPartner: awaitingHuman,
+      currentPlayer: m.done ? "done" : (m.turn === 0 ? "sam" : "lily"),
+      candidates: awaitingHuman ? humanCands : (sc.candidates || []),
       active: true,
       done: m.done,
       autoPlay: Boolean(m.autoPlay),
@@ -1300,14 +1435,19 @@ export class BrowserGameCoordinator {
       score_delta: scoreDelta,
       board: {
         ...(sc.boardExtra || {}),
+        is_coop: isCoop,
+        coop_partner: this.coopPartner,
+        base_game_key: baseKey,
+        awaiting_human_partner: awaitingHuman,
+        twin_comparison: twinCmp,
         mode: `${sc.title} · ${this.stats.skill_tier}`,
-        roles: `${sc.partnerName} <-> Lily (${this.engine.personaTitle()})`,
+        roles: `${sc.partnerName} <-> Lily (${this.engine.personaTitle()}) · ${twinCmp.summary}`,
         row1_label: sc.row1[0],
         row1_val: sc.row1[1],
         row2_label: sc.row2[0],
         row2_val: sc.row2[1],
-        row3_label: sc.row3[0],
-        row3_val: sc.row3[1],
+        row3_label: isCoop ? "📊 Twin vs Non-Twin:" : sc.row3[0],
+        row3_val: isCoop ? twinCmp.summary : sc.row3[1],
         skill_elo: this.stats.skill_elo,
         skill_tier: this.stats.skill_tier,
         posture: this.bodyPostureDesc,

@@ -10,9 +10,10 @@
  *       3. Atomically flips active traffic in <1ms (`Blue <-> Green`) and gracefully retires the old worker!
  */
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
-import { dirname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -31,6 +32,8 @@ let activeColor = "blue";
 let activeProc = null;
 let deploying = false;
 let deployGeneration = 1;
+let uiGeneration = 1;
+let pendingSwapAfterCurrent = false;
 
 function waitHealth(port, timeoutMs = 15000) {
   const start = Date.now();
@@ -55,9 +58,9 @@ function waitHealth(port, timeoutMs = 15000) {
   });
 }
 
-function runBgBuild() {
+function runNpmScript(scriptName) {
   return new Promise((resolve, reject) => {
-    const p = spawn("npm", ["run", "build"], {
+    const p = spawn("npm", ["run", scriptName], {
       cwd: projectDir,
       stdio: "pipe",
       env: { ...process.env },
@@ -66,9 +69,14 @@ function runBgBuild() {
     p.stderr.on("data", (d) => { stderr += d.toString(); });
     p.on("close", (code) => {
       if (code === 0) resolve(true);
-      else reject(new Error(`Background build exited ${code}: ${stderr.slice(-300)}`));
+      else reject(new Error(`Background npm run ${scriptName} exited ${code}: ${stderr.slice(-300)}`));
     });
   });
+}
+
+async function runBgBuild() {
+  await runNpmScript("build");
+  await runNpmScript("build:web").catch(() => {});
 }
 
 function spawnWorker(color) {
@@ -107,16 +115,22 @@ async function hotSwapDeploy({ runBuild = true } = {}) {
       }, 1500);
     }
     console.log(`[blue-green] Atomic swap ${prevColor} -> ${activeColor} (:${nextPort}) completed in ${Date.now() - t0}ms (0ms downtime).`);
-    return { ok: true, prevColor, activeColor, upstreamPort: nextPort, generation: deployGeneration, elapsedMs: Date.now() - t0 };
+    return { ok: true, prevColor, activeColor, upstreamPort: nextPort, generation: deployGeneration, uiGeneration, elapsedMs: Date.now() - t0 };
   } finally {
     deploying = false;
+    if (pendingSwapAfterCurrent) {
+      pendingSwapAfterCurrent = false;
+      setTimeout(() => {
+        void hotSwapDeploy({ runBuild: true }).catch((e) => console.error("[blue-green] Queued auto-swap error:", e.message));
+      }, 250);
+    }
   }
 }
 
 const proxy = createServer((req, res) => {
-  if (req.url === "/__bluegreen/status") {
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ ok: true, publicPort, activeColor, upstreamPort: SLOTS[activeColor], deploying, generation: deployGeneration }));
+  if (req.url?.startsWith("/__bluegreen/status")) {
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify({ ok: true, publicPort, activeColor, upstreamPort: SLOTS[activeColor], deploying, generation: deployGeneration, uiGeneration }));
     return;
   }
   if (req.url?.startsWith("/__bluegreen/deploy") && req.method === "POST") {
@@ -158,10 +172,101 @@ process.on("SIGUSR2", () => {
   void hotSwapDeploy({ runBuild: true }).catch((e) => console.error("[blue-green] SIGUSR2 deploy error:", e.message));
 });
 
+function collectWatchedSources() {
+  const repoRoot = existsSync(join(projectDir, "..", "files", "avatar")) ? join(projectDir, "..") : projectDir;
+  const backendDirs = [
+    projectDir,
+    join(repoRoot, "games"),
+    join(projectDir, "python"),
+    join(projectDir, "web"),
+    join(repoRoot, "web"),
+  ];
+  const uiFiles = [
+    join(repoRoot, "files", "avatar", "index.html"),
+    join(repoRoot, "files", "avatar", "weights.html"),
+    join(repoRoot, "avatar", "index.html"),
+    join(repoRoot, "avatar", "weights.html"),
+  ].filter((p) => existsSync(p));
+
+  const skipDirs = new Set(["node_modules", "dist", ".git", "__pycache__", "checkpoints", "models"]);
+  const backendFiles = [];
+  const walk = (dir, depth = 0) => {
+    if (depth > 4 || !existsSync(dir)) return;
+    let entries = [];
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const ent of entries) {
+      if (skipDirs.has(ent.name)) continue;
+      const full = join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (ent.name === "avatar" || ent.name === "files" || ent.name === "test") continue;
+        walk(full, depth + 1);
+      } else if (ent.isFile()) {
+        if (ent.name === "version.ts" || ent.name.endsWith(".d.ts")) continue;
+        const ext = extname(ent.name);
+        if (ext === ".ts" || ext === ".py" || ext === ".mjs") {
+          backendFiles.push(full);
+        }
+      }
+    }
+  };
+  for (const d of new Set(backendDirs)) walk(d, 0);
+  return { backendFiles: [...new Set(backendFiles)].sort(), uiFiles: [...new Set(uiFiles)].sort() };
+}
+
+function hashFileList(files) {
+  const h = createHash("sha256");
+  for (const f of files) {
+    try {
+      const st = statSync(f);
+      h.update(f + ":" + st.size + ":");
+      h.update(readFileSync(f));
+    } catch {}
+  }
+  return h.digest("hex");
+}
+
+function startAutoHotReloadWatcher() {
+  if (process.env.KINDERA_NO_WATCH === "1") return;
+  let { backendFiles, uiFiles } = collectWatchedSources();
+  let lastBackendHash = hashFileList(backendFiles);
+  let lastUiHash = hashFileList(uiFiles);
+  let uiBuilding = false;
+  console.log(`[blue-green] Hot-swap & live browser hot-reload watcher active (${backendFiles.length} backend files, ${uiFiles.length} UI templates).`);
+
+  setInterval(() => {
+    const cur = collectWatchedSources();
+    const bHash = hashFileList(cur.backendFiles);
+    const uHash = hashFileList(cur.uiFiles);
+    if (bHash !== lastBackendHash) {
+      lastBackendHash = bHash;
+      lastUiHash = uHash;
+      console.log("[blue-green] Source change detected -> running background build & zero-downtime Blue-Green hot-swap…");
+      if (deploying) {
+        pendingSwapAfterCurrent = true;
+      } else {
+        void hotSwapDeploy({ runBuild: true }).catch((e) => console.error("[blue-green] Auto hot-swap failed:", e.message));
+      }
+      return;
+    }
+    if (uHash !== lastUiHash && !uiBuilding && !deploying) {
+      lastUiHash = uHash;
+      uiBuilding = true;
+      console.log("[blue-green] UI template change detected -> rebuilding web bundle & triggering live browser hot-reload…");
+      runNpmScript("build:web")
+        .catch(() => {})
+        .finally(() => {
+          uiGeneration += 1;
+          uiBuilding = false;
+        });
+    }
+  }, 1100).unref?.();
+}
+
 (async () => {
   activeProc = spawnWorker("blue");
   await waitHealth(SLOTS.blue, 18000);
   proxy.listen(publicPort, () => {
     console.log(`[blue-green] Live zero-downtime front-door ready on http://localhost:${publicPort} -> ${activeColor} (:${SLOTS[activeColor]})`);
+    startAutoHotReloadWatcher();
   });
 })();

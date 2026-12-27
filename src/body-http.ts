@@ -22,7 +22,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bodyStream, type ProprioceptiveSpindleState, type VoiceSpeaker } from "./body-stream.js";
 import { zorkPlayer } from "./games/zork-player.js";
-import { arenaPlayer, type ArenaGameKey } from "./games/arena-player.js";
+import { arenaPlayer, type ArenaGameKey, type BaseArenaGameKey, type CoopPartnerMode } from "./games/arena-player.js";
 import { chatPlayer, isGlobalCotEnabled, setGlobalCotEnabled } from "./games/chat-player.js";
 import { corpusPlayer, VALID_CORPUS_MODES, type CorpusModeKey } from "./games/corpus-player.js";
 import { getAutoFlushKvOnSleep, setAutoFlushKvOnSleep } from "./games/sleep-settings.js";
@@ -31,8 +31,10 @@ import { GESTURE_POSTURE_LABELS, queryOrTrainBackendMotor, type VoluntaryGesture
 import { DEFAULT_SYSTEM_PROMPT, getSystemPrompt, resetSystemPrompt, setSystemPrompt } from "./games/system-prompt-store.js";
 import {
   detectMacVoice,
+  getHostMasterVolume,
   resetBrowserVoiceClaimsIfNoClients,
   setBrowserVoiceClaimed,
+  setHostMasterVolume,
   stopHostSpeech,
   synthesizeLocalWav,
 } from "./local-voice.js";
@@ -41,7 +43,7 @@ import { Logger } from "./logger.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const SERVER_BOOT_ID = String(Date.now());
-const VALID_ARENA_MODES = new Set<ArenaGameKey>([
+const BASE_ARENA_MODE_LIST: ReadonlyArray<BaseArenaGameKey> = [
   "sam_and_lily",
   "hair_trigger",
   "simon_says_body",
@@ -71,6 +73,10 @@ const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   "pocket_clue",
   "truth_and_deception",
   "simple_negotiation",
+];
+const VALID_ARENA_MODES = new Set<ArenaGameKey>([
+  ...BASE_ARENA_MODE_LIST,
+  ...BASE_ARENA_MODE_LIST.map((g) => `coop_${g}` as ArenaGameKey),
 ]);
 let activeGameMode: "chat" | "zork" | ArenaGameKey | CorpusModeKey = "hair_trigger";
 bodyStream.setActiveModeFilter(activeGameMode);
@@ -949,6 +955,28 @@ export function startBodyServer(port: number): void {
     }
 
     // Live MIT Games (`Zork I` + `TextArena` dual-speed Turbo Zip & Voiced Showcase)
+    if (url === "/voice/volume" && (req.method === "POST" || req.method === "GET")) {
+      if (req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: true, volume: getHostMasterVolume() }));
+        return;
+      }
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 2048) req.destroy(); });
+      req.on("end", () => {
+        try {
+          const parsed = body.trim() ? JSON.parse(body) : {};
+          const volume = setHostMasterVolume(Number(parsed.volume ?? 0.45));
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: true, volume }));
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false }));
+        }
+      });
+      return;
+    }
+
     if (url === "/game/state" && req.method === "GET") {
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify(currentGameState()));
@@ -960,7 +988,10 @@ export function startBodyServer(port: number): void {
       req.on("data", (c: Buffer) => { body += c; if (body.length > 8192) req.destroy(); });
       req.on("end", async () => {
         try {
-          const { action, hint, mode, episodes, durationSec, reward, includeCode } = JSON.parse(body || "{}");
+          const { action, hint, mode, episodes, durationSec, reward, includeCode, partner } = JSON.parse(body || "{}");
+          if (partner === "human" || partner === "nontwin_llm") {
+            await arenaPlayer.setCoopPartner(partner as CoopPartnerMode);
+          }
           if (
             mode === "chat" ||
             mode === "zork" ||
@@ -1014,6 +1045,8 @@ export function startBodyServer(port: number): void {
               st = zorkPlayer.setAutoPlay(true);
             } else if (action === "pause") {
               st = zorkPlayer.setAutoPlay(false);
+            } else if (action === "set_partner") {
+              st = await arenaPlayer.setCoopPartner(partner === "human" ? "human" : "nontwin_llm");
             } else if (action === "step") {
               st = await zorkPlayer.step(typeof hint === "string" ? hint : undefined);
             } else if (action === "turbo") {
@@ -1029,6 +1062,8 @@ export function startBodyServer(port: number): void {
                   : 30;
             if (action === "switch" || action === "start" || action === "auto") {
               st = await corpusPlayer.selectCorpus(cKey);
+            } else if (action === "set_partner") {
+              st = await arenaPlayer.setCoopPartner(partner === "human" ? "human" : "nontwin_llm");
             } else if (action === "step") {
               st = await corpusPlayer.stepOnePassage(cKey);
             } else if (action === "turbo" || action === "train_time") {
@@ -1064,6 +1099,8 @@ export function startBodyServer(port: number): void {
               st = arenaPlayer.setAutoPlay(true, firstDelay);
             } else if (action === "pause") {
               st = arenaPlayer.setAutoPlay(false);
+            } else if (action === "set_partner") {
+              st = await arenaPlayer.setCoopPartner(partner === "human" ? "human" : "nontwin_llm");
             } else if (action === "step") {
               st = await arenaPlayer.step(typeof hint === "string" ? hint : undefined);
             } else if (action === "turbo") {

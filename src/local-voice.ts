@@ -27,6 +27,20 @@ let activeSayProc: ChildProcess | null = null;
 let hostQueue: string[] = [];
 let pumpingHost = false;
 let ttsSynthChain: Promise<void> = Promise.resolve();
+let hostMasterVolume = 0.45;
+
+export function setHostMasterVolume(vol: number): number {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 0.45));
+  hostMasterVolume = clamped;
+  if (clamped <= 0.005) {
+    stopHostSpeech();
+  }
+  return hostMasterVolume;
+}
+
+export function getHostMasterVolume(): number {
+  return hostMasterVolume;
+}
 
 export function cleanSpeechText(raw: string): string {
   return String(raw || "")
@@ -152,7 +166,7 @@ export function estimateSpeechDurationMs(rawText: string): number {
 
 export function enqueueHostSpeechIfUnclaimed(rawText: string): void {
   if (process.env.KINDERA_MUTE === "1" || process.env.NODE_ENV === "test" || process.env.VITEST) return;
-  if (isBrowserVoiceClaimed()) return;
+  if (isBrowserVoiceClaimed() || hostMasterVolume <= 0.005) return;
   if (process.platform !== "darwin" || !existsSync(SAY_BIN)) return;
   const clean = cleanSpeechText(rawText);
   if (!clean) return;
@@ -171,9 +185,10 @@ async function pumpHostSpeech(): Promise<void> {
         break;
       }
       const next = hostQueue.shift();
-      if (!next) continue;
+      if (!next || hostMasterVolume <= 0.005) continue;
       const voice = detectMacVoice();
-      const args = voice ? ["-v", voice, "-r", "188", next] : ["-r", "188", next];
+      const volTagged = `[[volm ${hostMasterVolume.toFixed(2)}]] ${next}`;
+      const args = voice ? ["-v", voice, "-r", "188", volTagged] : ["-r", "188", volTagged];
       await new Promise<void>((resolve) => {
         const child = spawn(SAY_BIN, args, { stdio: "ignore" });
         activeSayProc = child;
