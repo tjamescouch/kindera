@@ -824,8 +824,15 @@ async function _bootKinderaInBrowserImpl() {
     trigLbl.textContent = `File · ${fmt}`;
   }
 
+  let activeHfAbort = null;
+
   async function streamBlobChunked(url, fallbackBytes, onPct) {
-    const resp = await nativeFetch(url, { mode: "cors", credentials: "omit" });
+    if (activeHfAbort) {
+      try { activeHfAbort.abort(); } catch {}
+    }
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    activeHfAbort = ctrl;
+    const resp = await nativeFetch(url, { mode: "cors", credentials: "omit", signal: ctrl?.signal });
     if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching Hugging Face checkpoint`);
     const totalBytes = Number(resp.headers.get("content-length") || fallbackBytes);
     if (!resp.body || typeof resp.body.getReader !== "function") {
@@ -1071,6 +1078,11 @@ async function _bootKinderaInBrowserImpl() {
   }
 
   async function selectHuggingFaceModelByKey(key, { skipConfirm16b = false } = {}) {
+    if (hfDownloading && activeHfAbort) {
+      try { activeHfAbort.abort(); } catch {}
+      hfDownloading = false;
+      hfDownloadPromise = null;
+    }
     if (key === "1.6b") return await streamHuggingFace16B({ skipConfirm: skipConfirm16b });
     if (key === "gen1") return await streamHuggingFaceGen1();
     if (key === "84m") return await streamHuggingFace84M({ forceRedownload: engine.checkpointName === "gen1_baseline_84m.npz" });
@@ -1343,7 +1355,12 @@ async function _bootKinderaInBrowserImpl() {
       }
 
       playOverlay.appendChild(card);
-      // Prevent clicking the backdrop around the card on `?model=84m` from bypassing the 84M start button!
+      // CRITICAL: Never let clicks, pointerdowns, or keystrokes on `<select id="kw-model-tier-select">` or inside `#kw-compute-card`
+      // bubble up to `#yt-play-overlay` (`handleYoutubePlayStart`), which would prematurely hide the card and steal focus to `#zork-hint`!
+      for (const evtName of ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "keydown"]) {
+        card.addEventListener(evtName, (ev) => ev.stopPropagation());
+      }
+      // Prevent clicking the backdrop around the card on `?model=84m` from bypassing the selected model tier!
       const launchSelectedTier = () => {
         const tier = document.getElementById("kw-model-tier-select")?.value || activeHfTierKey;
         void selectHuggingFaceModelByKey(tier, { skipConfirm16b: true });
@@ -1400,7 +1417,7 @@ async function _bootKinderaInBrowserImpl() {
     const bar = document.createElement("div");
     bar.id = "kw-ckpt-bar";
     bar.style.cssText = [
-      "position:fixed", "top:8px", "left:10px", "z-index:90",
+      "position:fixed", "top:8px", "left:10px", "z-index:118",
       "font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace",
       "color:#cbd5e1", "user-select:none",
     ].join(";");
@@ -1538,8 +1555,19 @@ async function _bootKinderaInBrowserImpl() {
       void promptAndStreamCustomHf();
     });
 
-    document.getElementById("kw-live-hf-select")?.addEventListener("change", (ev) => {
+    const liveHfSel = document.getElementById("kw-live-hf-select");
+    for (const evtName of ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "keydown"]) {
+      liveHfSel?.addEventListener(evtName, (ev) => ev.stopPropagation());
+    }
+    liveHfSel?.addEventListener("change", (ev) => {
       const nextKey = ev.target.value;
+      const playOv = document.getElementById("yt-play-overlay");
+      if (playOv && !playOv.classList.contains("hidden")) {
+        syncLiveHfSelectUi(nextKey);
+        const cardSel = document.getElementById("kw-model-tier-select");
+        cardSel?.dispatchEvent(new Event("change"));
+        return;
+      }
       void selectHuggingFaceModelByKey(nextKey, { skipConfirm16b: false });
     });
 
@@ -1620,6 +1648,14 @@ async function _bootKinderaInBrowserImpl() {
         await new Promise((r) => setTimeout(r, 800));
         const bootMem = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
         if (!bootMem.lowMemory) {
+          // Wait for the user to pick their Hugging Face model on `#kw-compute-card` if the Start Card is open!
+          const playOv = document.getElementById("yt-play-overlay");
+          if (playOv && !playOv.classList.contains("hidden")) {
+            const st = document.getElementById("kw-84m-boot-status");
+            if (st) st.textContent = "⚡ Ready: pick Gen-2 85.2M, Gen-1 84.3M, or 1.61B above & click Enter";
+            updateHudPill();
+            return;
+          }
           const selTier = document.getElementById("kw-model-tier-select")?.value;
           if (selTier && selTier !== "84m") return;
           await streamHuggingFace84M();

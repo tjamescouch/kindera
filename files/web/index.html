@@ -6697,7 +6697,7 @@ var require_stream = __commonJS((exports, module) => {
     if (typeof Symbol === "function" && typeof Symbol.toStringTag === "symbol")
       Object.defineProperty(AbortSignal.prototype, Symbol.toStringTag, { configurable: true, value: "AbortSignal" });
 
-    class AbortController {
+    class AbortController2 {
       constructor() {
         signals.set(this, createAbortSignal());
       }
@@ -6715,18 +6715,18 @@ var require_stream = __commonJS((exports, module) => {
         throw new TypeError(`Expected 'this' to be an 'AbortController' object, but got ${controller === null ? "null" : typeof controller}`);
       return signal;
     }
-    Object.defineProperties(AbortController.prototype, { signal: { enumerable: true }, abort: { enumerable: true } });
+    Object.defineProperties(AbortController2.prototype, { signal: { enumerable: true }, abort: { enumerable: true } });
     if (typeof Symbol === "function" && typeof Symbol.toStringTag === "symbol")
-      Object.defineProperty(AbortController.prototype, Symbol.toStringTag, { configurable: true, value: "AbortController" });
-    exports2.AbortController = AbortController;
+      Object.defineProperty(AbortController2.prototype, Symbol.toStringTag, { configurable: true, value: "AbortController" });
+    exports2.AbortController = AbortController2;
     exports2.AbortSignal = AbortSignal;
-    exports2.default = AbortController;
-    module2.exports = AbortController;
-    module2.exports.AbortController = module2.exports.default = AbortController;
+    exports2.default = AbortController2;
+    module2.exports = AbortController2;
+    module2.exports.AbortController = module2.exports.default = AbortController2;
     module2.exports.AbortSignal = AbortSignal;
   });
   var require_util2 = __commonJS3((exports2, module2) => {
-    var bufferModule = (init_buffer(), __toCommonJS(exports_buffer2)), { format: format2, inspect: inspect4 } = require_inspect(), { codes: { ERR_INVALID_ARG_TYPE: ERR_INVALID_ARG_TYPE3 } } = require_errors2(), { kResistStopPropagation, AggregateError: AggregateError2, SymbolDispose } = require_primordials(), AbortSignal = globalThis.AbortSignal || require_abort_controller().AbortSignal, AbortController = globalThis.AbortController || require_abort_controller().AbortController, AsyncFunction = Object.getPrototypeOf(async function() {}).constructor, Blob3 = globalThis.Blob || bufferModule.Blob, isBlob = typeof Blob3 !== "undefined" ? function isBlob(b) {
+    var bufferModule = (init_buffer(), __toCommonJS(exports_buffer2)), { format: format2, inspect: inspect4 } = require_inspect(), { codes: { ERR_INVALID_ARG_TYPE: ERR_INVALID_ARG_TYPE3 } } = require_errors2(), { kResistStopPropagation, AggregateError: AggregateError2, SymbolDispose } = require_primordials(), AbortSignal = globalThis.AbortSignal || require_abort_controller().AbortSignal, AbortController2 = globalThis.AbortController || require_abort_controller().AbortController, AsyncFunction = Object.getPrototypeOf(async function() {}).constructor, Blob3 = globalThis.Blob || bufferModule.Blob, isBlob = typeof Blob3 !== "undefined" ? function isBlob(b) {
       return b instanceof Blob3;
     } : function isBlob(b) {
       return false;
@@ -6783,7 +6783,7 @@ var require_stream = __commonJS((exports, module) => {
     }, AbortSignalAny: AbortSignal.any || function AbortSignalAny(signals) {
       if (signals.length === 1)
         return signals[0];
-      let ac = new AbortController, abort = () => ac.abort();
+      let ac = new AbortController2, abort = () => ac.abort();
       return signals.forEach((signal) => {
         validateAbortSignal2(signal, "signals"), signal.addEventListener("abort", abort, { once: true });
       }), ac.signal.addEventListener("abort", () => {
@@ -8991,7 +8991,7 @@ var require_stream = __commonJS((exports, module) => {
       return b instanceof Blob3;
     } : function isBlob(b) {
       return false;
-    }, AbortController = globalThis.AbortController || require_abort_controller().AbortController, { FunctionPrototypeCall } = require_primordials();
+    }, AbortController2 = globalThis.AbortController || require_abort_controller().AbortController, { FunctionPrototypeCall } = require_primordials();
 
     class Duplexify extends Duplex {
       constructor(options) {
@@ -9063,7 +9063,7 @@ var require_stream = __commonJS((exports, module) => {
       throw new ERR_INVALID_ARG_TYPE3(name, ["Blob", "ReadableStream", "WritableStream", "Stream", "Iterable", "AsyncIterable", "Function", "{ readable, writable } pair", "Promise"], body);
     };
     function fromAsyncGen(fn) {
-      let { promise, resolve } = createDeferredPromise(), ac = new AbortController, signal = ac.signal;
+      let { promise, resolve } = createDeferredPromise(), ac = new AbortController2, signal = ac.signal;
       return { value: fn(async function* () {
         while (true) {
           let _promise = promise;
@@ -9287,7 +9287,7 @@ var require_stream = __commonJS((exports, module) => {
     };
   });
   var require_pipeline = __commonJS3((exports2, module2) => {
-    var process2 = require_process(), { ArrayIsArray, Promise: Promise2, SymbolAsyncIterator, SymbolDispose } = require_primordials(), eos = require_end_of_stream(), { once: once3 } = require_util2(), destroyImpl = require_destroy(), Duplex = require_duplex(), { aggregateTwoErrors, codes: { ERR_INVALID_ARG_TYPE: ERR_INVALID_ARG_TYPE3, ERR_INVALID_RETURN_VALUE, ERR_MISSING_ARGS, ERR_STREAM_DESTROYED, ERR_STREAM_PREMATURE_CLOSE }, AbortError: AbortError2 } = require_errors2(), { validateFunction, validateAbortSignal: validateAbortSignal2 } = require_validators(), { isIterable, isReadable, isReadableNodeStream, isNodeStream, isTransformStream, isWebStream, isReadableStream, isReadableFinished } = require_utils(), AbortController = globalThis.AbortController || require_abort_controller().AbortController, PassThrough, Readable, addAbortListener2;
+    var process2 = require_process(), { ArrayIsArray, Promise: Promise2, SymbolAsyncIterator, SymbolDispose } = require_primordials(), eos = require_end_of_stream(), { once: once3 } = require_util2(), destroyImpl = require_destroy(), Duplex = require_duplex(), { aggregateTwoErrors, codes: { ERR_INVALID_ARG_TYPE: ERR_INVALID_ARG_TYPE3, ERR_INVALID_RETURN_VALUE, ERR_MISSING_ARGS, ERR_STREAM_DESTROYED, ERR_STREAM_PREMATURE_CLOSE }, AbortError: AbortError2 } = require_errors2(), { validateFunction, validateAbortSignal: validateAbortSignal2 } = require_validators(), { isIterable, isReadable, isReadableNodeStream, isNodeStream, isTransformStream, isWebStream, isReadableStream, isReadableFinished } = require_utils(), AbortController2 = globalThis.AbortController || require_abort_controller().AbortController, PassThrough, Readable, addAbortListener2;
     function destroyer(stream, reading, writing) {
       let finished = false;
       stream.on("close", () => {
@@ -9379,7 +9379,7 @@ var require_stream = __commonJS((exports, module) => {
         streams = streams[0];
       if (streams.length < 2)
         throw new ERR_MISSING_ARGS("streams");
-      let ac = new AbortController, signal = ac.signal, outerSignal = opts === null || opts === undefined ? undefined : opts.signal, lastStreamCleanup = [];
+      let ac = new AbortController2, signal = ac.signal, outerSignal = opts === null || opts === undefined ? undefined : opts.signal, lastStreamCleanup = [];
       validateAbortSignal2(outerSignal, "options.signal");
       function abort() {
         finishImpl(new AbortError2);
@@ -9647,7 +9647,7 @@ var require_stream = __commonJS((exports, module) => {
     };
   });
   var require_operators = __commonJS3((exports2, module2) => {
-    var AbortController = globalThis.AbortController || require_abort_controller().AbortController, { codes: { ERR_INVALID_ARG_VALUE, ERR_INVALID_ARG_TYPE: ERR_INVALID_ARG_TYPE3, ERR_MISSING_ARGS, ERR_OUT_OF_RANGE: ERR_OUT_OF_RANGE3 }, AbortError: AbortError2 } = require_errors2(), { validateAbortSignal: validateAbortSignal2, validateInteger, validateObject } = require_validators(), kWeakHandler = require_primordials().Symbol("kWeak"), kResistStopPropagation = require_primordials().Symbol("kResistStopPropagation"), { finished } = require_end_of_stream(), staticCompose = require_compose(), { addAbortSignalNoValidate } = require_add_abort_signal(), { isWritable, isNodeStream } = require_utils(), { deprecate: deprecate2 } = require_util2(), { ArrayPrototypePush, Boolean: Boolean2, MathFloor, Number: Number2, NumberIsNaN, Promise: Promise2, PromiseReject, PromiseResolve, PromisePrototypeThen, Symbol: Symbol2 } = require_primordials(), kEmpty = Symbol2("kEmpty"), kEof = Symbol2("kEof");
+    var AbortController2 = globalThis.AbortController || require_abort_controller().AbortController, { codes: { ERR_INVALID_ARG_VALUE, ERR_INVALID_ARG_TYPE: ERR_INVALID_ARG_TYPE3, ERR_MISSING_ARGS, ERR_OUT_OF_RANGE: ERR_OUT_OF_RANGE3 }, AbortError: AbortError2 } = require_errors2(), { validateAbortSignal: validateAbortSignal2, validateInteger, validateObject } = require_validators(), kWeakHandler = require_primordials().Symbol("kWeak"), kResistStopPropagation = require_primordials().Symbol("kResistStopPropagation"), { finished } = require_end_of_stream(), staticCompose = require_compose(), { addAbortSignalNoValidate } = require_add_abort_signal(), { isWritable, isNodeStream } = require_utils(), { deprecate: deprecate2 } = require_util2(), { ArrayPrototypePush, Boolean: Boolean2, MathFloor, Number: Number2, NumberIsNaN, Promise: Promise2, PromiseReject, PromiseResolve, PromisePrototypeThen, Symbol: Symbol2 } = require_primordials(), kEmpty = Symbol2("kEmpty"), kEof = Symbol2("kEof");
     function compose(stream, options) {
       if (options != null)
         validateObject(options, "options");
@@ -9809,7 +9809,7 @@ var require_stream = __commonJS((exports, module) => {
         let err = new AbortError2(undefined, { cause: options.signal.reason });
         throw this.once("error", () => {}), await finished(this.destroy(err)), err;
       }
-      let ac = new AbortController, signal = ac.signal;
+      let ac = new AbortController2, signal = ac.signal;
       if (options !== null && options !== undefined && options.signal) {
         let opts = { once: true, [kWeakHandler]: this, [kResistStopPropagation]: true };
         options.signal.addEventListener("abort", () => ac.abort(), opts);
@@ -46004,8 +46004,16 @@ Proceed anyway?`);
     const fmt = h.parameters >= 1e9 ? `${(h.parameters / 1e9).toFixed(2)}B` : `${(h.parameters / 1e6).toFixed(2)}M`;
     trigLbl.textContent = `File · ${fmt}`;
   }
+  let activeHfAbort = null;
   async function streamBlobChunked(url, fallbackBytes, onPct) {
-    const resp = await nativeFetch(url, { mode: "cors", credentials: "omit" });
+    if (activeHfAbort) {
+      try {
+        activeHfAbort.abort();
+      } catch {}
+    }
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController : null;
+    activeHfAbort = ctrl;
+    const resp = await nativeFetch(url, { mode: "cors", credentials: "omit", signal: ctrl?.signal });
     if (!resp.ok)
       throw new Error(`HTTP ${resp.status} fetching Hugging Face checkpoint`);
     const totalBytes = Number(resp.headers.get("content-length") || fallbackBytes);
@@ -46272,6 +46280,13 @@ Proceed anyway?`);
     } catch {}
   }
   async function selectHuggingFaceModelByKey(key, { skipConfirm16b = false } = {}) {
+    if (hfDownloading && activeHfAbort) {
+      try {
+        activeHfAbort.abort();
+      } catch {}
+      hfDownloading = false;
+      hfDownloadPromise = null;
+    }
     if (key === "1.6b")
       return await streamHuggingFace16B({ skipConfirm: skipConfirm16b });
     if (key === "gen1")
@@ -46552,6 +46567,9 @@ Proceed anyway?`);
         `;
       }
       playOverlay.appendChild(card);
+      for (const evtName of ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "keydown"]) {
+        card.addEventListener(evtName, (ev) => ev.stopPropagation());
+      }
       const launchSelectedTier = () => {
         const tier = document.getElementById("kw-model-tier-select")?.value || activeHfTierKey;
         selectHuggingFaceModelByKey(tier, { skipConfirm16b: true });
@@ -46619,7 +46637,7 @@ Proceed anyway?`);
       "position:fixed",
       "top:8px",
       "left:10px",
-      "z-index:90",
+      "z-index:118",
       "font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace",
       "color:#cbd5e1",
       "user-select:none"
@@ -46768,8 +46786,19 @@ Disconnect from swarm?`)) {
       closeFileMenu();
       promptAndStreamCustomHf();
     });
-    document.getElementById("kw-live-hf-select")?.addEventListener("change", (ev) => {
+    const liveHfSel = document.getElementById("kw-live-hf-select");
+    for (const evtName of ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "keydown"]) {
+      liveHfSel?.addEventListener(evtName, (ev) => ev.stopPropagation());
+    }
+    liveHfSel?.addEventListener("change", (ev) => {
       const nextKey = ev.target.value;
+      const playOv = document.getElementById("yt-play-overlay");
+      if (playOv && !playOv.classList.contains("hidden")) {
+        syncLiveHfSelectUi(nextKey);
+        const cardSel = document.getElementById("kw-model-tier-select");
+        cardSel?.dispatchEvent(new Event("change"));
+        return;
+      }
       selectHuggingFaceModelByKey(nextKey, { skipConfirm16b: false });
     });
     discoverAuthorHuggingFaceModels("tjamescouch");
@@ -46844,6 +46873,14 @@ Disconnect from swarm?`)) {
         await new Promise((r) => setTimeout(r, 800));
         const bootMem = assessBrowserMemory({ gpuMaxBufferSize: engine.gpu?.device?.limits?.maxBufferSize || 0 });
         if (!bootMem.lowMemory) {
+          const playOv = document.getElementById("yt-play-overlay");
+          if (playOv && !playOv.classList.contains("hidden")) {
+            const st = document.getElementById("kw-84m-boot-status");
+            if (st)
+              st.textContent = "⚡ Ready: pick Gen-2 85.2M, Gen-1 84.3M, or 1.61B above & click Enter";
+            updateHudPill();
+            return;
+          }
           const selTier = document.getElementById("kw-model-tier-select")?.value;
           if (selTier && selTier !== "84m")
             return;
@@ -51150,6 +51187,9 @@ function unlockVoice() {
 }
 
 async function handleYoutubePlayStart(e) {
+  if (e && e.target && e.target.closest && e.target.closest("#kw-compute-card") && e.target.id !== "yt-play-btn") {
+    return;
+  }
   if (e) e.stopPropagation();
   unlockVoice();
   setGamePaneOpen(true);
@@ -51161,13 +51201,14 @@ async function handleYoutubePlayStart(e) {
   htAudio.setDystopianDrone(isHairTriggerMode(currentMode));
   if (currentMode === "chat") {
     await sendGameAction("switch", undefined, "chat");
-    zHint.focus();
+    if (document.activeElement?.tagName !== "SELECT") zHint.focus();
   } else {
     await sendGameAction("auto");
   }
 }
 ytOverlay.addEventListener("click", handleYoutubePlayStart);
 ytOverlay.addEventListener("keydown", (e) => {
+  if (e.target && e.target.closest && e.target.closest("#kw-compute-card")) return;
   if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
     handleYoutubePlayStart(e);
@@ -53040,7 +53081,7 @@ async function switchToGameMode(nextMode) {
   setActiveTabUI(nextMode, true);
   if (nextMode === "chat") {
     await sendGameAction("switch", undefined, "chat");
-    zHint.focus();
+    if (document.activeElement?.tagName !== "SELECT") zHint.focus();
   } else if (String(nextMode).startsWith("corpus_")) {
     renderCorpusState({
       gameKind: "corpus",
