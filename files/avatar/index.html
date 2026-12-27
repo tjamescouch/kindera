@@ -1455,7 +1455,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
-import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, sel_terrain_seeded_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "/sel_ballistics_webgl.js";
+import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, SEL_WATER_GLSL, sel_terrain_seeded_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "/sel_ballistics_webgl.js";
 
 // --- URL Query Routing (`?g=ht` or `?game=<mode>&s=<0..1>&v=brain`) & Tensor-First Default ---
 const _bootSearch = new URLSearchParams(window.location.search);
@@ -1536,7 +1536,7 @@ function syncRendererViewport() {
   camera.updateProjectionMatrix();
   renderer.setSize(Math.max(1, w), innerHeight);
 }
-const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.15, 18000);
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.15, 36000);
 camera.position.set(0, 0, 4.2); // frames the built-in face; reframed to 85mm portrait FOV when VRM loads
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -2930,9 +2930,19 @@ function rebuildSeededHairTriggerTerrain(cratersList = []) {
       htRefineries[side].group.position.y = evalHairTriggerMeters(htRefineries[side].x, htRefineries[side].z);
     }
   }
-  if (hmOceanUniforms) {
-    hmOceanUniforms.u_seed.value = htTerrainParams.seed;
-    hmOceanUniforms.u_tconsts.value.set(htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2);
+  if (window._htOceanHeightTex && window._htOceanHeightData) {
+    const oData = window._htOceanHeightData;
+    for (let iz = 0; iz < HT_GRID_N; iz++) {
+      const zm = ((iz / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
+      for (let ix = 0; ix < HT_GRID_N; ix++) {
+        const xm = ((ix / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
+        const enc = Math.max(0, Math.min(255, Math.round(((evalHairTriggerMeters(xm, zm) + 64.0) / 320.0) * 255.0)));
+        const idx4 = (iz * HT_GRID_N + ix) * 4;
+        oData[idx4] = enc;
+        oData[idx4 + 3] = 255;
+      }
+    }
+    window._htOceanHeightTex.needsUpdate = true;
   }
   if (Array.isArray(window._htResourceNodes)) {
     for (const rn of window._htResourceNodes) {
@@ -3268,80 +3278,116 @@ function ensureHeightMap3DRoomMounted() {
   hmTerrainMesh.receiveShadow = true;
   hmRoomGroup.add(hmTerrainMesh);
 
-  // 2b. Vast 8,400m x 8,400m Lowered (-8.5m) Pure-SEL Wind-Driven Ocean Surrounding the 1.4km Continent!
-  const oceanGeo = new THREE.PlaneGeometry(8400.0, 8400.0, 260, 260);
+  // 2b. Vast 26,000m x 26,000m Horizon-to-Horizon Pure-SEL Dispersive Gravity-Wave PDE Ocean!
+  // Radially grade the 360x360 ocean mesh (~6m fine triangles in bays/beaches, stretching smoothly to 26km horizon -> ZERO square grid aliasing!)
+  const oceanGeo = new THREE.PlaneGeometry(26000.0, 26000.0, 360, 360);
   oceanGeo.rotateX(-Math.PI / 2);
+  const oPosAttr = oceanGeo.attributes.position;
+  for (let i = 0; i < oPosAttr.count; i++) {
+    const ux = oPosAttr.getX(i) / 13000.0;
+    const uz = oPosAttr.getZ(i) / 13000.0;
+    const gx = Math.sign(ux) * (0.08 * Math.abs(ux) + 0.92 * ux * ux * Math.abs(ux)) * 13000.0;
+    const gz = Math.sign(uz) * (0.08 * Math.abs(uz) + 0.92 * uz * uz * Math.abs(uz)) * 13000.0;
+    oPosAttr.setX(i, gx);
+    oPosAttr.setZ(i, gz);
+  }
+  oPosAttr.needsUpdate = true;
+  const oceanHeightData = new Uint8Array(HT_GRID_N * HT_GRID_N * 4);
+  for (let iz = 0; iz < HT_GRID_N; iz++) {
+    const zm = ((iz / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
+    for (let ix = 0; ix < HT_GRID_N; ix++) {
+      const xm = ((ix / (HT_GRID_N - 1)) - 0.5) * HT_WORLD_SPAN;
+      const enc = Math.max(0, Math.min(255, Math.round(((evalHairTriggerMeters(xm, zm) + 64.0) / 320.0) * 255.0)));
+      const idx4 = (iz * HT_GRID_N + ix) * 4;
+      oceanHeightData[idx4] = enc;
+      oceanHeightData[idx4 + 3] = 255;
+    }
+  }
+  const oceanHeightTex = new THREE.DataTexture(oceanHeightData, HT_GRID_N, HT_GRID_N, THREE.RGBAFormat, THREE.UnsignedByteType);
+  oceanHeightTex.minFilter = THREE.LinearFilter;
+  oceanHeightTex.magFilter = THREE.LinearFilter;
+  oceanHeightTex.needsUpdate = true;
+  window._htOceanHeightTex = oceanHeightTex;
+  window._htOceanHeightData = oceanHeightData;
+
   hmOceanUniforms = {
     u_time: { value: 0.0 },
     u_wind: { value: new THREE.Vector2(hmWindParams[0], hmWindParams[1]) },
-    u_seed: { value: htTerrainParams.seed },
-    u_tconsts: { value: new THREE.Vector3(htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2) },
+    u_waterOffset: { value: 0.0 },
+    u_noGroundDiscard: { value: new URLSearchParams(location.search).get("noground") === "1" ? 1.0 : 0.0 },
+    u_shallowCol: { value: new THREE.Vector3(0.065, 0.235, 0.285) },
+    u_deepCol: { value: new THREE.Vector3(0.014, 0.044, 0.082) },
+    u_skyReflect: { value: new THREE.Vector3(0.24, 0.16, 0.15) },
+    u_heightTex: { value: oceanHeightTex },
   };
-  const selFnBody = SEL_GLSL_COMMON.replace(/^#version 300 es\s*/m, "").replace(/^precision highp float;\s*/m, "");
   const oceanMat = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3,
     transparent: true,
     depthWrite: true,
+    depthTest: true,
+    side: THREE.DoubleSide,
     uniforms: hmOceanUniforms,
     vertexShader: `
       uniform float u_time;
       uniform vec2 u_wind;
-      uniform float u_seed;
-      uniform vec3 u_tconsts;
-      out vec3 v_worldPos;
-      out float v_waveH;
-      out float v_landH;
-      ${selFnBody}
+      uniform float u_waterOffset;
+      varying vec3 v_worldPos;
+      ${SEL_WATER_GLSL}
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        float wh = sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y);
-        float lh = sel_terrain_seeded(wp.x, wp.z, u_seed, u_tconsts.x, u_tconsts.y, u_tconsts.z);
-        wp.y = wh;
+        float swellAtten = 1.0 / (1.0 + 0.00045 * length(wp.xz));
+        float baseSea = -8.5 + u_waterOffset;
+        float rawWh = sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
+        wp.y = mix(baseSea, rawWh, swellAtten);
         v_worldPos = wp.xyz;
-        v_waveH = wp.y;
-        v_landH = lh;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: `
       uniform float u_time;
       uniform vec2 u_wind;
-      in vec3 v_worldPos;
-      in float v_waveH;
-      in float v_landH;
-      out vec4 outColor;
-      ${selFnBody}
+      uniform float u_waterOffset;
+      uniform float u_noGroundDiscard;
+      uniform vec3 u_shallowCol;
+      uniform vec3 u_deepCol;
+      uniform vec3 u_skyReflect;
+      uniform sampler2D u_heightTex;
+      varying vec3 v_worldPos;
+      ${SEL_WATER_GLSL}
       void main() {
-        if (v_landH > v_waveH + 0.15) discard;
-        float eps = 1.2;
-        float hL = sel_water(v_worldPos.x - eps, v_worldPos.z, u_time, u_wind.x, u_wind.y);
-        float hR = sel_water(v_worldPos.x + eps, v_worldPos.z, u_time, u_wind.x, u_wind.y);
-        float hD = sel_water(v_worldPos.x, v_worldPos.z - eps, u_time, u_wind.x, u_wind.y);
-        float hU = sel_water(v_worldPos.x, v_worldPos.z + eps, u_time, u_wind.x, u_wind.y);
-        vec3 nrm = normalize(vec3(hL - hR, 2.0 * eps, hD - hU));
+        float landH = -34.0;
+        if (u_noGroundDiscard < 0.5 && max(abs(v_worldPos.x), abs(v_worldPos.z)) < 1690.0) {
+          vec2 huv = clamp(vec2((v_worldPos.x / 3400.0) + 0.5, (v_worldPos.z / 3400.0) + 0.5), 0.002, 0.998);
+          landH = texture2D(u_heightTex, huv).r * 320.0 - 64.0;
+        }
+        float dist = length(cameraPosition - v_worldPos);
+        float gradAtten = 1.0 / (1.0 + dist * 0.00085);
+        float waveH = sel_water(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) + u_waterOffset;
+        float dhdx = sel_water_grad_x(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) * gradAtten;
+        float dhdz = sel_water_grad_z(v_worldPos.x, v_worldPos.z, u_time, u_wind.x, u_wind.y) * gradAtten;
+        vec3 nrm = normalize(vec3(-dhdx * 1.45, 1.0, -dhdz * 1.45));
         vec3 viewDir = normalize(cameraPosition - v_worldPos);
         float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 3.2);
-        float depthM = clamp((v_waveH - v_landH) / 16.0, 0.0, 1.0);
-        vec3 shallowCol = vec3(0.055, 0.165, 0.205);
-        vec3 deepCol = vec3(0.012, 0.032, 0.058);
-        vec3 skyReflect = vec3(0.24, 0.12, 0.115);
-        vec3 col = mix(shallowCol, deepCol, depthM);
-        col = mix(col, skyReflect, clamp(fresnel * 0.72, 0.0, 0.78));
+        float waterDepth = max(0.0, waveH - landH);
+        float depthM = clamp(waterDepth / 15.0, 0.0, 1.0);
+        vec3 col = mix(u_shallowCol, u_deepCol, depthM);
+        col = mix(col, u_skyReflect, clamp(fresnel * 0.72, 0.0, 0.78));
         vec3 sunDir = normalize(vec3(-0.68, 0.52, -0.42));
-        float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 42.0);
-        col += vec3(0.85, 0.44, 0.28) * spec * 0.55;
-        float shoreDepth = abs(v_waveH - v_landH);
-        float surfWave = 0.5 + 0.5 * sin(shoreDepth * 3.4 - u_time * 3.0 + v_worldPos.x * 0.04);
-        float shoreFoam = smoothstep(2.4, 0.10, shoreDepth) * (0.45 + 0.55 * surfWave);
-        float crestFoam = smoothstep(-7.75, -7.25, v_waveH) * 0.26;
-        col = mix(col, vec3(0.78, 0.83, 0.87), clamp(shoreFoam + crestFoam, 0.0, 0.86));
-        float distFog = 1.0 - exp(-pow(length(cameraPosition - v_worldPos) * 0.00032, 2.0));
-        col = mix(col, vec3(0.067, 0.071, 0.094), clamp(distFog, 0.0, 0.90));
-        outColor = vec4(col, mix(0.82, 0.97, depthM));
+        float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 48.0);
+        col += vec3(0.96, 0.84, 0.66) * spec * 0.48 * gradAtten;
+        float surfPhase = waterDepth * 2.8 - u_time * 2.7 + 0.018 * (v_worldPos.x * 0.78 + v_worldPos.z * 0.62) + 0.6 * sin(v_worldPos.z * 0.013 - v_worldPos.x * 0.009);
+        float surfWave = 0.5 + 0.5 * sin(surfPhase);
+        float shoreFoam = (u_noGroundDiscard < 0.5) ? (smoothstep(3.4, 0.08, waterDepth) * (0.46 + 0.54 * surfWave)) : 0.0;
+        float crestFoam = smoothstep(-7.68 + u_waterOffset, -7.08 + u_waterOffset, waveH) * 0.24 * gradAtten;
+        col = mix(col, vec3(0.88, 0.93, 0.97), clamp(shoreFoam + crestFoam, 0.0, 0.88));
+        float distFog = 1.0 - exp(-pow(dist * 0.000085, 2.0));
+        col = mix(col, u_skyReflect * 0.82, clamp(distFog, 0.0, 0.80));
+        gl_FragColor = vec4(col, mix(0.84, 0.98, clamp(depthM + 0.35, 0.0, 1.0)));
       }
     `,
   });
   hmOceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+  hmOceanMesh.frustumCulled = false;
+  hmOceanMesh.renderOrder = 2;
   hmRoomGroup.add(hmOceanMesh);
 
   // 2c. Sprawling Civilian Metropolises Around West Leader (-340m) & East Leader (+340m)
