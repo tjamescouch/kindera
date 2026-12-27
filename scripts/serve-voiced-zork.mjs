@@ -15,7 +15,7 @@ const port = Number(process.argv[2] || process.env.KINDERA_BODY_PORT || process.
 startBodyServer(port);
 
 // Purge stale Chrome cache / ServiceWorker on legacy port 5173 and redirect straight to active port!
-if (port !== 5173) {
+if (port !== 5173 && process.env.KINDERA_SKIP_LEGACY_5173 !== "1") {
   const legacyRedirect = createHttpServer((_req, res) => {
     const target = `http://localhost:${port}/`;
     res.writeHead(200, {

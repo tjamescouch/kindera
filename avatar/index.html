@@ -835,21 +835,24 @@
   <div id="ht-west-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(24,10,12,.86);border:1px solid rgba(248,113,113,.75);color:#fecaca;box-shadow:0 0 14px rgba(220,38,38,.35);white-space:nowrap">⌖ WEST · TWIN 100%</div>
   <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(10,20,24,.86);border:1px solid rgba(94,234,212,.75);color:#ccfbf1;box-shadow:0 0 14px rgba(20,184,166,.35);white-space:nowrap">⌖ EAST · LILY 100%</div>
   <div id="ht-gpu-banner" style="position:absolute;left:14px;top:12px;padding:5px 9px;border-radius:6px;background:rgba(12,11,15,.84);border:1px solid rgba(239,68,68,.48);color:#fca5a5;font-size:10px;backdrop-filter:blur(6px)">☢ HAIR TRIGGER · SEL→WebGL2 3D WIND FIELD STANDBY</div>
+  <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:6px 10px;border-radius:7px;background:rgba(10,14,19,.88);border:1px solid rgba(251,191,36,.48);color:#fef3c7;font-size:10px;backdrop-filter:blur(6px);box-shadow:0 6px 20px rgba(0,0,0,.6)">⛏ WEST 120 · 🚀3 · 🛡2 &nbsp;|&nbsp; ⛏ EAST 120 · 🚀3 · 🛡2</div>
   <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);max-width:min(760px,calc(100vw - 290px));padding:7px 14px;border-radius:9px;background:rgba(10,11,16,.86);border:1px solid rgba(248,113,113,.45);color:#f8fafc;font:600 11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 8px 28px rgba(0,0,0,.72);backdrop-filter:blur(8px);text-align:center">📡 RED HOTLINE · Initializing 360m trans-theatre ballistic radar…</div>
 </div>
-<div id="lily-retina-hud" style="display:none;position:fixed;left:12px;bottom:14px;z-index:26;width:236px;padding:7px 8px;border-radius:11px;background:rgba(12,12,16,.90);border:1px solid rgba(239,68,68,.42);box-shadow:0 8px 24px rgba(0,0,0,.68);backdrop-filter:blur(8px);font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0">
+<div id="lily-retina-hud" title="Drag image or card anywhere to move window" style="display:none;position:fixed;left:12px;bottom:14px;z-index:26;width:262px;padding:7px 8px;border-radius:11px;background:rgba(12,12,16,.90);border:1px solid rgba(239,68,68,.42);box-shadow:0 8px 24px rgba(0,0,0,.68);backdrop-filter:blur(8px);font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0;cursor:grab;user-select:none;touch-action:none">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:3px">
-    <span style="font-weight:700;color:#fca5a5;font-size:10px">☢ Hair Trigger</span>
-    <div style="display:flex;gap:2px">
+    <span style="font-weight:700;color:#fca5a5;font-size:10px">⠿ ☢ Hair Trigger</span>
+    <div style="display:flex;gap:2px;flex-wrap:wrap;justify-content:flex-end">
+      <button id="ht-hud-mine-btn" type="button" title="Dispatch crawler harvesters to mine +65 volcanic ore" style="background:rgba(6,95,70,.5);border:1px solid rgba(52,211,153,.65);color:#d1fae5;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">⛏</button>
+      <button id="ht-hud-ammo-btn" type="button" title="Forge +2 ballistic warheads &amp; +1 ABM (-60 ore)" style="background:rgba(153,27,27,.5);border:1px solid rgba(248,113,113,.68);color:#fee2e2;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏭</button>
       <button id="ht-hud-abm-btn" type="button" title="Launch Mid-Air ABM Missile Defense Interceptor!" style="background:rgba(8,145,178,.42);border:1px solid rgba(34,211,238,.68);color:#cffafe;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🛡 ABM</button>
-      <button id="ht-hud-build-btn" type="button" title="Build civilian city district &amp; urge peace" style="background:rgba(180,83,9,.42);border:1px solid rgba(251,191,36,.58);color:#fef3c7;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏗 City</button>
+      <button id="ht-hud-build-btn" type="button" title="Build civilian city district (-50 ore -> +2 ore/turn)" style="background:rgba(180,83,9,.42);border:1px solid rgba(251,191,36,.58);color:#fef3c7;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏗 City</button>
       <button id="ht-hud-music-btn" type="button" title="Cycle next Lyria soundtrack song in the mix" style="background:rgba(88,28,135,.45);border:1px solid rgba(192,132,252,.55);color:#f3e8ff;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🎵</button>
       <button id="ht-hud-step-btn" type="button" title="Step next turn immediately" style="background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.45);color:#e2e8f0;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">⏭</button>
-      <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Brain Tensors Split" style="background:rgba(15,118,110,.35);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">◫ Brain</button>
+      <button id="ht-hud-split-btn" type="button" title="Toggle Full-Screen vs 50/50 Brain Vision Center Split" style="background:rgba(15,118,110,.35);border:1px solid rgba(45,212,191,.55);color:#ccfbf1;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">◫ Brain</button>
     </div>
   </div>
   <div style="display:flex;gap:7px;align-items:center">
-    <canvas id="lily-retina-img" width="72" height="72" title="Live 96x96 First-Person Pixel Stream -> Layer 0 vision0.Wv" style="width:64px;height:64px;border-radius:7px;border:1px solid rgba(248,113,113,.45);background:#0c0d12;flex-shrink:0"></canvas>
+    <canvas id="lily-retina-img" width="72" height="72" title="Click and drag this image to move the Eye Camera window anywhere on screen" style="width:64px;height:64px;border-radius:7px;border:1px solid rgba(248,113,113,.45);background:#0c0d12;flex-shrink:0;cursor:grab"></canvas>
     <div style="min-width:0;flex:1">
       <div id="lily-retina-pos" style="color:#fecaca;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">260m massif ready</div>
       <div id="lily-retina-vis" style="color:#94a3b8;font-size:9.5px;max-height:26px;overflow:hidden;margin:2px 0 4px">SEL→WebGL2 3D Wind</div>
@@ -2989,6 +2992,45 @@ function ensureHeightMap3DRoomMounted() {
     twin: { active: false, vx: 0, vy: 0, vz: 0, rx: 0, rz: 0, rvx: 0, rvz: 0, toppled: false },
   };
 
+  // 6. 3D Glowing Volcanic Ore Crystal Veins & Animated Tracked Crawler Harvesters (West & East Valleys)
+  window._htResourceNodes = [];
+  window._htHarvesters = [];
+  const oreCrystalGeo = new THREE.OctahedronGeometry(0.95, 0);
+  const harvBodyGeo = new THREE.BoxGeometry(2.1, 1.05, 1.45);
+  for (const [side, baseX, colHex] of [["west", -58.0, 0xf59e0b], ["east", 58.0, 0x10b981]]) {
+    for (let k = 0; k < 7; k++) {
+      const ox = baseX + (Math.sin(k * 2.1) * 7.5);
+      const oz = (k - 3) * 6.5 + Math.cos(k * 1.7) * 3.0;
+      const oy = evalHairTriggerMeters(ox, oz);
+      const oMat = new THREE.MeshStandardMaterial({
+        color: colHex,
+        emissive: colHex,
+        emissiveIntensity: 0.65,
+        roughness: 0.25,
+        metalness: 0.55,
+        flatShading: true,
+      });
+      const om = new THREE.Mesh(oreCrystalGeo, oMat);
+      om.position.set(ox, oy + 0.65, oz);
+      om.scale.set(0.8 + (k % 3) * 0.3, 1.2 + (k % 2) * 0.5, 0.8 + (k % 3) * 0.3);
+      om.rotation.y = k * 0.9;
+      hmRoomGroup.add(om);
+      window._htResourceNodes.push({ side, mesh: om, baseY: oy + 0.65, phase: k * 1.1 });
+    }
+    const hMat = new THREE.MeshStandardMaterial({
+      color: side === "west" ? 0x7c2d12 : 0x065f46,
+      emissive: colHex,
+      emissiveIntensity: 0.28,
+      roughness: 0.6,
+      metalness: 0.4,
+    });
+    const hm = new THREE.Mesh(harvBodyGeo, hMat);
+    const depotX = side === "west" ? -84.0 : 84.0;
+    hm.position.set(baseX, evalHairTriggerMeters(baseX, 0) + 0.55, 0);
+    hmRoomGroup.add(hm);
+    window._htHarvesters.push({ side, mesh: hm, depotX, fieldX: baseX, phase: side === "west" ? 0.0 : 1.7 });
+  }
+
   scene.add(hmRoomGroup);
 
   // Initialize compiled SEL -> WebGL2 GPU Ballistics & 3D Wind Field Engine
@@ -3181,6 +3223,16 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
   hmWorldAgentTarget.lilyHp = Number(board.lily_hp ?? 100);
   hmWorldAgentTarget.twinHp = Number(board.twin_hp ?? 100);
   hmWorldAgentTarget.sittingDuck = Number(board.lily_stationary_turns ?? 0);
+  hmWorldAgentTarget.lilyResources = Number(board.lily_resources ?? hmWorldAgentTarget.lilyResources ?? 120);
+  hmWorldAgentTarget.twinResources = Number(board.twin_resources ?? hmWorldAgentTarget.twinResources ?? 120);
+  hmWorldAgentTarget.lilyAmmo = Number(board.lily_ammo ?? hmWorldAgentTarget.lilyAmmo ?? 3);
+  hmWorldAgentTarget.twinAmmo = Number(board.twin_ammo ?? hmWorldAgentTarget.twinAmmo ?? 3);
+  hmWorldAgentTarget.lilyAbmAmmo = Number(board.lily_abm_ammo ?? hmWorldAgentTarget.lilyAbmAmmo ?? 2);
+  hmWorldAgentTarget.twinAbmAmmo = Number(board.twin_abm_ammo ?? hmWorldAgentTarget.twinAbmAmmo ?? 2);
+  const econHud = document.getElementById("ht-economy-hud");
+  if (econHud) {
+    econHud.textContent = `WEST ⛏${hmWorldAgentTarget.twinResources} · 🚀${hmWorldAgentTarget.twinAmmo} · 🛡${hmWorldAgentTarget.twinAbmAmmo}  |  EAST ⛏${hmWorldAgentTarget.lilyResources} · 🚀${hmWorldAgentTarget.lilyAmmo} · 🛡${hmWorldAgentTarget.lilyAbmAmmo}`;
+  }
 
   const craters = Array.isArray(board.craters) ? board.craters : [];
   hmPendingCraters = craters;
@@ -3262,7 +3314,10 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
       hmAbmState.active = false;
       if (hmAbmState.mesh) hmAbmState.mesh.visible = false;
       if (hmAbmState.trailLine) hmAbmState.trailLine.visible = false;
-      if (defenderAlive && !defenderDuck && Math.random() < 0.46) {
+      const defAbmStock = incomingToEast ? (hmWorldAgentTarget.lilyAbmAmmo ?? 2) : (hmWorldAgentTarget.twinAbmAmmo ?? 2);
+      if (defenderAlive && !defenderDuck && defAbmStock > 0 && Math.random() < 0.46) {
+        if (incomingToEast) hmWorldAgentTarget.lilyAbmAmmo = Math.max(0, defAbmStock - 1);
+        else hmWorldAgentTarget.twinAbmAmmo = Math.max(0, defAbmStock - 1);
         const defAg = incomingToEast ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
         hmAbmState.origin.set(defAg.x + (incomingToEast ? -2.5 : 2.5), defAg.y + 1.2, defAg.z + 2.2);
         hmAbmState.pos.copy(hmAbmState.origin);
@@ -3450,11 +3505,34 @@ setTimeout(() => {
       setHairTriggerCameraPreset(b.getAttribute("data-htcam") || "wide");
     });
   }
+  const hudMineBtn = document.getElementById("ht-hud-mine-btn");
+  if (hudMineBtn) {
+    hudMineBtn.addEventListener("click", () => {
+      unlockVoice();
+      hmWorldAgentTarget.lilyResources = (hmWorldAgentTarget.lilyResources ?? 120) + 65;
+      void sendGameAction("step", "Dispatching East Crawler harvesters to mine volcanic ore deposits!");
+    });
+  }
+  const hudAmmoBtn = document.getElementById("ht-hud-ammo-btn");
+  if (hudAmmoBtn) {
+    hudAmmoBtn.addEventListener("click", () => {
+      unlockVoice();
+      void sendGameAction("step", "Fabricating new ballistic warheads and ABM interceptors at East Foundry!");
+    });
+  }
   const hudAbmBtn = document.getElementById("ht-hud-abm-btn");
   if (hudAbmBtn) {
     hudAbmBtn.addEventListener("click", () => {
       unlockVoice();
+      if ((hmWorldAgentTarget.lilyAbmAmmo ?? 2) <= 0) {
+        const tickerEl = document.getElementById("ht-hotline-ticker");
+        if (tickerEl) tickerEl.textContent = "⚠️ ABM BATTERY OUT OF INTERCEPTORS (🛡0)! Click 🏭 to forge munitions (-60 ⛏)!";
+        return;
+      }
       if (hmActiveArc && hmActiveArcT < 0.90) {
+        hmWorldAgentTarget.lilyAbmAmmo = Math.max(0, (hmWorldAgentTarget.lilyAbmAmmo ?? 2) - 1);
+        const econEl = document.getElementById("ht-economy-hud");
+        if (econEl) econEl.textContent = `WEST ⛏${hmWorldAgentTarget.twinResources ?? 120} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3} · 🛡${hmWorldAgentTarget.twinAbmAmmo ?? 2}  |  EAST ⛏${hmWorldAgentTarget.lilyResources ?? 120} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3} · 🛡${hmWorldAgentTarget.lilyAbmAmmo}`;
         // Immediate manual Iron-Dome / Patriot ABM Interceptor scramble!
         const incomingToEast = hmActiveArc[hmActiveArc.length - 1].x > 0;
         const defAg = incomingToEast ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
@@ -3502,10 +3580,71 @@ setTimeout(() => {
       if (splitRatio > 0.75) {
         applySplitRatio(0.50);
         setWorkspaceView("scanner");
+        const ctFr = document.getElementById("ct-frame");
+        if (ctFr && (!ctFr.src || !ctFr.src.includes("focus=vision"))) {
+          ctFr.src = (ctFr.src && ctFr.src.includes(".html") ? "./weights.html" : "/weights") + "?embedded=1&focus=vision";
+        }
       } else {
         applySplitRatio(1.0);
       }
     });
+  }
+
+  // Draggable Eyeball HUD (`#lily-retina-hud`): click directly on `#lily-retina-img` or anywhere on the card (except buttons) to drag freely!
+  const retinaHudEl = document.getElementById("lily-retina-hud");
+  if (retinaHudEl) {
+    try {
+      const savedPos = JSON.parse(localStorage.getItem("ht_retina_hud_pos") || "null");
+      if (savedPos && Number.isFinite(savedPos.left) && Number.isFinite(savedPos.top)) {
+        retinaHudEl.style.bottom = "auto";
+        retinaHudEl.style.right = "auto";
+        retinaHudEl.style.left = `${Math.max(6, Math.min(innerWidth - 270, savedPos.left))}px`;
+        retinaHudEl.style.top = `${Math.max(6, Math.min(innerHeight - 110, savedPos.top))}px`;
+      }
+    } catch {}
+    let dragState = null;
+    retinaHudEl.addEventListener("pointerdown", (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest("button")) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const rect = retinaHudEl.getBoundingClientRect();
+      dragState = {
+        pointerId: ev.pointerId,
+        offsetX: ev.clientX - rect.left,
+        offsetY: ev.clientY - rect.top,
+      };
+      retinaHudEl.style.bottom = "auto";
+      retinaHudEl.style.right = "auto";
+      retinaHudEl.style.left = `${rect.left}px`;
+      retinaHudEl.style.top = `${rect.top}px`;
+      retinaHudEl.style.cursor = "grabbing";
+      const cvEl = document.getElementById("lily-retina-img");
+      if (cvEl) cvEl.style.cursor = "grabbing";
+      try { retinaHudEl.setPointerCapture(ev.pointerId); } catch {}
+    });
+    retinaHudEl.addEventListener("pointermove", (ev) => {
+      if (!dragState || ev.pointerId !== dragState.pointerId) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const rect = retinaHudEl.getBoundingClientRect();
+      const nextLeft = Math.max(6, Math.min(innerWidth - rect.width - 6, ev.clientX - dragState.offsetX));
+      const nextTop = Math.max(6, Math.min(innerHeight - rect.height - 6, ev.clientY - dragState.offsetY));
+      retinaHudEl.style.left = `${nextLeft}px`;
+      retinaHudEl.style.top = `${nextTop}px`;
+    });
+    const endRetinaDrag = (ev) => {
+      if (!dragState || (ev && ev.pointerId !== undefined && ev.pointerId !== dragState.pointerId)) return;
+      try {
+        const rect = retinaHudEl.getBoundingClientRect();
+        localStorage.setItem("ht_retina_hud_pos", JSON.stringify({ left: Math.round(rect.left), top: Math.round(rect.top) }));
+      } catch {}
+      dragState = null;
+      retinaHudEl.style.cursor = "grab";
+      const cvEl = document.getElementById("lily-retina-img");
+      if (cvEl) cvEl.style.cursor = "grab";
+    };
+    retinaHudEl.addEventListener("pointerup", endRetinaDrag);
+    retinaHudEl.addEventListener("pointercancel", endRetinaDrag);
   }
   // Only auto-hide the play overlay on local Node server mode; in the pure-browser WebGPU build (`window.__KINDERA_BOOT_PROMISE__`),
   // NEVER hide `#yt-play-overlay` so `inbrowser-host.mjs`'s `< 8 GB` RAM & WebGPU Memory Check card ALWAYS runs even on `?g=ht` game boot!
@@ -8273,11 +8412,27 @@ function frame() {
         el.style.top = `${clamp((-v3.y * 0.5 + 0.5) * innerHeight - 8, 42, innerHeight - 28)}px`;
         el.textContent = text;
       };
-      const duckWarn = hmWorldAgentTarget.sittingDuck >= 1 ? " · ⚠ SITTING DUCK" : "";
+      if (hmRoomVisible && Array.isArray(window._htHarvesters)) {
+        for (const hv of window._htHarvesters) {
+          const cyc = 0.5 + 0.5 * Math.sin(t * 0.42 + hv.phase);
+          const hx = lerp(hv.depotX, hv.fieldX, cyc);
+          const hz = Math.sin(t * 0.28 + hv.phase) * 7.5;
+          const hy = evalHairTriggerMeters(hx, hz) + 0.55;
+          hv.mesh.position.set(hx, hy, hz);
+          hv.mesh.rotation.y = Math.cos(t * 0.42 + hv.phase) >= 0 ? 0 : Math.PI;
+        }
+      }
+      if (hmRoomVisible && Array.isArray(window._htResourceNodes)) {
+        for (const rn of window._htResourceNodes) {
+          rn.mesh.rotation.y += dt * 0.65;
+          rn.mesh.position.y = rn.baseY + Math.sin(t * 1.9 + rn.phase) * 0.14;
+        }
+      }
+      const duckWarn = hmWorldAgentTarget.sittingDuck >= 1 ? " · ⚠ DUCK" : "";
       projLabel("ht-west-reticle", hmWorldAgentTarget.twin.x, hmWorldAgentTarget.twin.y, hmWorldAgentTarget.twin.z,
-        `⌖ WEST · TWIN ${hmWorldAgentTarget.twinHp}%`);
+        `⌖ WEST · TWIN ${hmWorldAgentTarget.twinHp}% · ⛏${hmWorldAgentTarget.twinResources ?? 120} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}`);
       projLabel("ht-east-reticle", hmWorldAgentTarget.lily.x, hmWorldAgentTarget.lily.y, hmWorldAgentTarget.lily.z,
-        `⌖ EAST · LILY ${hmWorldAgentTarget.lilyHp}%${duckWarn}`);
+        `⌖ EAST · LILY ${hmWorldAgentTarget.lilyHp}% · ⛏${hmWorldAgentTarget.lilyResources ?? 120} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}${duckWarn}`);
 
       // Smooth WASD / Arrow-Key / Q-E Free-Flight Camera Navigation + Non-Intrusive Turn Transition Director!
       if (htKeysDown.size > 0) {

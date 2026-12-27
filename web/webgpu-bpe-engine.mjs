@@ -2155,7 +2155,8 @@ export class KinderaBrowserEngine {
       }
     }
 
-    const st = Math.max(1, stride | 0);
+    // Strict 1:1 native fidelity: force stride = 1 (zero subsampling ever!)
+    const st = 1;
     let outData = mat;
     let outR = rows;
     let outC = cols;
