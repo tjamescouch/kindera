@@ -16,13 +16,11 @@ const SIG_ZIP64_EOCD = 0x06064b50;
 const SIG_CEN = 0x02014b50;
 const SIG_LOC = 0x04034b50;
 
-export function float16ToFloat32Array(u16) {
-  const n = u16.length;
-  const out = new Float32Array(n);
+export const FP16_TO_F32_LUT = (() => {
+  const lut = new Float32Array(65536);
   const f32 = new Float32Array(1);
   const i32 = new Uint32Array(f32.buffer);
-  for (let i = 0; i < n; i++) {
-    const h = u16[i];
+  for (let h = 0; h < 65536; h++) {
     const sign = (h & 0x8000) << 16;
     const exp = (h >> 10) & 0x1f;
     const mant = h & 0x03ff;
@@ -44,12 +42,46 @@ export function float16ToFloat32Array(u16) {
     } else {
       i32[0] = sign | ((exp - 15 + 127) << 23) | (mant << 13);
     }
-    out[i] = f32[0];
+    lut[h] = f32[0];
+  }
+  return lut;
+})();
+
+export function float16ToFloat32Array(u16) {
+  const n = u16.length;
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) out[i] = FP16_TO_F32_LUT[u16[i]];
+  return out;
+}
+
+export function float32ToFloat16Uint16Array(f32Arr) {
+  const n = f32Arr.length;
+  const out = new Uint16Array(n);
+  const f32 = new Float32Array(1);
+  const u32 = new Uint32Array(f32.buffer);
+  for (let i = 0; i < n; i++) {
+    f32[0] = f32Arr[i];
+    const x = u32[0];
+    const sign = (x >>> 16) & 0x8000;
+    let exp = ((x >>> 23) & 0xff) - 127 + 15;
+    let mant = (x >>> 13) & 0x03ff;
+    if (exp <= 0) {
+      if (exp < -10) {
+        out[i] = sign;
+      } else {
+        mant = (mant | 0x0400) >>> (1 - exp);
+        out[i] = sign | mant;
+      }
+    } else if (exp >= 31) {
+      out[i] = sign | 0x7c00;
+    } else {
+      out[i] = sign | (exp << 10) | mant;
+    }
   }
   return out;
 }
 
-export function parseNpyBytes(u8, { ownBuffer = false } = {}) {
+export function parseNpyBytes(u8, { ownBuffer = false, keepFp16 = false } = {}) {
   if (u8.length < 10 || u8[0] !== 0x93 || u8[1] !== 0x4e || u8[2] !== 0x55 || u8[3] !== 0x4d || u8[4] !== 0x50 || u8[5] !== 0x59) {
     throw new Error("Invalid .npy magic header");
   }
@@ -94,9 +126,27 @@ export function parseNpyBytes(u8, { ownBuffer = false } = {}) {
       data = new Float32Array(aligned.buffer);
     }
   } else if (descr === "<f2" || descr === "|f2") {
+    const byteLen = count * 2;
+    let u16;
+    if ((rawBytes.byteOffset & 1) === 0) {
+      u16 = ownBuffer
+        ? new Uint16Array(rawBytes.buffer, rawBytes.byteOffset, count)
+        : new Uint16Array(rawBytes.buffer, rawBytes.byteOffset, count).slice();
+    } else {
+      const aligned = new Uint8Array(byteLen);
+      aligned.set(rawBytes.subarray(0, byteLen));
+      u16 = new Uint16Array(aligned.buffer);
+    }
+    data = keepFp16 ? u16 : float16ToFloat32Array(u16);
+  } else if (descr === "|V2" || descr === "<V2" || descr === "<u2") {
+    // IEEE bfloat16 (`_bf16.npz` Colab checkpoints): upper 16 bits of float32!
     const aligned = new Uint8Array(count * 2);
     aligned.set(rawBytes.subarray(0, count * 2));
-    data = float16ToFloat32Array(new Uint16Array(aligned.buffer));
+    const bf16 = new Uint16Array(aligned.buffer);
+    const f32 = new Float32Array(count);
+    const u32 = new Uint32Array(f32.buffer);
+    for (let i = 0; i < count; i++) u32[i] = (bf16[i] << 16) >>> 0;
+    data = keepFp16 ? float32ToFloat16Uint16Array(f32) : f32;
   } else if (descr === "<f8") {
     const aligned = new Uint8Array(count * 8);
     aligned.set(rawBytes.subarray(0, count * 8));
@@ -160,8 +210,9 @@ function sourceByteLength(source) {
 /**
  * Stream-load pure Selection Calculus model tensors from a `.npz` `File`, `Blob`, `ArrayBuffer`, or `Uint8Array`.
  */
-export async function loadNpzTensors(source, onProgress = null) {
+export async function loadNpzTensors(source, onProgress = null, { keepFp16LargeMatrices = false } = {}) {
   const totalSize = sourceByteLength(source);
+  const autoKeepFp16 = Boolean(keepFp16LargeMatrices || totalSize >= 900 * 1024 * 1024);
   if (totalSize < 22) throw new Error("NPZ archive is too small");
 
   const tailLen = Math.min(totalSize, 65557 + 128);
@@ -246,8 +297,14 @@ export async function loadNpzTensors(source, onProgress = null) {
       return false;
     }
     const clean = rawKey.startsWith("p::") ? rawKey.slice(3) : rawKey;
-    return clean === "embed0.Em" || clean === "posenc0.P" || clean === "out0.Wo" || clean.startsWith("attn") || clean.startsWith("ffn");
+    return clean === "embed0.Em" || clean === "posenc0.P" || clean === "out0.Wo" || clean.startsWith("attn") || clean.startsWith("ffn") || clean.startsWith("vision") || clean.startsWith("proprio") || clean.startsWith("motor");
   });
+  let maxFfnIdx = -1;
+  for (const e of wanted) {
+    const ck = e.name.slice(0, -4).replace(/^p::/, "");
+    const m = /^ffn(\d+)\.W2$/.exec(ck);
+    if (m) maxFfnIdx = Math.max(maxFfnIdx, Number(m[1]));
+  }
 
   const tensors = {};
   const shapes = {};
@@ -273,9 +330,14 @@ export async function loadNpzTensors(source, onProgress = null) {
     } else {
       throw new Error(`Unsupported ZIP compression method ${ent.method} for ${ent.name}`);
     }
-    const parsed = parseNpyBytes(npyBytes, { ownBuffer: ownsNpyBuffer });
     const rawKey = ent.name.slice(0, -4);
     const cleanKey = rawKey.startsWith("p::") ? rawKey.slice(3) : rawKey;
+    const isFrozenTrunkMatrix = autoKeepFp16 && (
+      /^attn\d+\.(Wq|Wk|Wv|Wo)$/.test(cleanKey) ||
+      /^ffn\d+\.W1$/.test(cleanKey) ||
+      (/^ffn\d+\.W2$/.test(cleanKey) && cleanKey !== `ffn${maxFfnIdx}.W2`)
+    );
+    const parsed = parseNpyBytes(npyBytes, { ownBuffer: ownsNpyBuffer, keepFp16: isFrozenTrunkMatrix });
     tensors[cleanKey] = parsed.data;
     shapes[cleanKey] = parsed.shape;
     if (typeof onProgress === "function") {
@@ -294,7 +356,9 @@ export async function loadNpzTensors(source, onProgress = null) {
  * background Web Worker, streaming each unpacked Float32Array back via zero-copy transferable ArrayBuffers
  * so the main browser UI thread never stutters or locks up!
  */
-export async function loadNpzTensorsOffThread(source, onProgress = null) {
+export async function loadNpzTensorsOffThread(source, onProgress = null, { keepFp16LargeMatrices = false } = {}) {
+  const srcBytes = sourceByteLength(source);
+  const autoKeepFp16 = Boolean(keepFp16LargeMatrices || srcBytes >= 900 * 1024 * 1024);
   const canUseWorker =
     typeof window !== "undefined" &&
     typeof Worker !== "undefined" &&
@@ -304,12 +368,28 @@ export async function loadNpzTensorsOffThread(source, onProgress = null) {
     source instanceof Blob;
 
   if (!canUseWorker) {
-    return loadNpzTensors(source, onProgress);
+    return loadNpzTensors(source, onProgress, { keepFp16LargeMatrices: autoKeepFp16 });
   }
 
   const workerSrc = `
     const SIG_EOCD = 0x06054b50, SIG_ZIP64_LOC = 0x07064b50, SIG_ZIP64_EOCD = 0x06064b50, SIG_CEN = 0x02014b50, SIG_LOC = 0x04034b50;
+    const FP16_TO_F32_LUT = (() => {
+      const lut = new Float32Array(65536);
+      const f32 = new Float32Array(1);
+      const i32 = new Uint32Array(f32.buffer);
+      for (let h = 0; h < 65536; h++) {
+        const sign = (h & 0x8000) << 16, exp = (h >> 10) & 0x1f, mant = h & 0x03ff;
+        if (exp === 0) {
+          if (mant === 0) i32[0] = sign;
+          else { let m = mant, e = -14; while ((m & 0x0400) === 0) { m <<= 1; e -= 1; } i32[0] = sign | ((e + 127) << 23) | ((m & 0x03ff) << 13); }
+        } else if (exp === 31) i32[0] = sign | 0x7f800000 | (mant << 13);
+        else i32[0] = sign | ((exp - 15 + 127) << 23) | (mant << 13);
+        lut[h] = f32[0];
+      }
+      return lut;
+    })();
     ${float16ToFloat32Array.toString()}
+    ${float32ToFloat16Uint16Array.toString()}
     ${parseNpyBytes.toString()}
     async function inflateRawBytes(compBytes) {
       const ds = new DecompressionStream("deflate-raw");
@@ -384,8 +464,15 @@ export async function loadNpzTensorsOffThread(source, onProgress = null) {
           const rawKey = e.name.slice(0, -4);
           if (rawKey.startsWith("m::") || rawKey.startsWith("v::") || rawKey.startsWith("v_outer::") || rawKey.startsWith("opt")) return false;
           const clean = rawKey.startsWith("p::") ? rawKey.slice(3) : rawKey;
-          return clean === "embed0.Em" || clean === "posenc0.P" || clean === "out0.Wo" || clean.startsWith("attn") || clean.startsWith("ffn");
+          return clean === "embed0.Em" || clean === "posenc0.P" || clean === "out0.Wo" || clean.startsWith("attn") || clean.startsWith("ffn") || clean.startsWith("vision") || clean.startsWith("proprio") || clean.startsWith("motor");
         });
+        const keepFp16Large = Boolean(ev.data.keepFp16Large);
+        let maxFfnIdx = -1;
+        for (const e of wanted) {
+          const ck = e.name.slice(0, -4).replace(/^p::/, "");
+          const m = /^ffn(\\d+)\\.W2$/.exec(ck);
+          if (m) maxFfnIdx = Math.max(maxFfnIdx, Number(m[1]));
+        }
         for (let idx = 0; idx < wanted.length; idx++) {
           const ent = wanted[idx];
           const locHdr = await sliceBytes(blob, ent.locOffset, Math.min(totalSize, ent.locOffset + 30));
@@ -395,13 +482,19 @@ export async function loadNpzTensorsOffThread(source, onProgress = null) {
           const dataStart = ent.locOffset + 30 + lNameLen + lExtraLen;
           const rawComp = await sliceBytes(blob, dataStart, dataStart + ent.compSize);
           const npyBytes = ent.method === 0 ? rawComp : await inflateRawBytes(rawComp);
-          const parsed = parseNpyBytes(npyBytes, { ownBuffer: true });
           const rawKey = ent.name.slice(0, -4);
           const cleanKey = rawKey.startsWith("p::") ? rawKey.slice(3) : rawKey;
+          const isFrozenTrunk = keepFp16Large && (
+            /^attn\\d+\\.(Wq|Wk|Wv|Wo)$/.test(cleanKey) ||
+            /^ffn\\d+\\.W1$/.test(cleanKey) ||
+            (/^ffn\\d+\\.W2$/.test(cleanKey) && cleanKey !== ("ffn" + maxFfnIdx + ".W2"))
+          );
+          const parsed = parseNpyBytes(npyBytes, { ownBuffer: true, keepFp16: isFrozenTrunk });
           self.postMessage({
             type: "tensor",
             key: cleanKey,
             shape: parsed.shape,
+            isFp16: parsed.data instanceof Uint16Array,
             buf: parsed.data.buffer,
             byteOffset: parsed.data.byteOffset,
             length: parsed.data.length,
@@ -429,7 +522,9 @@ export async function loadNpzTensorsOffThread(source, onProgress = null) {
       worker.onmessage = (ev) => {
         const msg = ev.data || {};
         if (msg.type === "tensor") {
-          tensors[msg.key] = new Float32Array(msg.buf, msg.byteOffset, msg.length);
+          tensors[msg.key] = msg.isFp16
+            ? new Uint16Array(msg.buf, msg.byteOffset, msg.length)
+            : new Float32Array(msg.buf, msg.byteOffset, msg.length);
           shapes[msg.key] = msg.shape;
           if (typeof onProgress === "function") {
             onProgress({ loaded: msg.loaded, total: msg.total, name: msg.key });
@@ -446,10 +541,10 @@ export async function loadNpzTensorsOffThread(source, onProgress = null) {
         cleanup();
         reject(err);
       };
-      worker.postMessage({ blob: source });
+      worker.postMessage({ blob: source, keepFp16Large: autoKeepFp16 });
     });
   } catch {
-    return loadNpzTensors(source, onProgress);
+    return loadNpzTensors(source, onProgress, { keepFp16LargeMatrices: autoKeepFp16 });
   }
 }
 
@@ -485,7 +580,8 @@ export function exportNpzBytes(tensors, shapes, { prefixP = true } = {}) {
   for (const k of keys) {
     const fname = `${prefixP ? "p::" : ""}${k}.npy`;
     const fnameBytes = enc.encode(fname);
-    const npy = encodeNpyFloat32(tensors[k], shapes[k]);
+    const rawTensor = tensors[k] instanceof Uint16Array ? float16ToFloat32Array(tensors[k]) : tensors[k];
+    const npy = encodeNpyFloat32(rawTensor, shapes[k]);
     const crc = crc32(npy);
 
     const loc = new Uint8Array(30 + fnameBytes.length);
