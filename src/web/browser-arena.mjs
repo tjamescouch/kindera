@@ -353,13 +353,28 @@ export class BrowserGameCoordinator {
     this.systemPrompt = "";
     this.refereeMuted = false;
     this.autoFlushKvOnSleep = true;
-    this.activeMode = "hair_trigger";
+    this.activeMode = "chat";
     this.coopPartner = "nontwin_llm"; // "human" | "nontwin_llm"
     this.modeStats = {};
     this.bodyPostureKey = "hands_down";
     this.bodyPostureDesc = "hands resting down";
 
     this.chatMessages = [];
+    this.chatKvStartIdx = 0;
+    this.arenaHistoryByMode = {};
+    if (typeof window !== "undefined" && window.localStorage) {
+      try {
+        const savedChat = JSON.parse(window.localStorage.getItem("kindera_persistent_chat_v1") || "null");
+        if (Array.isArray(savedChat) && savedChat.length > 0) {
+          this.chatMessages = savedChat.slice(-400).map((m) => ({
+            role: m.role === "user" ? "user" : (m.role === "system" ? "system" : "assistant"),
+            content: String(m.content || ""),
+            thought: String(m.thought || ""),
+            delta: Number(m.delta || 0),
+          }));
+        }
+      } catch {}
+    }
     this.skillElos = {};
     this.stats = {
       episodes_zipped: 0,
@@ -438,15 +453,25 @@ export class BrowserGameCoordinator {
   // Direct Face-to-Face Chat (with embodied Simon Says & motor gesture reflex!)
   // =========================================================================
 
+  _persistChatToStorage() {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    try {
+      const cleanList = this.chatMessages.filter((m) => !m.streaming).slice(-400);
+      window.localStorage.setItem("kindera_persistent_chat_v1", JSON.stringify(cleanList));
+    } catch {}
+  }
+
   getChatState(thinking = false) {
     const turns = this.chatMessages.map((m) => ({
-      speaker: m.role === "user" ? "user" : "lily",
-      name: m.role === "user" ? "You" : "Lily",
+      speaker: m.role === "user" ? "user" : (m.role === "system" ? "system" : "lily"),
+      name: m.role === "user" ? "You" : (m.role === "system" ? "System" : "Lily"),
       text: m.content,
       thought: m.thought || "",
+      streaming: Boolean(m.streaming),
       delta: m.delta || 0,
     }));
-    const charCount = turns.reduce((acc, t) => acc + String(t.text || "").length, 0);
+    const activeWindowMsgs = this.chatMessages.slice(this.chatKvStartIdx);
+    const charCount = activeWindowMsgs.reduce((acc, m) => acc + String(m.content || "").length, 0);
     const ckptTag = this.engine.isBootstrap
       ? "Scratch Bootstrap (drop .npz above to load real checkpoint)"
       : `✓ ${this.engine.checkpointName} (${this.engine.spec.NL}L × ${this.engine.spec.DM}d)`;
@@ -484,22 +509,100 @@ export class BrowserGameCoordinator {
     const clean = String(userText || "").trim();
     if (!clean) return this.getChatState(false);
     this.chatMessages.push({ role: "user", content: clean, delta: 0 });
-    // Broadcast user turn immediately so it appears at 0 ms before WebGPU finishes decoding!
-    this.onGameEvent?.(this.getChatState(true));
-    await new Promise((r) => setTimeout(r, 0));
+    this._persistChatToStorage();
+
+    const maxPromptChars = Math.max(900, (this.engine.calibratedContextL || 512) * 3);
+    while (
+      this.chatMessages.length - this.chatKvStartIdx > 4 &&
+      this.chatMessages.slice(this.chatKvStartIdx).reduce((acc, m) => acc + String(m.content || "").length, 0) > maxPromptChars
+    ) {
+      this.chatKvStartIdx += 1;
+    }
 
     const sysTrim = String(this.systemPrompt || "").trim();
+    const activePromptMsgs = this.chatMessages
+      .slice(this.chatKvStartIdx)
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .slice(-12);
     const msgs = [
       ...(sysTrim ? [{ role: "system", content: sysTrim }] : []),
-      ...this.chatMessages.slice(-14),
+      ...activePromptMsgs,
     ];
+
+    this.onGameEvent?.(this.getChatState(true));
+    await new Promise((r) => setTimeout(r, 0));
+    const streamTurn = { role: "assistant", content: "", thought: "", streaming: true, delta: 0 };
+    let streamTurnAttached = false;
+
+    let lastStreamEmitMs = 0;
+    let spokenCharOffset = 0;
+    const flushSentenceSpeech = (partialReply, isFinal = false) => {
+      const text = String(partialReply || "");
+      if (text.length <= spokenCharOffset) return;
+      const tail = text.slice(spokenCharOffset);
+      if (isFinal) {
+        const cleanTail = tail.trim();
+        if (cleanTail) this.onSpeakEvent?.({ text: cleanTail, speaker: "lily" });
+        spokenCharOffset = text.length;
+        return;
+      }
+      // Speak completed sentence immediately while subsequent sentences continue streaming!
+      const m = /^([\s\S]{10,}?[.!?]["')\]]*)\s+\S/.exec(tail);
+      if (m && m[1]) {
+        const sent = m[1].trim();
+        if (sent) {
+          this.onSpeakEvent?.({ text: sent, speaker: "lily" });
+          spokenCharOffset += m[1].length;
+        }
+      }
+    };
+
+    const handleStream = ({ phase, thought: partThought, reply: partReply }) => {
+      if (!streamTurnAttached) {
+        streamTurnAttached = true;
+        this.chatMessages.push(streamTurn);
+      }
+      if (typeof partThought === "string") streamTurn.thought = partThought;
+      if (typeof partReply === "string") streamTurn.content = partReply;
+      if (phase === "thought" && streamTurn.thought) {
+        this.onThoughtEvent?.({ active: true, text: streamTurn.thought, durationMs: 5200 });
+      }
+      if (phase === "reply" && streamTurn.content) {
+        flushSentenceSpeech(streamTurn.content, false);
+      }
+      const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+      if (nowMs - lastStreamEmitMs >= 28) {
+        lastStreamEmitMs = nowMs;
+        this.onGameEvent?.(this.getChatState(true));
+      }
+    };
+
     const { thought, reply } = typeof this.engine.generateThoughtAndReply === "function"
-      ? await this.engine.generateThoughtAndReply(msgs, { maxThoughtTokens: 22, maxNewTokens: 40, temperature: 0.42 })
-      : { thought: "", reply: await this.engine.generateReply(msgs, { maxNewTokens: 44, temperature: 0.42 }) };
+      ? await this.engine.generateThoughtAndReply(msgs, {
+          maxThoughtTokens: 20,
+          maxNewTokens: 42,
+          temperature: 0.42,
+          onStream: handleStream,
+        })
+      : {
+          thought: "",
+          reply: await this.engine.generateReply(msgs, {
+            maxNewTokens: 44,
+            temperature: 0.42,
+            onToken: (_p, partial) => handleStream({ phase: "reply", thought: "", reply: partial }),
+          }),
+        };
+    if (!streamTurnAttached) {
+      streamTurnAttached = true;
+      this.chatMessages.push(streamTurn);
+    }
+    streamTurn.thought = thought;
+    streamTurn.content = reply;
+    delete streamTurn.streaming;
+    this._persistChatToStorage();
     if (thought) {
       this.onThoughtEvent?.({ active: true, text: thought, durationMs: 4800 });
     }
-    this.chatMessages.push({ role: "assistant", content: reply, thought, delta: 0 });
 
     // Multi-layer premotor pathway (`L_early + L_mid + L_late -> motor0.Wm`): couple turn activations directly to 3D VRM skeleton!
     const inhibitCue = /\b(did\s+not\s+say|don'?t\s+move|do\s+not\s+move|stay\s+still|hold\s+still|freeze)\b/i.test(clean);
@@ -535,7 +638,7 @@ export class BrowserGameCoordinator {
       });
     }
 
-    this.onSpeakEvent?.({ text: reply, speaker: "lily" });
+    flushSentenceSpeech(reply, true);
     const st = this.getChatState(false);
     this.onGameEvent?.(st);
     this.onMechEvent?.(this.engine.getMechInterp());
@@ -560,9 +663,29 @@ export class BrowserGameCoordinator {
     return st;
   }
 
+  flushWorkingContextPreserveHistory(reason = "kv_flush") {
+    const flushedCount = this.chatMessages.slice(this.chatKvStartIdx).filter((m) => m.role === "user" || m.role === "assistant").length;
+    if (flushedCount > 0) {
+      this.chatMessages.push({
+        role: "system",
+        content: reason === "auto_sleep"
+          ? "🌙 Sleep consolidated working context into weights (full chat history preserved above)."
+          : "🧹 Working KV prompt window refreshed (full chat history preserved above).",
+        delta: 0,
+      });
+    }
+    this.chatKvStartIdx = this.chatMessages.length;
+    this._persistChatToStorage();
+    const st = this.getChatState(false);
+    this.onGameEvent?.(st);
+    return st;
+  }
+
   clearChat() {
     this.chatMessages = [];
+    this.chatKvStartIdx = 0;
     this.chatFeedbackScore = 0;
+    this._persistChatToStorage();
     const st = this.getChatState(false);
     this.onGameEvent?.(st);
     return st;
@@ -1166,6 +1289,10 @@ export class BrowserGameCoordinator {
   }
 
   startArenaMatch(gameKey, speakIntro = false) {
+    if (this.currentMatch && this.currentMatch.gameKey === gameKey && Array.isArray(this.currentMatch.transcript) && this.currentMatch.transcript.length > 1) {
+      const prev = this.arenaHistoryByMode[gameKey] || [];
+      this.arenaHistoryByMode[gameKey] = [...prev, ...this.currentMatch.transcript].slice(-260);
+    }
     this.activeMode = gameKey;
     const { isCoop } = unwrapCoopMode(gameKey);
     const sc = this._buildScenario(gameKey);
@@ -1460,6 +1587,7 @@ export class BrowserGameCoordinator {
         posture: this.bodyPostureDesc,
       },
       transcript: m.transcript,
+      historyTranscript: [...(this.arenaHistoryByMode[m.gameKey] || []), ...m.transcript],
       stats: { ...this.stats },
     };
   }

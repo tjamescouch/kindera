@@ -159,7 +159,7 @@ class DirectChatController {
   }
 
   public getState(): DirectChatState {
-    const charCount = this.turns.reduce((acc, t) => acc + t.text.length, 0);
+    const charCount = this.turns.slice(this.preSleepCutoffIdx).reduce((acc, t) => acc + t.text.length, 0);
     const lastLily = [...this.turns].reverse().find((t) => t.speaker === "lily");
     return {
       gameKind: "chat",
@@ -358,9 +358,59 @@ class DirectChatController {
       }
 
       let lilyThought = "";
-      let thinkStartedAt = 0;
+      const useLiveSse = process.env.NODE_ENV !== "test";
+      const consumeSseCompletion = async (
+        respObj: Response,
+        onDelta: (accum: string, modelName?: string) => void,
+      ): Promise<{ content: string; model?: string }> => {
+        const ctype = String(respObj.headers.get("content-type") || "");
+        if (!ctype.includes("text/event-stream") || !respObj.body) {
+          const j = (await respObj.json()) as { model?: string; choices?: Array<{ message?: { content?: string } }> };
+          const full = String(j.choices?.[0]?.message?.content || "");
+          onDelta(full, j.model);
+          return { content: full, model: j.model };
+        }
+        const reader = respObj.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        let accum = "";
+        let seenModel: string | undefined;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let nlIdx: number;
+          while ((nlIdx = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, nlIdx).trim();
+            buf = buf.slice(nlIdx + 1);
+            if (!line.startsWith("data:")) continue;
+            const raw = line.slice(5).trim();
+            if (!raw || raw === "[DONE]") continue;
+            try {
+              const pkt = JSON.parse(raw) as {
+                model?: string;
+                choices?: Array<{ delta?: { content?: string }; message?: { content?: string } }>;
+              };
+              if (pkt.model) seenModel = pkt.model;
+              const d = pkt.choices?.[0]?.delta?.content ?? pkt.choices?.[0]?.message?.content ?? "";
+              if (d) {
+                accum += d;
+                onDelta(accum, seenModel);
+              }
+            } catch { /* ignore malformed chunk */ }
+          }
+        }
+        return { content: accum, model: seenModel };
+      };
+
+      let thinkStartedAt = Date.now();
       let thinkHoldMs = 0;
       let pendingTurn: { speaker: "lily"; text: string; thought?: string; ts: number; delta?: number } | null = null;
+      if (useLiveSse) {
+        pendingTurn = { speaker: "lily", text: "", thought: "", ts: thinkStartedAt };
+        this.turns.push(pendingTurn);
+        bodyStream.publishGame(this.getState());
+      }
       if (globalCotEnabled) {
         try {
           if (process.env.NODE_ENV !== "test") {
@@ -375,7 +425,6 @@ class DirectChatController {
             });
           }
           // Sample an uncorrupted low-temperature inner perspective draft on clean `apiMessages` for the silent thought phase.
-          // NEVER inject out-of-distribution `(Think step by step...)` or `[Answer note: ...]` inside the user's quote!
           const cotResp = await fetch(`${bbtBaseUrl()}/chat/completions`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -384,21 +433,37 @@ class DirectChatController {
               messages: apiMessages,
               temperature: 0.16,
               top_p: 0.84,
-              max_tokens: 72,
-              stream: false,
+              max_tokens: 48,
+              stream: useLiveSse,
             }),
           });
           if (cotResp.ok) {
-            const cotData = (await cotResp.json()) as { choices?: Array<{ message?: { content?: string } }> };
-            lilyThought = String(cotData.choices?.[0]?.message?.content || "").replace(/\s+/g, " ").trim();
+            let lastThoughtPub = 0;
+            const cotOut = await consumeSseCompletion(cotResp, (partThought) => {
+              const cleanPart = partThought.replace(/\s+/g, " ").trim();
+              if (pendingTurn && cleanPart) {
+                pendingTurn.thought = cleanPart;
+                const nowT = Date.now();
+                if (nowT - lastThoughtPub >= 36) {
+                  lastThoughtPub = nowT;
+                  bodyStream.publishThought(cleanPart, 4800);
+                  bodyStream.publishGame(this.getState());
+                }
+              }
+            });
+            lilyThought = cotOut.content.replace(/\s+/g, " ").trim();
           }
           if (lilyThought) {
             thinkStartedAt = Date.now();
             thinkHoldMs = process.env.NODE_ENV === "test"
               ? 0
-              : Math.max(1250, estimateSpeechDurationMs(lilyThought));
-            pendingTurn = { speaker: "lily", text: "", thought: lilyThought, ts: thinkStartedAt };
-            this.turns.push(pendingTurn);
+              : Math.max(900, estimateSpeechDurationMs(lilyThought));
+            if (!pendingTurn) {
+              pendingTurn = { speaker: "lily", text: "", thought: lilyThought, ts: thinkStartedAt };
+              this.turns.push(pendingTurn);
+            } else {
+              pendingTurn.thought = lilyThought;
+            }
             bodyStream.publishThought(lilyThought, thinkHoldMs + 900);
             if (process.env.NODE_ENV !== "test") {
               bodyStream.publishSpeech(lilyThought, "lily_thought");
@@ -418,23 +483,34 @@ class DirectChatController {
           messages: finalMessages,
           temperature: 0.34,
           top_p: 0.88,
-          max_tokens: 160,
-          stream: false,
+          max_tokens: 120,
+          stream: useLiveSse,
         }),
       });
       if (!resp.ok) {
         throw new Error(`Model server HTTP ${resp.status}`);
       }
-      const payload = (await resp.json()) as {
-        model?: string;
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      if (payload.model) {
-        this.modelLabel = payload.model.includes("943m")
+      let lastReplyPub = 0;
+      const streamedOut = await consumeSseCompletion(resp, (partReply, mdl) => {
+        if (mdl) {
+          this.modelLabel = mdl.includes("943m") ? "Biggest-Lily 943.41M" : mdl;
+        }
+        const cleanReplyPart = partReply.replace(/\s+/g, " ").trim();
+        if (pendingTurn && cleanReplyPart) {
+          pendingTurn.text = cleanReplyPart;
+          const nowR = Date.now();
+          if (nowR - lastReplyPub >= 32) {
+            lastReplyPub = nowR;
+            bodyStream.publishGame(this.getState());
+          }
+        }
+      });
+      if (streamedOut.model) {
+        this.modelLabel = streamedOut.model.includes("943m")
           ? "Biggest-Lily 943.41M"
-          : payload.model;
+          : streamedOut.model;
       }
-      const rawModelReply = (payload.choices?.[0]?.message?.content || "").replace(/\s+/g, " ").trim();
+      const rawModelReply = streamedOut.content.replace(/\s+/g, " ").trim();
       if (!rawModelReply || !/[A-Za-z0-9]/.test(rawModelReply)) {
         if (pendingTurn) {
           const idx = this.turns.indexOf(pendingTurn);
@@ -613,27 +689,25 @@ class DirectChatController {
   }
 
   private trimWindow(): void {
+    // Slide ONLY `preSleepCutoffIdx` for the LLM prompt window while keeping full scrollable chat history intact!
     const evicted: DirectChatTurn[] = [];
     while (
-      this.turns.length > 4 &&
-      this.turns.reduce((acc, t) => acc + t.text.length, 0) > MAX_CHAT_WINDOW_CHARS
+      this.turns.length - this.preSleepCutoffIdx > 4 &&
+      this.turns.slice(this.preSleepCutoffIdx).reduce((acc, t) => acc + t.text.length, 0) > MAX_CHAT_WINDOW_CHARS
     ) {
-      const shifted = this.turns.shift();
-      if ( shifted ) {
-        if (this.preSleepCutoffIdx > 0) this.preSleepCutoffIdx -= 1;
-        if (shifted.speaker === "user" || shifted.speaker === "lily") {
-          evicted.push(shifted);
-        }
+      const oldTurn = this.turns[this.preSleepCutoffIdx];
+      this.preSleepCutoffIdx += 1;
+      if (oldTurn && (oldTurn.speaker === "user" || oldTurn.speaker === "lily")) {
+        evicted.push(oldTurn);
       }
     }
     if (evicted.length > 0) {
       const evictedText = evicted.map((t) => `${t.speaker === "lily" ? "Lily" : "James"}: ${t.text}`).join("\n");
       this.autoSleepBeforeEviction(evictedText, "chat_sliding_window");
-      this.turns.unshift({
-        speaker: "system",
-        text: `🌙 Auto-Sleep consolidated ${evicted.length} sliding turn(s) into Lily's weights & disk before shifting context.`,
-        ts: Date.now(),
-      });
+    }
+    while (this.turns.length > 500) {
+      this.turns.shift();
+      if (this.preSleepCutoffIdx > 0) this.preSleepCutoffIdx -= 1;
     }
   }
 }

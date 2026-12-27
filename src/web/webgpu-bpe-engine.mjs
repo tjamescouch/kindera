@@ -93,6 +93,7 @@ export class Sel2MetalWebGpuAccelerator {
     for (const buf of this.weightBuffers.values()) { try { buf.destroy(); } catch {} }
     for (const buf of this.constBuffers.values()) { try { buf.destroy(); } catch {} }
     for (const buf of this.scratchBuffers.values()) { try { buf.destroy(); } catch {} }
+    for (const buf of (this.fusedOwnedBuffers || [])) { try { buf.destroy(); } catch {} }
     try { this.ioVecA?.destroy(); } catch {}
     try { this.ioVecB?.destroy(); } catch {}
     try { this.universalOutBuf?.destroy(); } catch {}
@@ -103,6 +104,8 @@ export class Sel2MetalWebGpuAccelerator {
     this.constBuffers.clear();
     this.scratchBuffers.clear();
     this.pipelines.clear();
+    this.fusedOwnedBuffers = [];
+    this.hasFusedDecode = false;
   }
 
   static async tryCreate(spec, tensors, { woFlatByLayer = null, onProgress = null } = {}) {
@@ -276,6 +279,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
 
     // Reusable vector buffers & readback staging buffer
     const maxVec = Math.max(3 * HD, DH, DM, V, 16);
+    const readbackFloats = Math.max(maxVec, V + DM + DH);
     this.ioVecA = this.device.createBuffer({
       size: maxVec * 4,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
@@ -293,9 +297,415 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     this.readbackBuf = this.device.createBuffer({
-      size: maxVec * 4,
+      size: readbackFloats * 4,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     });
+
+    this._initFusedDecodePipeline();
+  }
+
+  _initFusedDecodePipeline() {
+    this.fusedOwnedBuffers = [];
+    this.hasFusedDecode = false;
+    this.kvValidLen = 0;
+    try {
+      const { DM, NH, DK, DH, NL, V, L } = this.spec;
+      const HD = NH * DK;
+      const lCap = Math.max(64, Number(L) || 512);
+      const PREFILL_BATCH = 8;
+      this.prefillBatchCap = PREFILL_BATCH;
+
+      const ownBuf = (size, usage, initU32OrF32 = null) => {
+        const buf = this.device.createBuffer({ size: Math.max(16, Math.ceil(size / 4) * 4), usage });
+        if (initU32OrF32) {
+          this.device.queue.writeBuffer(buf, 0, initU32OrF32.buffer, initU32OrF32.byteOffset, initU32OrF32.byteLength);
+        }
+        this.fusedOwnedBuffers.push(buf);
+        return buf;
+      };
+      const ST = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
+      const UN = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
+
+      this.gpuHBuf = ownBuf(DM * 4, ST);
+      this.gpuH2Buf = ownBuf(DM * 4, ST);
+      this.gpuNormBuf = ownBuf(DM * 4, ST);
+      this.gpuQkvBuf = ownBuf(3 * HD * 4, ST);
+      this.gpuAttnCtxBuf = ownBuf(HD * 4, ST);
+      this.gpuAttnScoresBuf = ownBuf(NH * lCap * 4, ST);
+      this.gpuFfnBuf = ownBuf(DH * 4, ST);
+      this.dummyAuxBuf = ownBuf(16, ST, new Float32Array(4));
+
+      this.prefillHInitBuf = ownBuf(PREFILL_BATCH * DM * 4, GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
+      this.prefillPosBuf = ownBuf(PREFILL_BATCH * 32, GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
+      this.activePosParamBuf = ownBuf(32, UN | GPUBufferUsage.COPY_DST);
+
+      this.gpuKvK = Array.from({ length: NL }, () => ownBuf(lCap * HD * 4, ST));
+      this.gpuKvV = Array.from({ length: NL }, () => ownBuf(lCap * HD * 4, ST));
+
+      const paramLnBuf = ownBuf(16, UN, new Uint32Array([DM, 0, 0, 0]));
+      const paramQkvBuf = ownBuf(16, UN, new Uint32Array([3 * HD, DM, 0, 0]));
+      const paramWoBuf = ownBuf(16, UN, new Uint32Array([DM, HD, 1, 0]));
+      const paramW1Buf = ownBuf(16, UN, new Uint32Array([DH, DM, 2, 0]));
+      const paramW2Buf = ownBuf(16, UN, new Uint32Array([DM, DH, 1, 0]));
+      const paramOutBuf = ownBuf(16, UN, new Uint32Array([V, DM, 0, 0]));
+      const paramVecAddBuf = ownBuf(16, UN, new Uint32Array([DM, 0, 0, 0]));
+
+      // 1. Parameterless LayerNorm WGSL (`eps = 1e-5`, exact match to `layerNormF32`)
+      const lnMod = this.device.createShaderModule({
+        code: `
+struct LnParams { dm: u32, p0: u32, p1: u32, p2: u32 };
+@group(0) @binding(0) var<uniform> params: LnParams;
+@group(0) @binding(1) var<storage, read> x: array<f32>;
+@group(0) @binding(2) var<storage, read_write> outVec: array<f32>;
+var<workgroup> wgSum: array<f32, 256>;
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_id) lid: vec3<u32>) {
+  let tid = lid.x;
+  let dm = params.dm;
+  var s: f32 = 0.0;
+  var i: u32 = tid;
+  loop {
+    if (i >= dm) { break; }
+    s = s + x[i];
+    i = i + 256u;
+  }
+  wgSum[tid] = s;
+  workgroupBarrier();
+  for (var stride: u32 = 128u; stride > 0u; stride = stride >> 1u) {
+    if (tid < stride) { wgSum[tid] = wgSum[tid] + wgSum[tid + stride]; }
+    workgroupBarrier();
+  }
+  let mean = wgSum[0] / f32(dm);
+  workgroupBarrier();
+  var sq: f32 = 0.0;
+  i = tid;
+  loop {
+    if (i >= dm) { break; }
+    let d = x[i] - mean;
+    sq = sq + d * d;
+    i = i + 256u;
+  }
+  wgSum[tid] = sq;
+  workgroupBarrier();
+  for (var stride: u32 = 128u; stride > 0u; stride = stride >> 1u) {
+    if (tid < stride) { wgSum[tid] = wgSum[tid] + wgSum[tid + stride]; }
+    workgroupBarrier();
+  }
+  let inv = inverseSqrt(wgSum[0] / f32(dm) + 1e-5);
+  i = tid;
+  loop {
+    if (i >= dm) { break; }
+    outVec[i] = (x[i] - mean) * inv;
+    i = i + 256u;
+  }
+}`,
+      });
+      this.fusedLnPipe = this.device.createComputePipeline({
+        layout: "auto",
+        compute: { module: lnMod, entryPoint: "main" },
+      });
+
+      // 2. Elementwise Vector Add (`out[i] = a[i] + b[i]`) for FFN `h + b2`
+      const addMod = this.device.createShaderModule({
+        code: `
+struct AddParams { n: u32, p0: u32, p1: u32, p2: u32 };
+@group(0) @binding(0) var<uniform> params: AddParams;
+@group(0) @binding(1) var<storage, read> a: array<f32>;
+@group(0) @binding(2) var<storage, read> b: array<f32>;
+@group(0) @binding(3) var<storage, read_write> outVec: array<f32>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let idx = gid.x;
+  if (idx < params.n) {
+    outVec[idx] = a[idx] + b[idx];
+  }
+}`,
+      });
+      this.fusedVecAddPipe = this.device.createComputePipeline({
+        layout: "auto",
+        compute: { module: addMod, entryPoint: "main" },
+      });
+
+      // 3. KV Cache Write (`qkv[HD..2*HD] -> kvK[pos*HD..]`, `qkv[2*HD..3*HD] -> kvV[pos*HD..]`)
+      const kvWriteMod = this.device.createShaderModule({
+        code: `
+struct PosParams { pos: u32, hd: u32, nh: u32, dk: u32, lCap: u32, p0: u32, p1: u32, p2: u32 };
+@group(0) @binding(0) var<uniform> p: PosParams;
+@group(0) @binding(1) var<storage, read> qkv: array<f32>;
+@group(0) @binding(2) var<storage, read_write> kvK: array<f32>;
+@group(0) @binding(3) var<storage, read_write> kvV: array<f32>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let d = gid.x;
+  if (d < p.hd) {
+    let dst = min(p.pos, p.lCap - 1u) * p.hd + d;
+    kvK[dst] = qkv[p.hd + d];
+    kvV[dst] = qkv[2u * p.hd + d];
+  }
+}`,
+      });
+      this.fusedKvWritePipe = this.device.createComputePipeline({
+        layout: "auto",
+        compute: { module: kvWriteMod, entryPoint: "main" },
+      });
+
+      // 4. Multi-Head Causal Attention over GPU KV Cache (`1 workgroup = 64 threads per head`)
+      const attnMod = this.device.createShaderModule({
+        code: `
+struct PosParams { pos: u32, hd: u32, nh: u32, dk: u32, lCap: u32, p0: u32, p1: u32, p2: u32 };
+@group(0) @binding(0) var<uniform> p: PosParams;
+@group(0) @binding(1) var<storage, read> qkv: array<f32>;
+@group(0) @binding(2) var<storage, read> kvK: array<f32>;
+@group(0) @binding(3) var<storage, read> kvV: array<f32>;
+@group(0) @binding(4) var<storage, read_write> scores: array<f32>;
+@group(0) @binding(5) var<storage, read_write> attnCtx: array<f32>;
+var<workgroup> wgRed: array<f32, 64>;
+@compute @workgroup_size(64)
+fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let hIdx = wid.x;
+  let tid = lid.x;
+  let qOff = hIdx * p.dk;
+  let scBase = hIdx * p.lCap;
+  let invSqrtDk = inverseSqrt(f32(p.dk));
+  let maxPos = min(p.pos, p.lCap - 1u);
+
+  var localMax: f32 = -1e30;
+  var j: u32 = tid;
+  loop {
+    if (j > maxPos) { break; }
+    let kOff = j * p.hd + qOff;
+    var dotVal: f32 = 0.0;
+    for (var d: u32 = 0u; d < p.dk; d = d + 1u) {
+      dotVal = dotVal + qkv[qOff + d] * kvK[kOff + d];
+    }
+    let sc = dotVal * invSqrtDk;
+    scores[scBase + j] = sc;
+    localMax = max(localMax, sc);
+    j = j + 64u;
+  }
+  wgRed[tid] = localMax;
+  workgroupBarrier();
+  for (var stride: u32 = 32u; stride > 0u; stride = stride >> 1u) {
+    if (tid < stride) { wgRed[tid] = max(wgRed[tid], wgRed[tid + stride]); }
+    workgroupBarrier();
+  }
+  let mx = wgRed[0];
+  storageBarrier();
+  workgroupBarrier();
+
+  var localSum: f32 = 0.0;
+  j = tid;
+  loop {
+    if (j > maxPos) { break; }
+    let e = exp(scores[scBase + j] - mx);
+    scores[scBase + j] = e;
+    localSum = localSum + e;
+    j = j + 64u;
+  }
+  wgRed[tid] = localSum;
+  workgroupBarrier();
+  for (var stride: u32 = 32u; stride > 0u; stride = stride >> 1u) {
+    if (tid < stride) { wgRed[tid] = wgRed[tid] + wgRed[tid + stride]; }
+    workgroupBarrier();
+  }
+  let invSum = 1.0 / max(wgRed[0], 1e-20);
+  storageBarrier();
+  workgroupBarrier();
+
+  var d: u32 = tid;
+  loop {
+    if (d >= p.dk) { break; }
+    var acc: f32 = 0.0;
+    for (var jj: u32 = 0u; jj <= maxPos; jj = jj + 1u) {
+      acc = acc + (scores[scBase + jj] * invSum) * kvV[jj * p.hd + qOff + d];
+    }
+    attnCtx[qOff + d] = acc;
+    d = d + 64u;
+  }
+}`,
+      });
+      this.fusedAttnPipe = this.device.createComputePipeline({
+        layout: "auto",
+        compute: { module: attnMod, entryPoint: "main" },
+      });
+
+      // Pre-build static bind groups for all NL layers + final readout so decode creates 0 bind groups per token!
+      const mkMatVecBg = (weightKey, paramBuf, xBuf, auxBuf, outBuf) => {
+        const wBuf = this.weightBuffers.get(weightKey);
+        const isFp16 = Boolean(this.weightIsFp16.get(weightKey));
+        const pipe = isFp16 ? this.universalPipeFp16 : this.universalPipeF32;
+        const bg = this.device.createBindGroup({
+          layout: pipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: paramBuf } },
+            { binding: 1, resource: { buffer: wBuf } },
+            { binding: 2, resource: { buffer: xBuf } },
+            { binding: 3, resource: { buffer: auxBuf } },
+            { binding: 4, resource: { buffer: outBuf } },
+          ],
+        });
+        return { pipe, bg };
+      };
+
+      this.lnBgHToNorm = this.device.createBindGroup({
+        layout: this.fusedLnPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: paramLnBuf } },
+          { binding: 1, resource: { buffer: this.gpuHBuf } },
+          { binding: 2, resource: { buffer: this.gpuNormBuf } },
+        ],
+      });
+      this.lnBgH2ToNorm = this.device.createBindGroup({
+        layout: this.fusedLnPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: paramLnBuf } },
+          { binding: 1, resource: { buffer: this.gpuH2Buf } },
+          { binding: 2, resource: { buffer: this.gpuNormBuf } },
+        ],
+      });
+
+      this.fusedLayers = [];
+      for (let b = 0; b < NL; b++) {
+        const qkvStep = mkMatVecBg(`L${b}.Wqkv`, paramQkvBuf, this.gpuNormBuf, this.dummyAuxBuf, this.gpuQkvBuf);
+        const kvWriteBg = this.device.createBindGroup({
+          layout: this.fusedKvWritePipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: this.activePosParamBuf } },
+            { binding: 1, resource: { buffer: this.gpuQkvBuf } },
+            { binding: 2, resource: { buffer: this.gpuKvK[b] } },
+            { binding: 3, resource: { buffer: this.gpuKvV[b] } },
+          ],
+        });
+        const attnBg = this.device.createBindGroup({
+          layout: this.fusedAttnPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: this.activePosParamBuf } },
+            { binding: 1, resource: { buffer: this.gpuQkvBuf } },
+            { binding: 2, resource: { buffer: this.gpuKvK[b] } },
+            { binding: 3, resource: { buffer: this.gpuKvV[b] } },
+            { binding: 4, resource: { buffer: this.gpuAttnScoresBuf } },
+            { binding: 5, resource: { buffer: this.gpuAttnCtxBuf } },
+          ],
+        });
+        const woStep = mkMatVecBg(`L${b}.Wo_flat`, paramWoBuf, this.gpuAttnCtxBuf, this.gpuHBuf, this.gpuH2Buf);
+        const w1Step = mkMatVecBg(`L${b}.W1`, paramW1Buf, this.gpuNormBuf, this.weightBuffers.get(`L${b}.b1`), this.gpuFfnBuf);
+        const addB2Bg = this.device.createBindGroup({
+          layout: this.fusedVecAddPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: paramVecAddBuf } },
+            { binding: 1, resource: { buffer: this.gpuH2Buf } },
+            { binding: 2, resource: { buffer: this.weightBuffers.get(`L${b}.b2`) } },
+            { binding: 3, resource: { buffer: this.gpuNormBuf } },
+          ],
+        });
+        const w2Step = mkMatVecBg(`L${b}.W2`, paramW2Buf, this.gpuFfnBuf, this.gpuNormBuf, this.gpuHBuf);
+        this.fusedLayers.push({ qkvStep, kvWriteBg, attnBg, woStep, w1Step, addB2Bg, w2Step });
+      }
+      this.fusedOutStep = mkMatVecBg("out0.Wo", paramOutBuf, this.gpuNormBuf, this.dummyAuxBuf, this.universalOutBuf);
+      this.fusedLcap = lCap;
+      this.hasFusedDecode = true;
+    } catch {
+      this.hasFusedDecode = false;
+    }
+  }
+
+  _encodeSingleFusedStep(enc, includeLogits = true) {
+    const { DM, NH, DK, DH, V } = this.spec;
+    const HD = NH * DK;
+    const pass = enc.beginComputePass();
+    for (let b = 0; b < this.fusedLayers.length; b++) {
+      const Lyr = this.fusedLayers[b];
+      pass.setPipeline(this.fusedLnPipe);
+      pass.setBindGroup(0, this.lnBgHToNorm);
+      pass.dispatchWorkgroups(1);
+
+      pass.setPipeline(Lyr.qkvStep.pipe);
+      pass.setBindGroup(0, Lyr.qkvStep.bg);
+      pass.dispatchWorkgroups(Math.max(1, 3 * HD));
+
+      pass.setPipeline(this.fusedKvWritePipe);
+      pass.setBindGroup(0, Lyr.kvWriteBg);
+      pass.dispatchWorkgroups(Math.max(1, Math.ceil(HD / 64)));
+
+      pass.setPipeline(this.fusedAttnPipe);
+      pass.setBindGroup(0, Lyr.attnBg);
+      pass.dispatchWorkgroups(Math.max(1, NH));
+
+      pass.setPipeline(Lyr.woStep.pipe);
+      pass.setBindGroup(0, Lyr.woStep.bg);
+      pass.dispatchWorkgroups(Math.max(1, DM));
+
+      pass.setPipeline(this.fusedLnPipe);
+      pass.setBindGroup(0, this.lnBgH2ToNorm);
+      pass.dispatchWorkgroups(1);
+
+      pass.setPipeline(Lyr.w1Step.pipe);
+      pass.setBindGroup(0, Lyr.w1Step.bg);
+      pass.dispatchWorkgroups(Math.max(1, DH));
+
+      pass.setPipeline(this.fusedVecAddPipe);
+      pass.setBindGroup(0, Lyr.addB2Bg);
+      pass.dispatchWorkgroups(Math.max(1, Math.ceil(DM / 64)));
+
+      pass.setPipeline(Lyr.w2Step.pipe);
+      pass.setBindGroup(0, Lyr.w2Step.bg);
+      pass.dispatchWorkgroups(Math.max(1, DM));
+    }
+    if (includeLogits) {
+      pass.setPipeline(this.fusedLnPipe);
+      pass.setBindGroup(0, this.lnBgHToNorm);
+      pass.dispatchWorkgroups(1);
+
+      pass.setPipeline(this.fusedOutStep.pipe);
+      pass.setBindGroup(0, this.fusedOutStep.bg);
+      pass.dispatchWorkgroups(Math.max(1, V));
+    }
+    pass.end();
+  }
+
+  /**
+   * Run a batch of 1..8 sequential tokens through all NL layers on GPU in ONE submission!
+   * Only reads back `logits [V]`, `lastNf [DM]`, and `topFfnAct [DH]` when `readLogits === true` (0 mapAsync stalls during intermediate prefill!).
+   */
+  async runFusedTokensBatch(hInitBatchF32, startPos, count, readLogits = true) {
+    const { DM, NH, DK, DH, V } = this.spec;
+    const HD = NH * DK;
+    this.device.queue.writeBuffer(this.prefillHInitBuf, 0, hInitBatchF32.buffer, hInitBatchF32.byteOffset, count * DM * 4);
+    const posWords = new Uint32Array(count * 8);
+    for (let s = 0; s < count; s++) {
+      const o = s * 8;
+      posWords[o] = startPos + s;
+      posWords[o + 1] = HD;
+      posWords[o + 2] = NH;
+      posWords[o + 3] = DK;
+      posWords[o + 4] = this.fusedLcap;
+    }
+    this.device.queue.writeBuffer(this.prefillPosBuf, 0, posWords);
+
+    const enc = this.device.createCommandEncoder();
+    for (let s = 0; s < count; s++) {
+      enc.copyBufferToBuffer(this.prefillHInitBuf, s * DM * 4, this.gpuHBuf, 0, DM * 4);
+      enc.copyBufferToBuffer(this.prefillPosBuf, s * 32, this.activePosParamBuf, 0, 32);
+      const isFinalWithLogits = readLogits && (s === count - 1);
+      this._encodeSingleFusedStep(enc, isFinalWithLogits);
+    }
+    const totalFloats = V + DM + DH;
+    if (readLogits) {
+      enc.copyBufferToBuffer(this.universalOutBuf, 0, this.readbackBuf, 0, V * 4);
+      enc.copyBufferToBuffer(this.gpuNormBuf, 0, this.readbackBuf, V * 4, DM * 4);
+      enc.copyBufferToBuffer(this.gpuFfnBuf, 0, this.readbackBuf, (V + DM) * 4, DH * 4);
+    }
+    this.device.queue.submit([enc.finish()]);
+    this.kvValidLen = startPos + count;
+    if (!readLogits) return null;
+
+    await this.readbackBuf.mapAsync(GPUMapMode.READ, 0, totalFloats * 4);
+    const mapped = new Float32Array(this.readbackBuf.getMappedRange(0, totalFloats * 4));
+    const logits = mapped.slice(0, V);
+    const lastNf = mapped.slice(V, V + DM);
+    const topFfnAct = mapped.slice(V + DM, totalFloats);
+    this.readbackBuf.unmap();
+    return { logits, lastNf, topFfnAct };
   }
 
   async runUniversalMatVec(weightKey, xF32, rows, cols, mode = 0, auxF32OrBuf = null) {
@@ -336,6 +746,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
   }
 
   syncPlasticWeights(tensors, nl) {
+    this.kvValidLen = 0;
     const writeW = (key, arr) => {
       const buf = this.weightBuffers.get(key);
       if (!buf || !arr) return;
@@ -350,6 +761,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
   }
 
   syncTensorKeys(tensors, woFlatByLayer, keys) {
+    this.kvValidLen = 0;
     const { DM, NH, DK, NL } = this.spec;
     const HD = NH * DK;
     const qkvLayers = new Set();
@@ -816,6 +1228,7 @@ export class KinderaBrowserEngine {
 
   clearKvCache(reason = "manual_flush_kv") {
     this.kvCachedIds = [];
+    if (this.gpu) this.gpu.kvValidLen = 0;
     this.lastGenIds = [];
     this.lastNf = null;
     this.lastFfnAct = null;
@@ -986,12 +1399,72 @@ export class KinderaBrowserEngine {
     return matVecF32(this.tensors["out0.Wo"], nf, V, DM);
   }
 
+  _buildTokenPosEmbedBatch(tokenIds, startPos) {
+    const { DM, V, L } = this.spec;
+    const Em = this.tensors["embed0.Em"];
+    const P = this.tensors["posenc0.P"];
+    const emFp16 = Em instanceof Uint16Array;
+    const pFp16 = P instanceof Uint16Array;
+    const count = tokenIds.length;
+    const out = new Float32Array(count * DM);
+    for (let s = 0; s < count; s++) {
+      const emOff = (tokenIds[s] % V) * DM;
+      const pOff = Math.min(startPos + s, L - 1) * DM;
+      const dstOff = s * DM;
+      for (let i = 0; i < DM; i++) {
+        const ev = emFp16 ? FP16_TO_F32_LUT[Em[emOff + i]] : Em[emOff + i];
+        const pv = pFp16 ? FP16_TO_F32_LUT[P[pOff + i]] : P[pOff + i];
+        out[dstOff + i] = ev + pv;
+      }
+    }
+    return out;
+  }
+
+  _updateFastMechFromReadout(lastNf, topFfnAct) {
+    const { DM, DH, NL, NH } = this.spec;
+    const nBlocks = 32;
+    const blkSz = Math.max(1, Math.floor(DM / nBlocks));
+    const topMeans = [];
+    for (let g = 0; g < nBlocks; g++) {
+      let s = 0.0;
+      for (let j = 0; j < blkSz; j++) s += lastNf[g * blkSz + j];
+      topMeans.push(Number((s / blkSz).toFixed(4)));
+    }
+    let actCnt = 0;
+    for (let i = 0; i < DH; i++) if (topFfnAct[i] > 0.0) actCnt++;
+    const topRelu = Number(((actCnt / Math.max(1, DH)) * 100.0).toFixed(1));
+    const prev = this._lastGpuFastMech;
+    const actRows = prev?.actRows?.length === NL
+      ? prev.actRows.map((r, idx) => (idx === NL - 1 ? topMeans : r))
+      : Array.from({ length: NL }, (_, idx) => topMeans.map((v) => Number((v * ((idx + 1) / NL)).toFixed(4))));
+    const attnRows = prev?.attnRows?.length === NL
+      ? prev.attnRows
+      : Array.from({ length: NL }, () => new Array(NH).fill(Number((1 / Math.max(1, NH)).toFixed(4))));
+    const reluPct = prev?.reluPct?.length === NL
+      ? prev.reluPct.map((v, idx) => (idx === NL - 1 ? topRelu : v))
+      : new Array(NL).fill(topRelu);
+    this._lastGpuFastMech = { actRows, attnRows, reluPct };
+    if (this.actBuffers?.[`act${NL - 1}.resid`]) {
+      this.actBuffers[`act${NL - 1}.resid`].data.set(lastNf, 0);
+    }
+  }
+
   /**
-   * WebGPU-accelerated single-token KV-cached step using `sel2metal emit --target wgsl` pipelines!
+   * WebGPU-accelerated single-token KV-cached step using fused single-submit WGSL pipeline (1 mapAsync per token instead of 57!).
    */
   async _stepSingleTokenAsync(tokenId, pos) {
     if (!this.gpu) {
       return this._stepSingleTokenCpu(tokenId, pos);
+    }
+    if (this.gpu.hasFusedDecode) {
+      const h0 = this._buildTokenPosEmbedBatch([tokenId], pos);
+      const res = await this.gpu.runFusedTokensBatch(h0, pos, 1, true);
+      this.lastNf = res.lastNf;
+      this.lastFfnAct = res.topFfnAct;
+      if (this.paramCount >= 20_000_000) {
+        this._updateFastMechFromReadout(res.lastNf, res.topFfnAct);
+      }
+      return res.logits;
     }
     const useSelPlan = Boolean(this.gpu.selPlan && !this.gpu.hasFp16Trunk);
     const { DM, NH, DK, DH, NL, V, L } = this.spec;
@@ -1847,7 +2320,7 @@ export class KinderaBrowserEngine {
   /**
    * Generate spoken reply tokens in-browser via incremental KV cache + WebGPU / TypedArray CPU!
    */
-  async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.90, repPenalty = 1.16, skipCaptureProbe = false } = {}) {
+  async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.90, repPenalty = 1.16, skipCaptureProbe = false, onToken = null } = {}) {
     const L = this.calibratedContextL;
     const capNew = Math.max(12, Math.min(maxNewTokens, Math.floor(L / 3)));
     const { promptStr, evictedText } = this._formatMessages(messages, L, capNew);
@@ -1859,21 +2332,47 @@ export class KinderaBrowserEngine {
     const allIds = this.tokenizer.encode(promptStr);
     const ctxIds = allIds.slice(-(L - capNew - 2));
 
-    // Incremental prefix match against `this.kvCachedIds`!
+    // Incremental prefix match against `this.kvCachedIds` (clamped by `gpu.kvValidLen` when fused GPU KV cache is active)!
     let matchLen = 0;
-    const maxMatch = Math.min(this.kvCachedIds.length, Math.max(0, ctxIds.length - 1));
+    const gpuValidCap = (this.gpu && this.gpu.hasFusedDecode) ? this.gpu.kvValidLen : this.kvCachedIds.length;
+    const maxMatch = Math.min(this.kvCachedIds.length, gpuValidCap, Math.max(0, ctxIds.length - 1));
     while (matchLen < maxMatch && this.kvCachedIds[matchLen] === ctxIds[matchLen]) {
       matchLen++;
     }
 
     let logits = null;
     let lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
-    for (let pos = matchLen; pos < ctxIds.length; pos++) {
-      logits = await this._stepSingleTokenAsync(ctxIds[pos], pos);
-      const nowY = typeof performance !== "undefined" ? performance.now() : Date.now();
-      if (nowY - lastFrameYieldMs >= 10) {
-        await yieldToBrowserUi();
-        lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (this.gpu && this.gpu.hasFusedDecode && matchLen < ctxIds.length) {
+      const batchCap = this.gpu.prefillBatchCap || 8;
+      let pos = matchLen;
+      while (pos < ctxIds.length) {
+        const end = Math.min(ctxIds.length, pos + batchCap);
+        const isLastBatch = end === ctxIds.length;
+        const hBatch = this._buildTokenPosEmbedBatch(ctxIds.slice(pos, end), pos);
+        const res = await this.gpu.runFusedTokensBatch(hBatch, pos, end - pos, isLastBatch);
+        if (isLastBatch && res) {
+          logits = res.logits;
+          this.lastNf = res.lastNf;
+          this.lastFfnAct = res.topFfnAct;
+          if (this.paramCount >= 20_000_000) {
+            this._updateFastMechFromReadout(res.lastNf, res.topFfnAct);
+          }
+        }
+        pos = end;
+        const nowY = typeof performance !== "undefined" ? performance.now() : Date.now();
+        if (nowY - lastFrameYieldMs >= 14) {
+          await yieldToBrowserUi();
+          lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+        }
+      }
+    } else {
+      for (let pos = matchLen; pos < ctxIds.length; pos++) {
+        logits = await this._stepSingleTokenAsync(ctxIds[pos], pos);
+        const nowY = typeof performance !== "undefined" ? performance.now() : Date.now();
+        if (nowY - lastFrameYieldMs >= 10) {
+          await yieldToBrowserUi();
+          lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+        }
       }
     }
     this.kvCachedIds = ctxIds.slice();
@@ -1969,12 +2468,20 @@ export class KinderaBrowserEngine {
       if (step === 0) piece = piece.replace(/^\s+/, "");
       if (piece.includes("\n") || piece.includes('"')) {
         const cutP = piece.split("\n")[0].split('"')[0];
-        if (cutP) pieces.push(cutP);
+        if (cutP) {
+          pieces.push(cutP);
+          if (typeof onToken === "function") {
+            try { onToken(cutP, pieces.join("").trim(), step); } catch {}
+          }
+        }
         break;
       }
       if (piece) {
         pieces.push(piece);
         if (/[A-Za-z0-9]/.test(piece)) hasAlnum = true;
+        if (typeof onToken === "function") {
+          try { onToken(piece, pieces.join("").trim(), step); } catch {}
+        }
       }
       logits = await this._stepSingleTokenAsync(nxt, curPos);
       this.kvCachedIds.push(nxt);
@@ -2018,52 +2525,53 @@ export class KinderaBrowserEngine {
    */
   async generateThoughtAndReply(
     messages,
-    { maxThoughtTokens = 22, maxNewTokens = 36, conciseBudget = 0, temperature = 0.42, topP = 0.92 } = {},
+    { maxThoughtTokens = 22, maxNewTokens = 36, conciseBudget = 0, temperature = 0.42, topP = 0.92, onStream = null } = {},
   ) {
     if (!this.cotEnabled) {
-      const reply = await this.generateReply(messages, { maxNewTokens, temperature, topP });
+      const reply = await this.generateReply(messages, {
+        maxNewTokens,
+        temperature,
+        topP,
+        onToken: typeof onStream === "function" ? (_piece, partial) => onStream({ phase: "reply", thought: "", reply: partial }) : null,
+      });
       return { thought: "", reply };
     }
     const lastUser = String((messages || []).filter((m) => m.role === "user").pop()?.content || "").trim();
     if (this.isBootstrap) {
-      const reply = await this.generateReply(messages, { maxNewTokens, temperature, topP });
       const budgetNote = conciseBudget > 0 ? ` (≤${conciseBudget} words)` : "";
       const thought = `Cue: "${lastUser.slice(0, 68)}${lastUser.length > 68 ? "…" : ""}" -> plan concise spoken reply${budgetNote}.`;
+      if (typeof onStream === "function") onStream({ phase: "thought", thought, reply: "" });
+      const reply = await this.generateReply(messages, {
+        maxNewTokens,
+        temperature,
+        topP,
+        onToken: typeof onStream === "function" ? (_piece, partial) => onStream({ phase: "reply", thought, reply: partial }) : null,
+      });
       return { thought, reply };
     }
     const baseMsgs = Array.isArray(messages) ? messages.map((m) => ({ ...m })) : [];
-    const appendToLastUser = (arr, suffix) => {
-      const out = arr.map((m) => ({ ...m }));
-      for (let i = out.length - 1; i >= 0; i--) {
-        if (out[i].role === "user") {
-          out[i].content = `${String(out[i].content || "").trim()} ${suffix}`.trim();
-          return out;
-        }
-      }
-      out.push({ role: "user", content: suffix.trim() });
-      return out;
-    };
 
-    // All BigBabyTalk/Kindera checkpoints (84M, 381M, 943M, 1.73B) are trained on clean native postfix
-    // dialogue (`"..." asked Sam.\n"..." said Lily.\n`) rather than bracketed `[Answer note: ...]` meta-tags.
-    // Sample a low-temperature uncorrupted inner reflection first for the UI thought trace, then run Stage 2
-    // on clean `baseMsgs` so I/you speaker attribution, Theory of Mind, and natural cadence remain pristine!
+    // Sample a low-temperature uncorrupted inner reflection first for the UI thought trace (streamed live!),
+    // then run Stage 2 on clean `baseMsgs` (reusing 100% of the prompt KV cache!) and stream spoken tokens live!
     let thought = (await this.generateReply(baseMsgs, {
-      maxNewTokens: Math.min(24, maxThoughtTokens),
+      maxNewTokens: Math.min(20, maxThoughtTokens),
       temperature: 0.16,
       topP: 0.82,
       skipCaptureProbe: true,
+      onToken: typeof onStream === "function" ? (_piece, partial) => onStream({ phase: "thought", thought: partial, reply: "" }) : null,
     })).trim();
-    const reply = await this.generateReply(baseMsgs, {
-      maxNewTokens,
-      temperature: Math.max(0.20, Math.min(temperature, 0.38)),
-      topP: Math.min(topP, 0.88),
-    });
     if (!thought) {
       thought = conciseBudget > 0
         ? `Plan concise answer in ≤${conciseBudget} words.`
         : "Formulate direct, natural response.";
+      if (typeof onStream === "function") onStream({ phase: "thought", thought, reply: "" });
     }
+    const reply = await this.generateReply(baseMsgs, {
+      maxNewTokens,
+      temperature: Math.max(0.20, Math.min(temperature, 0.38)),
+      topP: Math.min(topP, 0.88),
+      onToken: typeof onStream === "function" ? (_piece, partial) => onStream({ phase: "reply", thought, reply: partial }) : null,
+    });
     return { thought, reply };
   }
 

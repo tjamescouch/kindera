@@ -148,6 +148,21 @@
     background: #04080e; color: #dcebf7; flex-direction: column; overflow: hidden;
   }
   body.ct-tab-open #ct-pane-wrap { display: flex; }
+  body.scanner-left-split #ct-pane-wrap {
+    display: flex !important;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: var(--split-left, 50vw);
+    height: 100vh;
+    z-index: 22;
+    border-right: 1px solid #153c37;
+  }
+  body.scanner-left-split.left-collapsed #ct-pane-wrap,
+  body.scanner-left-split #hud,
+  body.scanner-left-split #eye-viewfinder {
+    display: none !important;
+  }
   body.ctx-tab-open #context-pane-wrap { display: flex; }
   body.diag-tab-open #diagnostics-pane-wrap { display: flex; }
   body.ct-tab-open #zork-header,
@@ -293,13 +308,27 @@
     background: rgba(16, 185, 129, 0.24); border-color: rgba(52, 211, 153, 0.58); color: #ecfdf5; font-weight: 600;
   }
   #workspace-tier {
-    display: flex; align-items: center; justify-content: space-between; gap: 6px 8px;
-    flex-wrap: wrap;
-    padding: 6px 11px;
+    display: flex; flex-direction: column; align-items: stretch; gap: 0;
+    padding: 5px 10px;
     background: #060c12;
     border-bottom: 1px solid rgba(148, 163, 184, 0.18);
   }
-  .ws-tier-left,
+  #workspace-tier-main {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    flex-wrap: nowrap; width: 100%; min-width: 0;
+  }
+  .ws-tier-left {
+    display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: none;
+  }
+  .ws-tier-left::-webkit-scrollbar { display: none; }
+  .ws-tier-actions {
+    display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
+  }
+  #ws-tools-drawer {
+    display: none; width: 100%; padding-top: 6px; margin-top: 5px;
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+  }
+  #ws-tools-drawer.open { display: block; }
   .ws-tier-right {
     display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0;
   }
@@ -447,12 +476,12 @@
     width: 100%; height: 66px; image-rendering: pixelated; border-radius: 4px;
     background: #03060c; border: 1px solid rgba(255,255,255,.07);
   }
-  /* Chess-Style Cumulative +RL / -RL Evaluation Bar & Advantage Line */
+  /* Chess-Style Cumulative +RL / -RL Evaluation Bar (1-Line Compact Default + Collapsible Sparkline) */
   #rl-eval-strip {
-    padding: 7px 14px 8px;
+    padding: 4px 10px;
     background: linear-gradient(180deg, rgba(6, 13, 20, 0.96), rgba(4, 9, 15, 0.98));
-    border-bottom: 1px solid rgba(45, 212, 191, 0.24);
-    display: flex; flex-direction: column; gap: 5px;
+    border-bottom: 1px solid rgba(45, 212, 191, 0.22);
+    display: flex; flex-direction: column; gap: 4px;
     transition: border-color 0.22s ease, background 0.22s ease;
   }
   #rl-eval-strip.pos-dominant {
@@ -464,15 +493,15 @@
     background: linear-gradient(180deg, rgba(28, 9, 14, 0.97), rgba(6, 9, 15, 0.98));
   }
   #rl-eval-hdr {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-    font: 600 10.8px/1.2 ui-monospace, Menlo, monospace; color: #cbd5e1;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: nowrap;
+    font: 600 10px/1.15 ui-monospace, Menlo, monospace; color: #cbd5e1; min-width: 0;
   }
   .rl-tally {
-    display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap;
+    display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; flex-shrink: 0;
   }
   .rl-chip {
-    padding: 2px 8px; border-radius: 999px; font-size: 10.5px; border: 1px solid rgba(148,163,184,.28);
-    background: rgba(15, 23, 42, 0.72);
+    padding: 1.5px 6px; border-radius: 999px; font-size: 9.8px; border: 1px solid rgba(148,163,184,.28);
+    background: rgba(15, 23, 42, 0.72); white-space: nowrap;
     transition: transform 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease, background 0.18s ease, border-color 0.18s ease;
   }
   .rl-chip.pos { color: #86efac; border-color: rgba(52, 211, 153, 0.45); background: rgba(6, 62, 46, 0.45); }
@@ -481,18 +510,16 @@
     opacity: 0.48; filter: saturate(0.75);
   }
   .rl-chip.pos.dominant {
-    color: #ecfdf5; font-weight: 800; font-size: 11.5px; padding: 2.5px 10px;
+    color: #ecfdf5; font-weight: 800; font-size: 10.2px; padding: 1.5px 7px;
     border: 1.5px solid #34d399;
     background: linear-gradient(180deg, rgba(16, 185, 129, 0.56), rgba(5, 150, 105, 0.46));
-    box-shadow: 0 0 14px rgba(16, 185, 129, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-    transform: scale(1.06);
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28);
   }
   .rl-chip.neg.dominant {
-    color: #fff1f2; font-weight: 800; font-size: 11.5px; padding: 2.5px 10px;
+    color: #fff1f2; font-weight: 800; font-size: 10.2px; padding: 1.5px 7px;
     border: 1.5px solid #f87171;
     background: linear-gradient(180deg, rgba(239, 68, 68, 0.60), rgba(185, 28, 28, 0.50));
-    box-shadow: 0 0 14px rgba(239, 68, 68, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.26);
-    transform: scale(1.06);
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.26);
   }
   .rl-chip.net { color: #f8fafc; font-weight: 700; border-color: rgba(125, 211, 252, 0.45); }
   .rl-chip.net.pos-lead {
@@ -502,11 +529,11 @@
     color: #ffe4e6; border-color: #f87171; background: rgba(127, 29, 29, 0.68);
   }
   .rl-move-grade {
-    padding: 1.5px 7px; border-radius: 5px; font-weight: 700; font-size: 10.5px;
+    padding: 1px 6px; border-radius: 5px; font-weight: 700; font-size: 9.8px; white-space: nowrap;
     background: rgba(30, 41, 59, 0.8); color: #94a3b8; border: 1px solid rgba(148,163,184,.25);
   }
   #rl-chess-bar {
-    position: relative; height: 16px; width: 100%; border-radius: 4px; overflow: hidden;
+    position: relative; height: 12px; flex: 1 1 70px; min-width: 54px; border-radius: 4px; overflow: hidden;
     background: linear-gradient(90deg, #1e2430 0%, #3b1420 100%);
     border: 1px solid rgba(148, 163, 184, 0.36);
     box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65);
@@ -546,9 +573,10 @@
     left: auto; right: 7px; color: #fff1f2; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
   }
   #rl-eval-line-wrap {
-    position: relative; width: 100%; height: 42px;
+    display: none; position: relative; width: 100%; height: 42px;
     background: #04080e; border: 1px solid rgba(56, 189, 248, 0.20); border-radius: 5px; overflow: hidden;
   }
+  #rl-eval-line-wrap.open { display: block; }
   #rl-eval-line-cv {
     width: 100%; height: 100%; display: block; cursor: crosshair;
   }
@@ -596,6 +624,14 @@
     color: #6ee7b7; border: none; border-radius: 0; display: inline-block;
   }
   .z-btn.turbo:hover { background: rgba(16,185,129,.45); }
+  #zork-header.collapsed-info,
+  #zork-worldbar.collapsed-info { display: none; }
+  #zork-cands.chat-collapsed { display: none; }
+  @keyframes streamBlink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0.15; } }
+  .z-stream-cur {
+    display: inline-block; margin-left: 2px; color: #5eead4; font-weight: 700;
+    animation: streamBlink 0.78s infinite;
+  }
   #zork-header {
     padding: 12px 16px; background: rgba(11,27,31,.92); border-bottom: 1px solid #153c37;
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
@@ -737,8 +773,8 @@
   }
   .z-cand-btn:hover { background: rgba(20,184,166,.28); border-color: #2dd4bf; }
   #zork-controls {
-    padding: 11px 16px; background: rgba(10,22,26,.96); border-top: 1px solid #153c37;
-    display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+    padding: 8px 12px; background: rgba(10,22,26,.96); border-top: 1px solid #153c37;
+    display: flex; gap: 6px; align-items: center; flex-wrap: nowrap;
   }
   .z-btn {
     background: #0f3834; color: #7fffe8; border: 1px solid #1e6b62; border-radius: 7px;
@@ -933,7 +969,7 @@
   <div id="ht-west-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(24,10,12,.86);border:1px solid rgba(248,113,113,.75);color:#fecaca;box-shadow:0 0 14px rgba(220,38,38,.35);white-space:nowrap">⌖ WEST · TWIN 100%</div>
   <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(10,20,24,.86);border:1px solid rgba(94,234,212,.75);color:#ccfbf1;box-shadow:0 0 14px rgba(20,184,166,.35);white-space:nowrap">⌖ EAST · LILY 100%</div>
   <div id="ht-gpu-banner" style="position:absolute;left:104px;top:10px;padding:5px 9px;border-radius:6px;background:rgba(12,11,15,.84);border:1px solid rgba(239,68,68,.48);color:#fca5a5;font-size:10px;backdrop-filter:blur(6px)">☢ HAIR TRIGGER · SEL→WebGL2 3D WIND FIELD STANDBY</div>
-  <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:6px 10px;border-radius:7px;background:rgba(10,14,19,.88);border:1px solid rgba(251,191,36,.48);color:#fef3c7;font-size:10px;backdrop-filter:blur(6px);box-shadow:0 6px 20px rgba(0,0,0,.6)">WEST ⛏150 · 🚜3 · 🚀3 · 🛡2 &nbsp;|&nbsp; EAST ⛏150 · 🚜3 · 🚀3 · 🛡2</div>
+  <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:6px 10px;border-radius:7px;background:rgba(10,14,19,.88);border:1px solid rgba(251,191,36,.48);color:#fef3c7;font-size:10px;backdrop-filter:blur(6px);box-shadow:0 6px 20px rgba(0,0,0,.6)">WEST 🪵180 · ⛏180 · 🚜3 · 🚀3 · 🛡2 &nbsp;|&nbsp; EAST 🪵180 · ⛏180 · 🚜3 · 🚀3 · 🛡2</div>
   <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);max-width:min(760px,calc(100vw - 290px));padding:7px 14px;border-radius:9px;background:rgba(10,11,16,.86);border:1px solid rgba(248,113,113,.45);color:#f8fafc;font:600 11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 8px 28px rgba(0,0,0,.72);backdrop-filter:blur(8px);text-align:center">📡 RED HOTLINE · 1.4km continental C&amp;C harvesters &amp; 680m ballistic radar online · Click any 🚜 harvester then click crystals to target!</div>
 </div>
 <div id="lily-retina-hud" title="Drag either eye image or card anywhere to move window" style="display:none;position:fixed;left:12px;bottom:50px;z-index:26;width:348px;padding:7px 8px;border-radius:11px;background:rgba(12,12,16,.90);border:1px solid rgba(239,68,68,.42);box-shadow:0 8px 24px rgba(0,0,0,.68);backdrop-filter:blur(8px);font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0;cursor:grab;user-select:none;touch-action:none">
@@ -985,47 +1021,58 @@
 </div>
 <aside id="zork-pane">
   <div id="workspace-tier">
-    <div class="ws-tier-left">
-      <span class="kindera-brand-pill" title="Kindera — Mechanistic Interpretability & Embodied Neural Engine" style="display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 3px;margin-right:2px;border-radius:6px;background:rgba(12,20,29,0.85);border:1px solid rgba(148,163,184,0.22);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.10em;color:#e2e8f0;user-select:none">
-        <img src="/logo.png" width="18" height="18" alt="Kindera" style="border-radius:4px;flex-shrink:0" />
-        <span>KINDERA</span>
-      </span>
-      <button class="ws-btn active" id="ws-worlds-btn" title="Chat &amp; Menagerie Games">Game</button>
-      <button class="ws-btn ct-ws" id="ct-tab-btn" title="Full-resolution Neural CT Tensor Scanner &amp; Top-K SAE Microscope">Scanner</button>
-      <button class="ws-btn ctx-ws" id="ctx-tab-btn" title="Inspect everything currently inside Lily's live context window">Context</button>
-      <button class="ws-btn diag-ws" id="diag-tab-btn" title="Live DiLoCo training loss curves, OOD &amp; Preschool holdout accuracy charts, ΔW plasticity &amp; swarm diagnostics">Diagnostics</button>
-    </div>
-    <div class="ws-tier-right">
-      <button class="g-tab" id="compute-device-btn" aria-pressed="false" title="Shows active compute device — click to toggle between GPU and pure CPU" style="margin-left:0">GPU</button>
-      <button class="g-tab train-all-tog" id="train-all-btn" title="One-click full curriculum trainer: zips foundational words, preschool sets, dictionary/vocab, game theory, natural-language corpora, and sleep-consolidates into weights" style="margin-left:0">Train<span class="btn-long-lbl"> All</span></button>
-      <button class="g-tab sleep-tog" id="force-sleep-btn" title="Consolidate working context into weights &amp; save tensors to disk" style="margin-left:0">Sleep</button>
-      <button class="g-tab" id="rollback-ckpt-btn" title="Hot-swap straight back to the pristine on-disk checkpoint, wipe online RL &amp; Force Sleep deltas, and flush the active KV window" style="margin-left:0">Rollback</button>
-      <div class="flush-kv-group auto-on" id="flush-kv-group">
-        <label class="flush-kv-auto-lbl" title="Check to automatically flush the KV cache whenever Lily sleeps (checked by default)">
-          <input type="checkbox" id="auto-flush-kv-chk" checked aria-label="Auto-flush KV cache on sleep" />
-        </label>
-        <button class="g-tab flush-kv-tog" id="flush-kv-btn" title="Flush the active KV working window across Chat &amp; Games right now">Flush KV</button>
+    <div id="workspace-tier-main">
+      <div class="ws-tier-left">
+        <span class="kindera-brand-pill" title="Kindera — Mechanistic Interpretability & Embodied Neural Engine" style="display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 3px;margin-right:2px;border-radius:6px;background:rgba(12,20,29,0.85);border:1px solid rgba(148,163,184,0.22);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.10em;color:#e2e8f0;user-select:none">
+          <img src="/logo.png" width="18" height="18" alt="Kindera" style="border-radius:4px;flex-shrink:0" />
+          <span>KINDERA</span>
+        </span>
+        <button class="ws-btn active" id="ws-worlds-btn" title="Chat &amp; Menagerie Games">Game</button>
+        <button class="ws-btn ct-ws" id="ct-tab-btn" title="Full-resolution Neural CT Tensor Scanner &amp; Top-K SAE Microscope">Scanner</button>
+        <button class="ws-btn ctx-ws" id="ctx-tab-btn" title="Inspect everything currently inside Lily's live context window">Context</button>
+        <button class="ws-btn diag-ws" id="diag-tab-btn" title="Live DiLoCo training loss curves, OOD &amp; Preschool holdout accuracy charts, ΔW plasticity &amp; swarm diagnostics">Diagnostics</button>
       </div>
-      <button class="g-tab" id="hm-room-btn" title="Toggle Colossal 3D Hair Trigger Mountain Range &amp; SEL WebGL Wind Field" style="margin-left:0">⛰️ Mountains</button>
-      <button class="g-tab mech-tog active" id="mech-toggle-btn" title="Show/hide live weight &amp; activation matrices" style="margin-left:0">Matrices</button>
+      <div class="ws-tier-actions">
+        <button class="ws-btn" id="ws-tools-drawer-btn" type="button" aria-expanded="false" title="Show or hide neural matrices, sleep/KV consolidation, training, and session info tools">🛠️ Tools ▾</button>
+        <button class="ws-btn" id="ws-settings-shortcut-btn" type="button" title="Open System Settings (Model Switcher, Volumes &amp; Inference Controls)">⚙️</button>
+      </div>
+    </div>
+    <div id="ws-tools-drawer">
+      <div class="ws-tier-right">
+        <button class="g-tab" id="compute-device-btn" aria-pressed="false" title="Shows active compute device — click to toggle between GPU and pure CPU" style="margin-left:0">GPU</button>
+        <button class="g-tab train-all-tog" id="train-all-btn" title="One-click full curriculum trainer: zips foundational words, preschool sets, dictionary/vocab, game theory, natural-language corpora, and sleep-consolidates into weights" style="margin-left:0">Train<span class="btn-long-lbl"> All</span></button>
+        <button class="g-tab sleep-tog" id="force-sleep-btn" title="Consolidate working context into weights &amp; save tensors to disk" style="margin-left:0">Sleep</button>
+        <button class="g-tab" id="rollback-ckpt-btn" title="Hot-swap straight back to the pristine on-disk checkpoint, wipe online RL &amp; Force Sleep deltas, and flush the active KV window" style="margin-left:0">Rollback</button>
+        <div class="flush-kv-group auto-on" id="flush-kv-group">
+          <label class="flush-kv-auto-lbl" title="Check to automatically flush the KV cache whenever Lily sleeps (checked by default)">
+            <input type="checkbox" id="auto-flush-kv-chk" checked aria-label="Auto-flush KV cache on sleep" />
+          </label>
+          <button class="g-tab flush-kv-tog" id="flush-kv-btn" title="Flush the active KV working window across Chat &amp; Games right now">Flush KV</button>
+        </div>
+        <button class="g-tab" id="hm-room-btn" title="Toggle Colossal 3D Hair Trigger Mountain Range &amp; SEL WebGL Wind Field" style="margin-left:0">⛰️ Mountains</button>
+        <button class="g-tab mech-tog" id="mech-toggle-btn" title="Show/hide live weight &amp; activation matrices" style="margin-left:0">Matrices</button>
+        <button class="g-tab" id="ws-info-toggle-btn" type="button" title="Show/hide Active Brain, sliding context count, and editable System Prompt bar" style="margin-left:0">📋 Info &amp; Prompt</button>
+        <button class="g-tab" id="ws-cands-toggle-btn" type="button" title="Show/hide starter prompt suggestions &amp; +2/-1 ΔW feedback pills" style="margin-left:0">💡 Prompts</button>
+      </div>
     </div>
   </div>
   <div id="rl-eval-strip" title="Chess-style cumulative Positive (+RL) vs Negative (-RL) Reinforcement Learning evaluation bar &amp; trajectory">
     <div id="rl-eval-hdr">
-      <div style="display:flex;align-items:center;gap:6px">
-        <span style="color:#f8fafc;font-weight:700">♟️ RL EVAL</span>
+      <div style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0">
+        <span style="color:#f8fafc;font-weight:700">♟️ RL</span>
         <span class="rl-move-grade" id="rl-last-grade">0.00 · Even</span>
+      </div>
+      <div id="rl-chess-bar">
+        <div id="rl-chess-white-fill" style="width:50%"></div>
+        <div id="rl-chess-midtick" title="0.00 Neutral RL Balance"></div>
+        <span id="rl-chess-score-lbl">0.00</span>
       </div>
       <div class="rl-tally">
         <span class="rl-chip pos" id="rl-pos-chip">+RL: +0.0 (0)</span>
         <span class="rl-chip neg" id="rl-neg-chip">−RL: -0.0 (0)</span>
         <span class="rl-chip net" id="rl-net-chip">Eval: 0.00</span>
+        <button type="button" id="rl-spark-toggle-btn" title="Show or hide RL trajectory chart" style="background:rgba(15,23,42,.8);border:1px solid rgba(148,163,184,.28);color:#94a3b8;border-radius:5px;padding:1px 5px;font:700 9.5px ui-monospace,Menlo,monospace;cursor:pointer">📈</button>
       </div>
-    </div>
-    <div id="rl-chess-bar">
-      <div id="rl-chess-white-fill" style="width:50%"></div>
-      <div id="rl-chess-midtick" title="0.00 Neutral RL Balance"></div>
-      <span id="rl-chess-score-lbl">0.00</span>
     </div>
     <div id="rl-eval-line-wrap">
       <canvas id="rl-eval-line-cv" width="480" height="42"></canvas>
@@ -1275,7 +1322,7 @@
       </div>
     </div>
   </div>
-  <div id="zork-header">
+  <div id="zork-header" class="collapsed-info">
     <div id="zork-title">🧭 TABOO CHARADES &amp; WORLD NAVIGATION <span style="opacity:.6;font-weight:400">(OUR GAME)</span></div>
     <div id="zork-stats">
       <span class="z-pill" id="z-room">🎭 Social Deduction</span>
@@ -1285,7 +1332,7 @@
     </div>
   </div>
   <div id="turbo-banner"></div>
-  <div id="zork-worldbar">
+  <div id="zork-worldbar" class="collapsed-info">
     <div class="zw-row"><span class="zw-lbl" id="zw-lbl-1">🎒 Inventory:</span><span id="z-inv">(empty)</span></div>
     <div class="zw-row"><span class="zw-lbl" id="zw-lbl-2">👁 Room RAM:</span><span id="z-robjs">small mailbox</span></div>
     <div class="zw-row"><span class="zw-lbl" id="zw-lbl-3">🗺 Map Trail:</span><span id="z-trail">West of House</span></div>
@@ -1296,7 +1343,7 @@
       <button class="z-cand-btn" id="sys-prompt-reset" type="button" title="Clear system prompt" style="padding:2px 8px">✕ Clear</button>
     </div>
   </div>
-  <div id="mech-panel">
+  <div id="mech-panel" class="collapsed">
     <div id="mech-topbar">
       <span>🧠 <b id="m-title">Lily Neural Engine</b> (<span id="m-arch">loading…</span>)</span>
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
@@ -1360,7 +1407,7 @@
   <div id="chess-board-wrap" style="display:none;padding:8px 14px;border-bottom:1px solid rgba(111,220,203,.16);background:rgba(7,14,22,.72);align-items:center;gap:14px;flex-wrap:wrap"></div>
   <div id="zork-log"></div>
   <button id="z-jump-latest" type="button" title="Jump back to the newest live spoken turn">⬇ Scroll paused · Jump to latest</button>
-  <div id="zork-cands"></div>
+  <div id="zork-cands" class="chat-collapsed"></div>
   <div id="zork-controls">
     <button class="z-btn primary" id="z-auto">▶ Auto-Play</button>
     <button class="z-btn" id="z-step">⏭ Lily Move</button>
@@ -1368,32 +1415,33 @@
       <input id="z-turbo-count" type="number" min="1" max="1000000" step="1" value="500" aria-label="Number of games to zip or seconds to train corpus" />
       <button class="z-btn turbo" id="z-turbo">⚡ Zip Games</button>
     </div>
-    <button class="z-btn" id="z-dm-voice" title="Toggle all non-Lily voices">🔊 Voices: ON</button>
-    <button class="z-btn" id="z-ref-voice" title="Silence or enable Referee voice (skips Referee monologue delays while keeping Sam &amp; Lily voiced)">⚖️ Silence Referee</button>
-    <label class="z-btn" title="Live sampling temperature for Lily &amp; Sam (0.00 = deterministic greedy argmax; default 0.72)" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;padding:4px 8px">
-      <span>🌡 T:</span>
-      <input id="z-temp-input" type="number" min="0" max="1.50" step="0.05" value="0.72" aria-label="Sampling temperature" style="width:50px;background:rgba(8,18,28,.85);border:1px solid rgba(111,220,203,.35);border-radius:4px;color:#7fffe8;font-size:11.5px;padding:1px 4px;text-align:center" />
-    </label>
-    <label class="z-btn" title="Enable visible two-stage Chain-of-Thought scratchpad before Lily speaks her concise final answer (ON by default)" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;padding:4px 9px;user-select:none;border-color:rgba(167,139,250,.55);background:rgba(91,33,182,.26);color:#ddd6fe">
-      <input id="z-cot-checkbox" type="checkbox" checked aria-label="Chain of Thought" style="accent-color:#a78bfa;cursor:pointer;margin:0" />
-      <span>💭 CoT</span>
-    </label>
-    <label class="z-btn" title="Check this box to include SEL &amp; code corpora; leave unchecked (default) for natural language only" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;padding:4px 9px;user-select:none">
-      <input id="z-code-checkbox" type="checkbox" aria-label="Include Code" style="accent-color:#38bdf8;cursor:pointer;margin:0" />
-      <span>Include Code</span>
-    </label>
-    <button class="z-btn" id="z-reset">↻ Reset</button>
-    <input id="zork-hint" type="text" placeholder="Whisper a hint or command to Lily (e.g. open window)…" />
+    <input id="zork-hint" type="text" placeholder="Message Lily directly (ask about her family, friends, or anything!)…" />
+    <button class="z-btn" id="z-chat-prompts-btn" type="button" title="Toggle starter prompts &amp; +2/-1 ΔW feedback pills" style="padding:6px 8px">💡</button>
     <button class="z-btn" id="z-send">Send</button>
   </div>
 </aside>
-<button id="ht-settings-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="System Settings (Master Volume &amp; Audio)" style="position:fixed;left:12px;bottom:12px;z-index:115;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:8px;background:rgba(12,17,24,.90);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;font:600 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(10px);box-shadow:0 6px 20px rgba(0,0,0,.55)">
+<button id="ht-settings-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="System Settings (Model Switcher, Audio &amp; Inference Controls)" style="position:fixed;left:12px;bottom:12px;z-index:115;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:8px;background:rgba(12,17,24,.90);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;font:600 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(10px);box-shadow:0 6px 20px rgba(0,0,0,.55)">
   <span style="font-size:13px">⚙️</span><span>Settings</span>
 </button>
-<div id="ht-settings-popup" role="dialog" aria-label="System Settings" style="display:none;position:fixed;left:12px;bottom:48px;z-index:120;width:282px;padding:12px 14px;border-radius:12px;background:rgba(10,15,23,.96);border:1px solid rgba(94,234,212,.38);box-shadow:0 16px 40px rgba(0,0,0,.78);backdrop-filter:blur(14px);color:#e2e8f0;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace">
+<div id="ht-settings-popup" role="dialog" aria-label="System Settings" style="display:none;position:fixed;left:12px;bottom:48px;z-index:120;width:322px;max-height:min(82vh,640px);overflow-y:auto;padding:12px 14px;border-radius:12px;background:rgba(10,15,23,.97);border:1px solid rgba(94,234,212,.38);box-shadow:0 16px 40px rgba(0,0,0,.82);backdrop-filter:blur(14px);color:#e2e8f0;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.18)">
     <span style="font-weight:700;color:#f8fafc;font-size:12px">⚙️ System Settings</span>
     <button id="ht-settings-close" type="button" style="background:transparent;border:none;color:#94a3b8;font-size:13px;cursor:pointer;padding:0 4px">✕</button>
+  </div>
+  <div id="ht-settings-model-section" style="margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid rgba(148,163,184,.18)">
+    <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5eead4;margin-bottom:6px">🧠 Model &amp; Checkpoint</div>
+    <div id="ht-settings-model-slot">
+      <div id="ht-local-model-wrap" style="display:flex;flex-direction:column;gap:5px">
+        <select id="ht-local-model-select" aria-label="Select Active Local Model Checkpoint" style="width:100%;padding:5px 8px;border-radius:7px;background:rgba(15,23,36,.95);border:1px solid rgba(94,234,212,.42);color:#e2e8f0;font:600 11px ui-monospace,Menlo,monospace;cursor:pointer">
+          <option value="1.6b">👑 Biggest-Lily 1.61B (Top-of-the-Line)</option>
+          <option value="1.6b_gen2">👑 Biggest-Lily 1.61B (Gen-2 Latest)</option>
+          <option value="382m">🧠 Hyper-Lily 382M (Fluent English)</option>
+          <option value="gen1">🕰️ Gen-1 Baseline 84.3M (Fluent)</option>
+          <option value="84m">🤗 Gen-2 Sawtooth 85.2M</option>
+        </select>
+        <div id="ht-local-model-status" style="font-size:10px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Connected to local neural engine</div>
+      </div>
+    </div>
   </div>
   <div style="margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
@@ -1409,11 +1457,7 @@
     </div>
     <input id="ht-voice-vol-slider" type="range" min="0" max="100" step="1" value="100" style="width:100%;accent-color:#38bdf8;cursor:pointer" />
   </div>
-  <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;margin-bottom:6px;border-top:1px solid rgba(148,163,184,.14)">
-    <span style="color:#94a3b8;font-size:10.5px">Referee Voice</span>
-    <button id="ht-settings-ref-btn" type="button" style="background:rgba(15,29,42,.9);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;border-radius:6px;padding:3px 8px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🔇 OFF</button>
-  </div>
-  <div style="padding-top:6px;border-top:1px solid rgba(148,163,184,.14)">
+  <div style="padding-top:6px;margin-bottom:8px;border-top:1px solid rgba(148,163,184,.14)">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
       <label for="ht-music-vol-slider" style="color:#cbd5e1;font-weight:600;display:inline-flex;align-items:center;gap:5px"><button id="ht-music-mute-btn" type="button" title="Mute / unmute Soundtrack" style="background:transparent;border:0;padding:0;color:inherit;cursor:pointer;font-size:12px">🎵</button> Soundtrack</label>
       <div style="display:inline-flex;align-items:center;gap:7px">
@@ -1422,6 +1466,29 @@
       </div>
     </div>
     <input id="ht-music-vol-slider" type="range" min="0" max="100" step="1" value="100" style="width:100%;accent-color:#c084fc;cursor:pointer" />
+  </div>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding-top:6px;margin-bottom:8px;border-top:1px solid rgba(148,163,184,.14)">
+    <button class="z-btn" id="z-dm-voice" type="button" title="Toggle all non-Lily voices" style="flex:1;padding:4px 7px;font-size:10.5px">🔊 Voices: ON</button>
+    <button id="ht-settings-ref-btn" type="button" title="Toggle Referee voice narration" style="background:rgba(15,29,42,.9);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;border-radius:6px;padding:4px 8px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">⚖️ Ref: OFF</button>
+    <button class="z-btn" id="z-ref-voice" type="button" style="display:none">⚖️ Silence Referee</button>
+  </div>
+  <div style="padding-top:8px;border-top:1px solid rgba(148,163,184,.18)">
+    <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;margin-bottom:6px">🎛️ Chat &amp; Inference</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px">
+      <label class="z-btn" title="Live sampling temperature for Lily &amp; Sam (0.00 = deterministic greedy argmax; default 0.72)" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;padding:3px 7px;font-size:10.5px">
+        <span>🌡 T:</span>
+        <input id="z-temp-input" type="number" min="0" max="1.50" step="0.05" value="0.72" aria-label="Sampling temperature" style="width:48px;background:rgba(8,18,28,.85);border:1px solid rgba(111,220,203,.35);border-radius:4px;color:#7fffe8;font-size:11px;padding:1px 3px;text-align:center" />
+      </label>
+      <label class="z-btn" title="Enable visible two-stage Chain-of-Thought scratchpad before Lily speaks her concise final answer" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;padding:3px 8px;font-size:10.5px;user-select:none;border-color:rgba(167,139,250,.55);background:rgba(91,33,182,.26);color:#ddd6fe">
+        <input id="z-cot-checkbox" type="checkbox" checked aria-label="Chain of Thought" style="accent-color:#a78bfa;cursor:pointer;margin:0" />
+        <span>💭 CoT</span>
+      </label>
+      <label class="z-btn" title="Include SEL &amp; code corpora during timed study" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;padding:3px 8px;font-size:10.5px;user-select:none">
+        <input id="z-code-checkbox" type="checkbox" aria-label="Include Code" style="accent-color:#38bdf8;cursor:pointer;margin:0" />
+        <span>Code</span>
+      </label>
+    </div>
+    <button class="z-btn" id="z-reset" type="button" style="width:100%;padding:5px 8px;font-size:10.8px">↻ Clear Chat / Reset</button>
   </div>
 </div>
 <div id="eye-viewfinder" title="Lily's Screen-Capture Eye — drag anywhere on screen so she sees what's underneath, click 🪞 for mirror default, ✏️ to draw on glass, or drop an image!">
@@ -1498,7 +1565,9 @@ const BOOT_SPLIT_PARAM = _bootSearch.get("s") ?? _bootSearch.get("split");
 const _rawViewQ = (_bootSearch.get("v") || _bootSearch.get("view") || "").trim().toLowerCase();
 const BOOT_VIEW_PARAM = (_rawViewQ === "brain" || _rawViewQ === "tensors" || _rawViewQ === "ct") ? "scanner" : _rawViewQ;
 const BOOT_TENSOR_DEFAULT = BOOT_VIEW_PARAM === "scanner";
+const BOOT_SCANNER_CHAT_SPLIT = !BOOT_GAME_PARAM && !BOOT_VIEW_PARAM;
 let bootTensorLockActive = BOOT_TENSOR_DEFAULT;
+let scannerLeftSplitActive = BOOT_SCANNER_CHAT_SPLIT;
 let currentMode = BOOT_GAME_PARAM || "chat";
 
 // --- scene ---------------------------------------------------------------
@@ -2643,7 +2712,6 @@ function mountLoadedMainVrm(gltf) {
   }
   if (vrm.lookAt) vrm.lookAt.target = gazeTargetObj;
   if (twinOnStage) ensureTwinVrmLoaded();
-  ensureHeightMap3DRoomMounted();
   syncHairTriggerWorldVisibility(isHairTriggerMode(currentMode) || hmManualMountainView);
   const hudEl = document.getElementById("hud-state");
   if (hudEl && /loading 3D mesh/i.test(hudEl.textContent || "")) hudEl.textContent = "ready";
@@ -2744,9 +2812,11 @@ function syncHairTriggerEconomyHud() {
     : (hmWorldAgentTarget.lilyHarvesters ?? 3);
   hmWorldAgentTarget.twinHarvesters = wHarv;
   hmWorldAgentTarget.lilyHarvesters = eHarv;
+  const wWood = Math.round(hmWorldAgentTarget.twinWood ?? 180);
+  const eWood = Math.round(hmWorldAgentTarget.lilyWood ?? 180);
   econHud.textContent =
-    `WEST ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 150)} · 🚜${wHarv} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3} · 🛡${hmWorldAgentTarget.twinAbmAmmo ?? 2}  |  ` +
-    `EAST ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 150)} · 🚜${eHarv} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3} · 🛡${hmWorldAgentTarget.lilyAbmAmmo ?? 2}`;
+    `WEST 🪵${wWood} · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 150)} · 🚜${wHarv} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3} · 🛡${hmWorldAgentTarget.twinAbmAmmo ?? 2}  |  ` +
+    `EAST 🪵${eWood} · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 150)} · 🚜${eHarv} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3} · 🛡${hmWorldAgentTarget.lilyAbmAmmo ?? 2}`;
 }
 
 function createCnCRefineryMesh(side) {
@@ -3530,52 +3600,89 @@ function ensureHeightMap3DRoomMounted() {
   window._htResourceNodes = [];
   window._htHarvesters = [];
   const oreCrystalGeo = new THREE.OctahedronGeometry(1.65, 0);
+  const mkKinderaTree = (isOld) => {
+    const root = new THREE.Group();
+    const barkMat = new THREE.MeshStandardMaterial({ color: 0x4d311e, roughness: 0.92, flatShading: true });
+    const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.58, 0.68, 7), barkMat);
+    stump.position.y = 0.30;
+    root.add(stump);
+    const upper = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.44, 3.6, 7), barkMat);
+    trunk.position.y = 2.1;
+    const c1 = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.78, flatShading: true });
+    const c2 = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.74, flatShading: true });
+    const t1 = new THREE.Mesh(new THREE.ConeGeometry(2.15, 3.5, 7), c1); t1.position.y = 4.1;
+    const t2 = new THREE.Mesh(new THREE.ConeGeometry(1.68, 3.0, 7), c2); t2.position.y = 5.8; t2.rotation.y = 0.5;
+    const t3 = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.4, 7), c1); t3.position.y = 7.2;
+    upper.add(trunk, t1, t2, t3);
+    if (isOld) upper.scale.setScalar(1.22);
+    root.add(upper);
+    root.userData.upperTree = upper;
+    return root;
+  };
   const fieldDefs = [
-    { side: "west", cx: -218.0, cz: -12.0, count: 9, col: 0xf59e0b, mult: 1.0 },
-    { side: "west", cx: -182.0, cz: -124.0, count: 8, col: 0xfbbf24, mult: 1.15 },
-    { side: "east", cx: 218.0, cz: 12.0, count: 9, col: 0x10b981, mult: 1.0 },
-    { side: "east", cx: 182.0, cz: 124.0, count: 8, col: 0x34d399, mult: 1.15 },
-    { side: "center", cx: 0.0, cz: -18.0, count: 8, col: 0x38bdf8, mult: 2.0 }, // High-yield 2x Blue Caldera Gems!
+    { kind: "tree", resourceType: "wood", side: "west", cx: -235.0, cz: 45.0, count: 11, col: 0x22c55e, mult: 1.1 },
+    { kind: "tree", resourceType: "wood", side: "west", cx: -165.0, cz: -75.0, count: 11, col: 0x16a34a, mult: 1.2 },
+    { kind: "tree", resourceType: "wood", side: "east", cx: 235.0, cz: -45.0, count: 11, col: 0x22c55e, mult: 1.1 },
+    { kind: "tree", resourceType: "wood", side: "east", cx: 165.0, cz: 75.0, count: 11, col: 0x16a34a, mult: 1.2 },
+    { kind: "tree", resourceType: "wood", side: "center", cx: 0.0, cz: 36.0, count: 12, col: 0x10b981, mult: 1.8 },
+    { kind: "crystal", resourceType: "ore", side: "west", cx: -218.0, cz: -12.0, count: 6, col: 0xf59e0b, mult: 1.0 },
+    { kind: "crystal", resourceType: "ore", side: "east", cx: 218.0, cz: 12.0, count: 6, col: 0x10b981, mult: 1.0 },
+    { kind: "crystal", resourceType: "ore", side: "center", cx: 0.0, cz: -28.0, count: 6, col: 0x38bdf8, mult: 2.0 },
   ];
   let nodeIdx = 0;
   for (const fd of fieldDefs) {
     for (let k = 0; k < fd.count; k++) {
       const ang = (k / fd.count) * Math.PI * 2 + nodeIdx * 0.37;
-      const rad = 7.5 + (k % 3) * 8.2;
+      const rad = 7.5 + (k % 4) * 7.4;
       const ox = fd.cx + Math.cos(ang) * rad;
       const oz = fd.cz + Math.sin(ang) * rad * 1.15;
       const oy = evalHairTriggerMeters(ox, oz);
-      const oMat = new THREE.MeshStandardMaterial({
-        color: fd.col,
-        emissive: fd.col,
-        emissiveIntensity: fd.mult > 1.5 ? 0.92 : 0.68,
-        roughness: 0.2,
-        metalness: 0.6,
-        flatShading: true,
-      });
-      const om = new THREE.Mesh(oreCrystalGeo, oMat);
-      om.position.set(ox, oy + 0.9, oz);
-      const baseScale = fd.mult > 1.5 ? 1.35 : 1.0;
-      om.scale.set(baseScale * (0.85 + (k % 3) * 0.25), baseScale * (1.35 + (k % 2) * 0.45), baseScale * (0.85 + (k % 3) * 0.25));
-      om.rotation.y = k * 0.9;
+      const isTree = fd.kind === "tree";
+      const baseScale = isTree ? (0.9 + (k % 3) * 0.16) : (fd.mult > 1.5 ? 1.35 : 1.0);
+      let om;
+      if (isTree) {
+        om = mkKinderaTree(fd.mult > 1.5);
+        om.position.set(ox, Math.max(-6.8, oy), oz);
+        om.scale.setScalar(baseScale);
+        om.rotation.y = k * 1.1;
+      } else {
+        const oMat = new THREE.MeshStandardMaterial({
+          color: fd.col,
+          emissive: fd.col,
+          emissiveIntensity: fd.mult > 1.5 ? 0.92 : 0.68,
+          roughness: 0.2,
+          metalness: 0.6,
+          flatShading: true,
+        });
+        om = new THREE.Mesh(oreCrystalGeo, oMat);
+        om.position.set(ox, oy + 0.9, oz);
+        om.scale.set(baseScale * (0.85 + (k % 3) * 0.25), baseScale * (1.35 + (k % 2) * 0.45), baseScale * (0.85 + (k % 3) * 0.25));
+        om.rotation.y = k * 0.9;
+      }
       hmRoomGroup.add(om);
       const rNode = {
         id: nodeIdx++,
+        kind: isTree ? "tree" : "crystal",
+        resourceType: fd.resourceType || (isTree ? "wood" : "ore"),
         side: fd.side,
         x: ox,
         z: oz,
         mesh: om,
-        baseY: oy + 0.9,
+        baseY: isTree ? Math.max(-6.8, oy) : (oy + 0.9),
         baseScale,
-        amount: fd.mult > 1.5 ? 260 : 160,
-        maxAmount: fd.mult > 1.5 ? 260 : 160,
+        amount: fd.mult > 1.5 ? 260 : 170,
+        maxAmount: fd.mult > 1.5 ? 260 : 170,
         yieldMult: fd.mult,
         phase: k * 1.1,
       };
       om.userData.resourceNode = rNode;
+      om.traverse((ch) => { ch.userData.resourceNode = rNode; });
       window._htResourceNodes.push(rNode);
     }
   }
+  hmWorldAgentTarget.twinWood = 180;
+  hmWorldAgentTarget.lilyWood = 180;
   for (const side of ["west", "east"]) {
     for (let idx = 0; idx < 3; idx++) {
       const hv = createCnCHarvesterVehicle(side, idx);
@@ -3649,8 +3756,8 @@ function setHairTriggerCameraPreset(preset = "wide") {
 }
 
 function syncHairTriggerWorldVisibility(wantVisible) {
-  ensureHeightMap3DRoomMounted();
   const nextVis = !!wantVisible;
+  if (nextVis) ensureHeightMap3DRoomMounted();
   const changed = hmRoomVisible !== nextVis;
   hmRoomVisible = nextVis;
   if (hmRoomGroup) hmRoomGroup.visible = nextVis;
@@ -4198,15 +4305,18 @@ setTimeout(() => {
     }
     if (htSelectedHarvester && htSelectedHarvester.alive && Array.isArray(window._htResourceNodes)) {
       const nodeMeshes = window._htResourceNodes.filter((n) => n.amount > 5).map((n) => n.mesh);
-      const hitN = htRaycaster.intersectObjects(nodeMeshes, false);
+      const hitN = htRaycaster.intersectObjects(nodeMeshes, true);
       if (hitN.length > 0 && hitN[0].object?.userData?.resourceNode) {
         const targetNode = hitN[0].object.userData.resourceNode;
         htSelectedHarvester.targetNode = targetNode;
+        htSelectedHarvester.preferredResource = targetNode.resourceType || "wood";
         htSelectedHarvester.state = "TO_FIELD";
         htSelectedHarvester.beamLine.visible = false;
         const tickerEl = document.getElementById("ht-hotline-ticker");
         if (tickerEl) {
-          tickerEl.textContent = `🚜 HARVESTER EN ROUTE TO ${targetNode.yieldMult > 1.5 ? "2× CENTRAL BLUE CALDERA GEMS" : targetNode.side.toUpperCase() + " CRYSTAL FIELD"}!`;
+          tickerEl.textContent = targetNode.kind === "tree"
+            ? `🚜🪵 HARVESTER EN ROUTE TO ${targetNode.yieldMult > 1.5 ? "OLD-GROWTH VALLEY TIMBER" : targetNode.side.toUpperCase() + " FOREST GROVE"} TO HARVEST WOOD!`
+            : `🚜⛏ HARVESTER EN ROUTE TO ${targetNode.yieldMult > 1.5 ? "2× CENTRAL BLUE CALDERA GEMS" : targetNode.side.toUpperCase() + " CRYSTAL FIELD"}!`;
         }
       }
     }
@@ -6579,16 +6689,30 @@ async function refreshDiagnosticsView() {
   }
 }
 
+function setScannerLeftSplit(enable) {
+  scannerLeftSplitActive = Boolean(enable);
+  document.body.classList.toggle("scanner-left-split", scannerLeftSplitActive);
+  if (scannerLeftSplitActive && ctFrame && !ctFrame.getAttribute("src")) {
+    ctFrame.setAttribute("src", "/weights?embed=1&v=" + Date.now());
+  }
+  if (ctTabBtn) ctTabBtn.classList.toggle("active", ctTabActive || scannerLeftSplitActive);
+  syncRendererViewport();
+}
+
 function setWorkspaceView(view) {
   topWorkspaceView = (view === "scanner" || view === "context" || view === "diagnostics") ? view : "game";
   ctTabActive = topWorkspaceView === "scanner";
+  if (ctTabActive) {
+    scannerLeftSplitActive = false;
+    document.body.classList.remove("scanner-left-split");
+  }
   ctxTabActive = topWorkspaceView === "context";
   diagTabActive = topWorkspaceView === "diagnostics";
   document.body.classList.toggle("ct-tab-open", ctTabActive);
   document.body.classList.toggle("ctx-tab-open", ctxTabActive);
   document.body.classList.toggle("diag-tab-open", diagTabActive);
   if (wsWorldsBtn) wsWorldsBtn.classList.toggle("active", topWorkspaceView === "game");
-  if (ctTabBtn) ctTabBtn.classList.toggle("active", ctTabActive);
+  if (ctTabBtn) ctTabBtn.classList.toggle("active", ctTabActive || scannerLeftSplitActive);
   if (ctxTabBtn) ctxTabBtn.classList.toggle("active", ctxTabActive);
   if (diagTabBtn) diagTabBtn.classList.toggle("active", diagTabActive);
 
@@ -6636,9 +6760,88 @@ function setWorkspaceView(view) {
   const sMusicSlider = document.getElementById("ht-music-vol-slider");
   const sMusicMuteBtn = document.getElementById("ht-music-mute-btn");
   const sRefBtn = document.getElementById("ht-settings-ref-btn");
+  const wsToolsBtn = document.getElementById("ws-tools-drawer-btn");
+  const wsToolsDrawer = document.getElementById("ws-tools-drawer");
+  const wsSettingsShortcut = document.getElementById("ws-settings-shortcut-btn");
+  const wsInfoBtn = document.getElementById("ws-info-toggle-btn");
+  const wsCandsBtn = document.getElementById("ws-cands-toggle-btn");
+  const zChatPromptsBtn = document.getElementById("z-chat-prompts-btn");
+  const rlSparkBtn = document.getElementById("rl-spark-toggle-btn");
+  const rlLineWrap = document.getElementById("rl-eval-line-wrap");
+  const localModelSel = document.getElementById("ht-local-model-select");
+  const localModelStatus = document.getElementById("ht-local-model-status");
+
+  wsToolsBtn?.addEventListener("click", () => {
+    const open = wsToolsDrawer?.classList.toggle("open");
+    wsToolsBtn.classList.toggle("active", Boolean(open));
+    wsToolsBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    wsToolsBtn.textContent = open ? "🛠️ Tools ▴" : "🛠️ Tools ▾";
+  });
+  wsInfoBtn?.addEventListener("click", () => {
+    const zh = document.getElementById("zork-header");
+    const zw = document.getElementById("zork-worldbar");
+    const collapsed = zh?.classList.toggle("collapsed-info");
+    zw?.classList.toggle("collapsed-info", Boolean(collapsed));
+    wsInfoBtn.classList.toggle("active", !collapsed);
+  });
+  const toggleChatPromptsDrawer = () => {
+    const zc = document.getElementById("zork-cands");
+    if (!zc) return;
+    const collapsed = zc.classList.toggle("chat-collapsed");
+    window.__kinderaChatPromptsOpen = !collapsed;
+    wsCandsBtn?.classList.toggle("active", !collapsed);
+    zChatPromptsBtn?.classList.toggle("primary", !collapsed);
+  };
+  wsCandsBtn?.addEventListener("click", toggleChatPromptsDrawer);
+  zChatPromptsBtn?.addEventListener("click", toggleChatPromptsDrawer);
+  rlSparkBtn?.addEventListener("click", () => {
+    const open = rlLineWrap?.classList.toggle("open");
+    rlSparkBtn.style.color = open ? "#5eead4" : "#94a3b8";
+    if (open && typeof drawRlEvaluationSparkline === "function") drawRlEvaluationSparkline();
+  });
+
+  const refreshLocalCheckpointsInSettings = async () => {
+    if (!localModelSel || window.__KINDERA_WEB_RUNTIME__) return;
+    try {
+      const r = await fetch("/checkpoint/list", { cache: "no-store" });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (!d || !Array.isArray(d.tiers) || !d.tiers.length) return;
+      localModelSel.innerHTML = d.tiers.map((t) =>
+        `<option value="${t.key}" ${t.key === d.activeKey ? "selected" : ""}>${t.label}</option>`
+      ).join("");
+      if (localModelStatus) {
+        const pM = d.activeParams >= 1e9 ? `${(d.activeParams / 1e9).toFixed(2)}B` : (d.activeParams > 0 ? `${(d.activeParams / 1e6).toFixed(1)}M` : "");
+        const fname = (d.activePath || "").split("/").pop() || "active";
+        localModelStatus.textContent = pM ? `Active: ${pM} params · ${fname}` : `Active: ${fname}`;
+      }
+    } catch {}
+  };
+  localModelSel?.addEventListener("change", async (ev) => {
+    const tier = ev.target.value;
+    if (!tier || window.__KINDERA_WEB_RUNTIME__) return;
+    if (localModelStatus) localModelStatus.textContent = `⏳ Hot-swapping to ${tier}…`;
+    try {
+      const r = await fetch("/checkpoint/swap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tier }),
+      });
+      const d = await r.json();
+      if (d && d.ok) {
+        const pM = d.parameters >= 1e9 ? `${(d.parameters / 1e9).toFixed(2)}B` : `${((d.parameters || 0) / 1e6).toFixed(1)}M`;
+        if (localModelStatus) localModelStatus.textContent = `✓ Active: ${pM} · ${(d.checkpoint_path || "").split("/").pop()}`;
+      } else if (localModelStatus) {
+        localModelStatus.textContent = `⚠️ Swap error: ${d?.error || "failed"}`;
+      }
+    } catch {
+      if (localModelStatus) localModelStatus.textContent = `⚠️ Swap failed`;
+    }
+  });
+
   const syncRefInSettings = () => {
     if (sRefBtn) {
-      sRefBtn.textContent = muteReferee ? "🔇 OFF" : "🔊 ON";
+      sRefBtn.textContent = muteReferee ? "⚖️ Ref: OFF" : "⚖️ Ref: ON";
       sRefBtn.style.color = muteReferee ? "#94a3b8" : "#5eead4";
     }
   };
@@ -6646,9 +6849,23 @@ function setWorkspaceView(view) {
   applyVoiceVolumeOnly(lilyVoiceVolume, false);
   applySoundtrackVolumeOnly(soundtrackVolume, false);
   syncRefInSettings();
-  const toggleSettings = (open) => {
+  const toggleSettings = (open, anchorRight = false) => {
     if (!sPop || !sBtn) return;
     const next = typeof open === "boolean" ? open : (sPop.style.display === "none");
+    if (next) {
+      if (anchorRight) {
+        sPop.style.left = "auto";
+        sPop.style.right = "14px";
+        sPop.style.top = "44px";
+        sPop.style.bottom = "auto";
+      } else {
+        sPop.style.left = "12px";
+        sPop.style.right = "auto";
+        sPop.style.top = "auto";
+        sPop.style.bottom = "48px";
+      }
+      void refreshLocalCheckpointsInSettings();
+    }
     sPop.style.display = next ? "block" : "none";
     sBtn.setAttribute("aria-expanded", next ? "true" : "false");
     syncRefInSettings();
@@ -6656,7 +6873,12 @@ function setWorkspaceView(view) {
   sBtn?.addEventListener("click", (ev) => {
     ev.stopPropagation();
     unlockVoice();
-    toggleSettings();
+    toggleSettings(undefined, false);
+  });
+  wsSettingsShortcut?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    unlockVoice();
+    toggleSettings(undefined, true);
   });
   sClose?.addEventListener("click", (ev) => {
     ev.stopPropagation();
@@ -6710,7 +6932,14 @@ function setCtTabOpen(open) {
 if (ctTabBtn) {
   ctTabBtn.addEventListener("click", () => {
     setGamePaneOpen(true);
-    setWorkspaceView("scanner");
+    if (topWorkspaceView === "game" && !isHairTriggerMode(currentMode) && splitRatio >= 0.15) {
+      // Toggle Left 50% between Neural CT Scanner and 3D Lily Avatar while keeping Right 50% Chat active!
+      setScannerLeftSplit(!scannerLeftSplitActive);
+    } else {
+      setWorkspaceView("game");
+      if (splitRatio < 0.15 || splitRatio > 0.88) applySplitRatio(0.50);
+      setScannerLeftSplit(true);
+    }
   });
 }
 if (ctxTabBtn) {
@@ -6740,8 +6969,11 @@ document.getElementById("diag-live-btn")?.addEventListener("click", () => {
 });
 if (wsWorldsBtn) {
   wsWorldsBtn.addEventListener("click", () => {
+    bootTensorLockActive = false;
     setGamePaneOpen(true);
     setWorkspaceView("game");
+    if (splitRatio < 0.08) applySplitRatio(0.50);
+    if (currentMode === "chat") void sendGameAction("switch", undefined, "chat");
   });
 }
 document.getElementById("ctx-refresh-btn")?.addEventListener("click", () => void refreshContextInspector());
@@ -6778,6 +7010,14 @@ function setActiveTabUI(mode, forceExitCt = false) {
   }
   const isChat = mode === "chat";
   const isCorpus = String(mode || "").startsWith("corpus_");
+  const zCandsEl = document.getElementById("zork-cands");
+  const zPromptsBtn = document.getElementById("z-chat-prompts-btn");
+  if (zCandsEl) {
+    zCandsEl.classList.toggle("chat-collapsed", isChat && !window.__kinderaChatPromptsOpen);
+  }
+  if (zPromptsBtn) {
+    zPromptsBtn.style.display = isChat ? "" : "none";
+  }
   zAuto.style.display = (isChat || isCorpus) ? "none" : "";
   zStep.style.display = isChat ? "none" : "";
   if (isCorpus) {
@@ -6822,6 +7062,7 @@ function setActiveTabUI(mode, forceExitCt = false) {
   syncCoopPartnerButtonsUI();
   if (typeof syncHairTriggerWorldVisibility === "function") {
     if (isHairTriggerMode(mode)) {
+      if (scannerLeftSplitActive) setScannerLeftSplit(false);
       syncHairTriggerWorldVisibility(true);
     } else if (!hmManualMountainView) {
       syncHairTriggerWorldVisibility(false);
@@ -8413,12 +8654,13 @@ function renderChatState(st) {
       return `<div class="z-entry"><div class="z-user">🧑 <b>You:</b> "${escapeHtml(t.text)}"</div></div>`;
     }
     if (t.speaker === "lily") {
+      const streamCur = t.streaming ? `<span class="z-stream-cur">▍</span>` : "";
       const cotHtml = t.thought
-        ? `<div class="z-cot" style="margin:0 0 4px 0;padding:5px 9px;border-left:2px solid rgba(167,139,250,.72);background:rgba(36,24,68,.46);border-radius:4px;font-size:11.3px;line-height:1.42;color:#ddd6fe;font-style:italic"><span style="font-style:normal;opacity:.9">💭</span> ${escapeHtml(t.thought)}</div>`
+        ? `<div class="z-cot" style="margin:0 0 4px 0;padding:5px 9px;border-left:2px solid rgba(167,139,250,.72);background:rgba(36,24,68,.46);border-radius:4px;font-size:11.3px;line-height:1.42;color:#ddd6fe;font-style:italic"><span style="font-style:normal;opacity:.9">💭</span> ${escapeHtml(t.thought)}${t.streaming && !t.text ? streamCur : ""}</div>`
         : "";
       const spokenHtml = t.text
-        ? `<div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div>`
-        : `<div class="z-lily" style="margin:0;opacity:.78;font-style:italic">👧💭🔊 <b>Lily</b> (vocalizing inner thought soliloquy…)</div>`;
+        ? `<div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}${streamCur}"${badge}</div>`
+        : `<div class="z-lily" style="margin:0;opacity:.78;font-style:italic">👧💭🔊 <b>Lily</b> (${t.thought ? "formulating spoken reply…" : "streaming neural response…"})${!t.thought ? streamCur : ""}</div>`;
       return `<div class="z-entry">${cotHtml}${spokenHtml}</div>`;
     }
     if (t.speaker === "twin") {
@@ -8651,12 +8893,13 @@ function renderArenaState(st) {
         ? `<span class="z-delta neg">${dNum < 0 ? `${dNum} pts · ` : ""}×${f.toFixed(2)}</span>`
         : "";
     if (t.speaker === "lily") {
+      const streamCur = t.streaming ? `<span class="z-stream-cur">▍</span>` : "";
       const cotHtml = t.thought
-        ? `<div class="z-cot" style="margin:0 0 4px 0;padding:5px 9px;border-left:2px solid rgba(167,139,250,.72);background:rgba(36,24,68,.46);border-radius:4px;font-size:11.3px;line-height:1.42;color:#ddd6fe;font-style:italic"><span style="font-style:normal;opacity:.9">💭</span> ${escapeHtml(t.thought)}</div>`
+        ? `<div class="z-cot" style="margin:0 0 4px 0;padding:5px 9px;border-left:2px solid rgba(167,139,250,.72);background:rgba(36,24,68,.46);border-radius:4px;font-size:11.3px;line-height:1.42;color:#ddd6fe;font-style:italic"><span style="font-style:normal;opacity:.9">💭</span> ${escapeHtml(t.thought)}${t.streaming && !t.text ? streamCur : ""}</div>`
         : "";
       const spokenHtml = t.text
-        ? `<div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}"${badge}</div>`
-        : `<div class="z-lily" style="margin:0;opacity:.78;font-style:italic">👧💭🔊 <b>Lily</b> (vocalizing inner thought soliloquy…)</div>`;
+        ? `<div class="z-lily" style="margin:0">👧🔊 <b>Lily:</b> "${escapeHtml(t.text)}${streamCur}"${badge}</div>`
+        : `<div class="z-lily" style="margin:0;opacity:.78;font-style:italic">👧💭🔊 <b>Lily</b> (${t.thought ? "formulating spoken reply…" : "streaming neural response…"})${!t.thought ? streamCur : ""}</div>`;
       return `<div class="z-entry">${cotHtml}${spokenHtml}</div>`;
     }
     if (t.speaker === "twin") {
@@ -8831,8 +9074,14 @@ if (BOOT_TENSOR_DEFAULT) {
   setActiveTabUI("chat");
   setWorkspaceView("scanner");
   syncHairTriggerWorldVisibility(false);
+} else if (BOOT_SCANNER_CHAT_SPLIT) {
+  setGamePaneOpen(true);
+  setActiveTabUI("chat");
+  setWorkspaceView("game");
+  setScannerLeftSplit(true);
+  syncHairTriggerWorldVisibility(false);
 } else {
-  setActiveTabUI(BOOT_GAME_PARAM || "hair_trigger");
+  setActiveTabUI(BOOT_GAME_PARAM || "chat");
   if (BOOT_VIEW_PARAM === "scanner" || BOOT_VIEW_PARAM === "tensors") {
     setWorkspaceView("scanner");
   }
@@ -9814,14 +10063,29 @@ function frame() {
       if (hmRoomVisible && Array.isArray(window._htResourceNodes)) {
         for (const rn of window._htResourceNodes) {
           if (rn.amount < rn.maxAmount) {
-            rn.amount = Math.min(rn.maxAmount, rn.amount + dt * 1.35);
+            rn.amount = Math.min(rn.maxAmount, rn.amount + dt * (rn.kind === "tree" ? 1.85 : 1.35));
           }
-          const frac = clamp(rn.amount / Math.max(1, rn.maxAmount), 0.16, 1.0);
-          const sc = rn.baseScale * (0.35 + 0.65 * frac);
-          rn.mesh.scale.set(sc, sc * 1.45, sc);
-          rn.mesh.visible = rn.amount > 4;
-          rn.mesh.rotation.y += dt * 0.55;
-          rn.mesh.position.y = rn.baseY + Math.sin(t * 1.8 + rn.phase) * 0.16;
+          const frac = clamp(rn.amount / Math.max(1, rn.maxAmount), 0.12, 1.0);
+          if (rn.kind === "tree") {
+            const upper = rn.mesh.userData?.upperTree;
+            if (upper) {
+              const felled = rn.amount <= 14;
+              upper.visible = !felled;
+              if (!felled) {
+                const growth = 0.28 + 0.72 * frac;
+                upper.scale.set(growth, growth, growth);
+                const chopShake = rn._chopUntil && t < rn._chopUntil ? Math.sin(t * 32.0) * 0.085 : 0;
+                upper.rotation.z = Math.sin(t * 1.45 + rn.phase) * 0.032 + chopShake;
+              }
+            }
+            rn.mesh.visible = true;
+          } else {
+            const sc = rn.baseScale * (0.35 + 0.65 * frac);
+            rn.mesh.scale.set(sc, sc * 1.45, sc);
+            rn.mesh.visible = rn.amount > 4;
+            rn.mesh.rotation.y += dt * 0.55;
+            rn.mesh.position.y = rn.baseY + Math.sin(t * 1.8 + rn.phase) * 0.16;
+          }
         }
       }
       if (hmRoomVisible && Array.isArray(window._htHarvesters)) {
@@ -9830,17 +10094,19 @@ function frame() {
           const ref = htRefineries[hv.side];
           if (!ref) continue;
           const pos3 = hv.group.position;
+          if (!hv.preferredResource) hv.preferredResource = (hv.idx % 2 === 0) ? "wood" : "ore";
 
           if (hv.state === "TO_FIELD") {
             hv.beamLine.visible = false;
-            if (!hv.targetNode || hv.targetNode.amount <= 8) {
+            if (!hv.targetNode || hv.targetNode.amount <= 14) {
               let bestN = null, bestScore = -1e9;
               for (const n of (window._htResourceNodes || [])) {
-                if (n.amount <= 12) continue;
+                if (n.amount <= 18) continue;
                 const sameSide = n.side === hv.side || n.side === "center";
                 if (!sameSide) continue;
                 const d = Math.hypot(n.x - pos3.x, n.z - pos3.z);
-                const score = n.yieldMult * 95 - d * 0.45 + (n.amount / n.maxAmount) * 25;
+                const prefBonus = (n.resourceType === hv.preferredResource) ? 135 : 0;
+                const score = prefBonus + n.yieldMult * 85 - d * 0.45 + (n.amount / n.maxAmount) * 25;
                 if (score > bestScore) { bestScore = score; bestN = n; }
               }
               hv.targetNode = bestN;
@@ -9861,20 +10127,26 @@ function frame() {
             }
             hv.auger.rotation.x += dt * 3.5;
           } else if (hv.state === "MINING") {
-            if (!hv.targetNode || hv.targetNode.amount <= 4 || hv.cargo >= hv.maxCargo) {
+            if (!hv.targetNode || hv.targetNode.amount <= 12 || hv.cargo >= hv.maxCargo) {
               hv.beamLine.visible = false;
               hv.state = "TO_REFINERY";
             } else {
-              hv.auger.rotation.x += dt * 18.0;
-              const rate = 15.0 * (hv.targetNode.yieldMult || 1.0) * dt;
-              const mined = Math.min(rate, hv.targetNode.amount, hv.maxCargo - hv.cargo);
-              hv.targetNode.amount -= mined;
-              hv.cargo += mined;
+              const isLumber = hv.targetNode.kind === "tree";
+              hv.cargoType = isLumber ? "wood" : "ore";
+              if (isLumber) hv.targetNode._chopUntil = t + 0.15;
+              hv.auger.rotation.x += dt * (isLumber ? 24.0 : 18.0);
+              const rate = (isLumber ? 18.0 : 15.0) * (hv.targetNode.yieldMult || 1.0) * dt;
+              const mined = Math.min(rate, hv.targetNode.amount - 10, hv.maxCargo - hv.cargo);
+              hv.targetNode.amount -= Math.max(0, mined);
+              hv.cargo += Math.max(0, mined);
+              if (hv.cargoMesh?.material) {
+                hv.cargoMesh.material.color.setHex(isLumber ? 0x92400e : (hv.side === "west" ? 0xfbbf24 : 0x34d399));
+              }
               const bp = hv.beamLine.geometry.attributes.position;
               const augWorldX = pos3.x + Math.cos(-hv.group.rotation.y) * 2.5;
               const augWorldZ = pos3.z + Math.sin(-hv.group.rotation.y) * 2.5;
               bp.setXYZ(0, augWorldX, pos3.y + 1.0, augWorldZ);
-              bp.setXYZ(1, hv.targetNode.x, hv.targetNode.baseY + 0.4, hv.targetNode.z);
+              bp.setXYZ(1, hv.targetNode.x, hv.targetNode.baseY + (isLumber ? 1.3 : 0.4), hv.targetNode.z);
               bp.needsUpdate = true;
               hv.beamLine.visible = (Math.floor(t * 14) % 2 === 0);
             }
@@ -9900,10 +10172,16 @@ function frame() {
             if (hv.unloadTimer <= 0) {
               hv.hopperBed.rotation.z = 0;
               const delivered = Math.round(hv.cargo);
+              const wasWood = hv.cargoType === "wood";
               hv.cargo = 0;
               if (delivered > 0) {
-                if (hv.side === "east") hmWorldAgentTarget.lilyResources = (hmWorldAgentTarget.lilyResources ?? 150) + delivered;
-                else hmWorldAgentTarget.twinResources = (hmWorldAgentTarget.twinResources ?? 150) + delivered;
+                if (hv.side === "east") {
+                  if (wasWood) hmWorldAgentTarget.lilyWood = (hmWorldAgentTarget.lilyWood ?? 180) + delivered;
+                  hmWorldAgentTarget.lilyResources = (hmWorldAgentTarget.lilyResources ?? 150) + delivered;
+                } else {
+                  if (wasWood) hmWorldAgentTarget.twinWood = (hmWorldAgentTarget.twinWood ?? 180) + delivered;
+                  hmWorldAgentTarget.twinResources = (hmWorldAgentTarget.twinResources ?? 150) + delivered;
+                }
                 syncHairTriggerEconomyHud();
               }
               hv.state = "TO_FIELD";
