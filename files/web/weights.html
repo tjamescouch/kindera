@@ -38931,7 +38931,7 @@ class Sel2MetalWebGpuAccelerator {
     return buf;
   }
   async _initPipelinesAndBuffers(tensors, woFlatByLayer = null, onProgress = null) {
-    const { DM, NH, DK, DH, NL, V } = this.spec;
+    const { DM, NH, DK, DH, NL, V: V2 } = this.spec;
     const HD = NH * DK;
     this.hasFp16Trunk = Boolean(tensors["ffn0.W1"] instanceof Uint16Array || tensors["attn0.Wq"] instanceof Uint16Array);
     const putWeight = (key, arr, forceFp16 = false) => {
@@ -39060,8 +39060,8 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     };
     this.universalPipeFp16 = mkUniversalPipe(true);
     this.universalPipeF32 = mkUniversalPipe(false);
-    const maxVec = Math.max(3 * HD, DH, DM, V, 16);
-    const readbackFloats = Math.max(maxVec, V + DM + DH);
+    const maxVec = Math.max(3 * HD, DH, DM, V2, 16);
+    const readbackFloats = Math.max(maxVec, V2 + DM + DH);
     this.ioVecA = this.device.createBuffer({
       size: maxVec * 4,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC
@@ -39089,7 +39089,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     this.hasFusedDecode = false;
     this.kvValidLen = 0;
     try {
-      const { DM, NH, DK, DH, NL, V, L } = this.spec;
+      const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
       const HD = NH * DK;
       const lCap = Math.max(64, Number(L) || 512);
       const PREFILL_BATCH = 8;
@@ -39122,7 +39122,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       const paramWoBuf = ownBuf(16, UN, new Uint32Array([DM, HD, 1, 0]));
       const paramW1Buf = ownBuf(16, UN, new Uint32Array([DH, DM, 2, 0]));
       const paramW2Buf = ownBuf(16, UN, new Uint32Array([DM, DH, 1, 0]));
-      const paramOutBuf = ownBuf(16, UN, new Uint32Array([V, DM, 0, 0]));
+      const paramOutBuf = ownBuf(16, UN, new Uint32Array([V2, DM, 0, 0]));
       const paramVecAddBuf = ownBuf(16, UN, new Uint32Array([DM, 0, 0, 0]));
       const lnMod = this.device.createShaderModule({
         code: `
@@ -39372,7 +39372,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     }
   }
   _encodeSingleFusedStep(enc, includeLogits = true) {
-    const { DM, NH, DK, DH, V } = this.spec;
+    const { DM, NH, DK, DH, V: V2 } = this.spec;
     const HD = NH * DK;
     const pass = enc.beginComputePass();
     for (let b = 0;b < this.fusedLayers.length; b++) {
@@ -39411,12 +39411,12 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       pass.dispatchWorkgroups(1);
       pass.setPipeline(this.fusedOutStep.pipe);
       pass.setBindGroup(0, this.fusedOutStep.bg);
-      pass.dispatchWorkgroups(Math.max(1, V));
+      pass.dispatchWorkgroups(Math.max(1, V2));
     }
     pass.end();
   }
   async runFusedTokensBatch(hInitBatchF32, startPos, count, readLogits = true) {
-    const { DM, NH, DK, DH, V } = this.spec;
+    const { DM, NH, DK, DH, V: V2 } = this.spec;
     const HD = NH * DK;
     this.device.queue.writeBuffer(this.prefillHInitBuf, 0, hInitBatchF32.buffer, hInitBatchF32.byteOffset, count * DM * 4);
     const posWords = new Uint32Array(count * 8);
@@ -39436,11 +39436,11 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       const isFinalWithLogits = readLogits && s === count - 1;
       this._encodeSingleFusedStep(enc, isFinalWithLogits);
     }
-    const totalFloats = V + DM + DH;
+    const totalFloats = V2 + DM + DH;
     if (readLogits) {
-      enc.copyBufferToBuffer(this.universalOutBuf, 0, this.readbackBuf, 0, V * 4);
-      enc.copyBufferToBuffer(this.gpuNormBuf, 0, this.readbackBuf, V * 4, DM * 4);
-      enc.copyBufferToBuffer(this.gpuFfnBuf, 0, this.readbackBuf, (V + DM) * 4, DH * 4);
+      enc.copyBufferToBuffer(this.universalOutBuf, 0, this.readbackBuf, 0, V2 * 4);
+      enc.copyBufferToBuffer(this.gpuNormBuf, 0, this.readbackBuf, V2 * 4, DM * 4);
+      enc.copyBufferToBuffer(this.gpuFfnBuf, 0, this.readbackBuf, (V2 + DM) * 4, DH * 4);
     }
     this.device.queue.submit([enc.finish()]);
     this.kvValidLen = startPos + count;
@@ -39448,9 +39448,9 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
       return null;
     await this.readbackBuf.mapAsync(GPUMapMode.READ, 0, totalFloats * 4);
     const mapped = new Float32Array(this.readbackBuf.getMappedRange(0, totalFloats * 4));
-    const logits = mapped.slice(0, V);
-    const lastNf = mapped.slice(V, V + DM);
-    const topFfnAct = mapped.slice(V + DM, totalFloats);
+    const logits = mapped.slice(0, V2);
+    const lastNf = mapped.slice(V2, V2 + DM);
+    const topFfnAct = mapped.slice(V2 + DM, totalFloats);
     this.readbackBuf.unmap();
     return { logits, lastNf, topFfnAct };
   }
@@ -39603,7 +39603,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
   }
 }
 function makeBootstrapMiniBrain(vocabSize = 4096, initSeed = 20261226) {
-  const L = 256, DM = 128, NH = 4, DK = 32, DH = 512, NL = 4, V = vocabSize;
+  const L = 256, DM = 128, NH = 4, DK = 32, DH = 512, NL = 4, V2 = vocabSize;
   let seed = (Number(initSeed) || 20261226) >>> 0;
   const randn = (scale) => {
     seed = seed * 1664525 + 1013904223 >>> 0;
@@ -39627,7 +39627,7 @@ function makeBootstrapMiniBrain(vocabSize = 4096, initSeed = 20261226) {
     tensors[k] = alloc2(sh, sc);
     shapes[k] = sh;
   };
-  put("embed0.Em", [V, DM], 0.04);
+  put("embed0.Em", [V2, DM], 0.04);
   put("posenc0.P", [L, DM], 0.02);
   for (let b = 0;b < NL; b++) {
     put(`attn${b}.Wq`, [NH, DK, DM], 0.04);
@@ -39639,7 +39639,7 @@ function makeBootstrapMiniBrain(vocabSize = 4096, initSeed = 20261226) {
     put(`ffn${b}.W2`, [DM, DH], 0.025);
     put(`ffn${b}.b2`, [DM], 0);
   }
-  put("out0.Wo", [V, DM], 0.04);
+  put("out0.Wo", [V2, DM], 0.04);
   return { tensors, shapes, isBootstrap: true, label: "Bootstrap-Mini-Lily" };
 }
 
@@ -39943,7 +39943,7 @@ class KinderaBrowserEngine {
     };
   }
   _initKvAndActivationBuffers() {
-    const { L, DM, NH, DK, DH, NL, V } = this.spec;
+    const { L, DM, NH, DK, DH, NL, V: V2 } = this.spec;
     const HD = NH * DK;
     this.kvK = Array.from({ length: NL }, () => new Float32Array(L * HD));
     this.kvV = Array.from({ length: NL }, () => new Float32Array(L * HD));
@@ -39951,7 +39951,7 @@ class KinderaBrowserEngine {
     const cap = MAX_ACT_SEQ_TOKENS;
     this.actBuffers = {
       "act0.embed": { data: new Float32Array(cap * DM), shape: [cap, DM] },
-      "act.logits": { data: new Float32Array(cap * V), shape: [cap, V] }
+      "act.logits": { data: new Float32Array(cap * V2), shape: [cap, V2] }
     };
     for (let b = 0;b < NL; b++) {
       this.actBuffers[`act${b}.attn`] = { data: new Float32Array(NH * cap * cap), shape: [NH, cap, cap] };
@@ -40058,13 +40058,13 @@ class KinderaBrowserEngine {
     return validL >= 512 ? specL : validL;
   }
   _stepSingleTokenCpu(tokenId, pos) {
-    const { DM, NH, DK, DH, NL, V, L } = this.spec;
+    const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
     const HD = NH * DK;
     const invSqrtDk = 1 / Math.sqrt(DK);
     const Em = this.tensors["embed0.Em"];
     const P = this.tensors["posenc0.P"];
     const h = new Float32Array(DM);
-    const emOff = tokenId % V * DM;
+    const emOff = tokenId % V2 * DM;
     const pOff = Math.min(pos, L - 1) * DM;
     for (let i2 = 0;i2 < DM; i2++)
       h[i2] = Em[emOff + i2] + P[pOff + i2];
@@ -40135,10 +40135,10 @@ class KinderaBrowserEngine {
     const nf = layerNormF32(h, 0, DM);
     this.lastNf = nf;
     this.lastFfnAct = topFfnAct;
-    return matVecF32(this.tensors["out0.Wo"], nf, V, DM);
+    return matVecF32(this.tensors["out0.Wo"], nf, V2, DM);
   }
   _buildTokenPosEmbedBatch(tokenIds, startPos) {
-    const { DM, V, L } = this.spec;
+    const { DM, V: V2, L } = this.spec;
     const Em = this.tensors["embed0.Em"];
     const P = this.tensors["posenc0.P"];
     const emFp16 = Em instanceof Uint16Array;
@@ -40146,7 +40146,7 @@ class KinderaBrowserEngine {
     const count = tokenIds.length;
     const out = new Float32Array(count * DM);
     for (let s = 0;s < count; s++) {
-      const emOff = tokenIds[s] % V * DM;
+      const emOff = tokenIds[s] % V2 * DM;
       const pOff = Math.min(startPos + s, L - 1) * DM;
       const dstOff = s * DM;
       for (let i2 = 0;i2 < DM; i2++) {
@@ -40197,13 +40197,13 @@ class KinderaBrowserEngine {
       return res.logits;
     }
     const useSelPlan = Boolean(this.gpu.selPlan && !this.gpu.hasFp16Trunk);
-    const { DM, NH, DK, DH, NL, V, L } = this.spec;
+    const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
     const HD = NH * DK;
     const invSqrtDk = 1 / Math.sqrt(DK);
     const Em = this.tensors["embed0.Em"];
     const P = this.tensors["posenc0.P"];
     let h = new Float32Array(DM);
-    const emOff = tokenId % V * DM;
+    const emOff = tokenId % V2 * DM;
     const pOff = Math.min(pos, L - 1) * DM;
     for (let i2 = 0;i2 < DM; i2++)
       h[i2] = Em[emOff + i2] + P[pOff + i2];
@@ -40330,9 +40330,9 @@ class KinderaBrowserEngine {
       return this.gpu.runSel2MetalTarget("logits_out", {
         h_in: h,
         Wo_out: this.gpu.weightBuffers.get("out0.Wo")
-      }, V);
+      }, V2);
     }
-    return this.gpu.runUniversalMatVec("out0.Wo", nf, V, DM, 0);
+    return this.gpu.runUniversalMatVec("out0.Wo", nf, V2, DM, 0);
   }
   _captureFastGpuMechSnapshot(logits, seqLen = 1) {
     const { NL, NH } = this.spec;
@@ -40348,7 +40348,7 @@ class KinderaBrowserEngine {
       const lg = matVecF32(this.tensors["out0.Wo"], this.lastNf, this.spec.V, this.spec.DM);
       return this._captureFastGpuMechSnapshot(lg, Math.max(1, this.kvCachedIds.length));
     }
-    const { DM, NH, DK, DH, NL, V, L } = this.spec;
+    const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
     const HD = NH * DK;
     const invSqrtDk = 1 / Math.sqrt(DK);
     const maxProbeTok = this.paramCount >= 180000000 ? 2 : this.paramCount >= 50000000 ? 6 : MAX_ACT_SEQ_TOKENS;
@@ -40366,7 +40366,7 @@ class KinderaBrowserEngine {
     const P = this.tensors["posenc0.P"];
     const Hmat = new Float32Array(T * DM);
     for (let t = 0;t < T; t++) {
-      const eOff = ids[t] % V * DM;
+      const eOff = ids[t] % V2 * DM;
       const pOff = t * DM;
       for (let d = 0;d < DM; d++)
         Hmat[t * DM + d] = Em[eOff + d] + P[pOff + d];
@@ -40472,12 +40472,12 @@ class KinderaBrowserEngine {
     const WoOut = this.tensors["out0.Wo"];
     const logBuf = this.actBuffers["act.logits"].data;
     logBuf.fill(0);
-    let lastLogits = new Float32Array(V);
+    let lastLogits = new Float32Array(V2);
     let lastNf = new Float32Array(DM);
     for (let t = 0;t < T; t++) {
       const nf = layerNormF32(Hmat, t * DM, DM);
-      const lg = matVecF32(WoOut, nf, V, DM);
-      logBuf.set(lg, t * V);
+      const lg = matVecF32(WoOut, nf, V2, DM);
+      logBuf.set(lg, t * V2);
       if (t === T - 1) {
         lastNf = nf;
         lastLogits = lg;
@@ -40489,7 +40489,7 @@ class KinderaBrowserEngine {
     return lastLogits;
   }
   _rebuildMechSnapshot(actRows, attnRows, reluPct, logits, seqLen) {
-    const { DM, DH, NL, NH, V } = this.spec;
+    const { DM, DH, NL, NH, V: V2 } = this.spec;
     const curW2 = this.tensors[this.w2Key];
     const curWo = this.tensors["out0.Wo"];
     const wRows = Math.min(24, DM);
@@ -40566,18 +40566,18 @@ class KinderaBrowserEngine {
       };
     }
     let mx = -1000000000000000000000000000000;
-    for (let i2 = 0;i2 < V; i2++)
+    for (let i2 = 0;i2 < V2; i2++)
       if (logits[i2] > mx)
         mx = logits[i2];
     let sumExp = 0;
-    const probs = new Float32Array(V);
-    for (let i2 = 0;i2 < V; i2++) {
+    const probs = new Float32Array(V2);
+    for (let i2 = 0;i2 < V2; i2++) {
       probs[i2] = Math.exp(logits[i2] - mx);
       sumExp += probs[i2];
     }
     const topIdx = [0, 1, 2, 3, 4];
     topIdx.sort((a, b) => probs[b] - probs[a]);
-    for (let i2 = 5;i2 < V; i2++) {
+    for (let i2 = 5;i2 < V2; i2++) {
       if (probs[i2] > probs[topIdx[4]]) {
         topIdx[4] = i2;
         topIdx.sort((a, b) => probs[b] - probs[a]);
@@ -40692,7 +40692,7 @@ class KinderaBrowserEngine {
     return this.getMechInterp();
   }
   applyRewardWeightUpdate({ reward = 0, actionText = "", lr = 0.00035, resetWeights = false, targetText = "", factor = null } = {}) {
-    const { DM, DH, V, NL } = this.spec;
+    const { DM, DH, V: V2, NL } = this.spec;
     if (resetWeights) {
       this.tensors[this.w2Key].set(this.anchorW2);
       this.tensors["out0.Wo"].set(this.anchorWo);
@@ -40718,27 +40718,27 @@ class KinderaBrowserEngine {
     const ffnAct = this.lastFfnAct || new Float32Array(DH);
     const curWo = this.tensors["out0.Wo"];
     const curW2 = this.tensors[this.w2Key];
-    const logits = matVecF32(curWo, nf, V, DM);
+    const logits = matVecF32(curWo, nf, V2, DM);
     let mx = -1000000000000000000000000000000;
-    for (let i2 = 0;i2 < V; i2++)
+    for (let i2 = 0;i2 < V2; i2++)
       if (logits[i2] > mx)
         mx = logits[i2];
     let sumE = 0;
-    const probs = new Float32Array(V);
-    for (let i2 = 0;i2 < V; i2++) {
+    const probs = new Float32Array(V2);
+    for (let i2 = 0;i2 < V2; i2++) {
       probs[i2] = Math.exp(logits[i2] - mx);
       sumE += probs[i2];
     }
-    for (let i2 = 0;i2 < V; i2++)
+    for (let i2 = 0;i2 < V2; i2++)
       probs[i2] /= sumE;
-    const gradLogits = new Float32Array(V);
+    const gradLogits = new Float32Array(V2);
     const mag = Math.min(2.5, Math.max(0.15, Math.abs(rSigned) / 10));
     const sign = rSigned >= 0 ? 1 : -1;
     const useIds = rSigned < 0 && tgtIds.length > 0 ? tgtIds : actIds;
     const effSign = rSigned < 0 && tgtIds.length > 0 ? 1 : sign;
     for (const tid of useIds) {
-      const id = tid % V;
-      for (let v = 0;v < V; v++) {
+      const id = tid % V2;
+      for (let v = 0;v < V2; v++) {
         gradLogits[v] += effSign * mag * ((v === id ? 1 : 0) - probs[v]) / Math.max(1, useIds.length);
       }
     }
@@ -40746,7 +40746,7 @@ class KinderaBrowserEngine {
     const effLrW2 = lr * 0.65;
     let stepEnergy = 0;
     const dh = new Float32Array(DM);
-    for (let v = 0;v < V; v++) {
+    for (let v = 0;v < V2; v++) {
       const g = gradLogits[v];
       if (Math.abs(g) < 0.000000001)
         continue;
@@ -40817,7 +40817,7 @@ class KinderaBrowserEngine {
       const ids = this.tokenizer.encode(text).slice(-Math.min(this.calibratedContextL, 256));
       evictedTokens = ids.length;
       if (ids.length >= 4) {
-        const { DM, DH, NL, V } = this.spec;
+        const { DM, DH, NL, V: V2 } = this.spec;
         const S = ids.length - 1;
         const hPre = new Float32Array(S * DM);
         const ffnW = new Float32Array(S * DH);
@@ -40830,7 +40830,7 @@ class KinderaBrowserEngine {
         const P = this.tensors["posenc0.P"];
         for (let pos = 0;pos < S; pos++) {
           const h = new Float32Array(DM);
-          const eOff = ids[pos] % V * DM;
+          const eOff = ids[pos] % V2 * DM;
           const pOff = Math.min(pos, L - 1) * DM;
           for (let d = 0;d < DM; d++)
             h[d] = Em[eOff + d] + P[pOff + d];
@@ -40894,7 +40894,7 @@ class KinderaBrowserEngine {
         const normDiv = Math.max(2.5, Math.sqrt(S));
         for (let step = 0;step < 5; step++) {
           let nllSum = 0;
-          const accWo = new Float32Array(V * DM);
+          const accWo = new Float32Array(V2 * DM);
           const accW2 = new Float32Array(DM * DH);
           for (let pos = 0;pos < S; pos++) {
             const fSlice = ffnW.subarray(pos * DH, (pos + 1) * DH);
@@ -40903,21 +40903,21 @@ class KinderaBrowserEngine {
             for (let d = 0;d < DM; d++)
               resid[d] = hPre[pos * DM + d] + fDown[d] + b2Top[d];
             const nf = layerNormF32(resid, 0, DM);
-            const lg = matVecF32(curWo, nf, V, DM);
+            const lg = matVecF32(curWo, nf, V2, DM);
             let mx = -1000000000000000000000000000000;
-            for (let v = 0;v < V; v++)
+            for (let v = 0;v < V2; v++)
               if (lg[v] > mx)
                 mx = lg[v];
             let se = 0;
-            const pr = new Float32Array(V);
-            for (let v = 0;v < V; v++) {
+            const pr = new Float32Array(V2);
+            for (let v = 0;v < V2; v++) {
               pr[v] = Math.exp(lg[v] - mx);
               se += pr[v];
             }
-            const tgt = tgts[pos] % V;
+            const tgt = tgts[pos] % V2;
             nllSum += -Math.log(Math.max(0.000000000001, pr[tgt] / se));
             const dh = new Float32Array(DM);
-            for (let v = 0;v < V; v++) {
+            for (let v = 0;v < V2; v++) {
               const g = ((v === tgt ? 1 : 0) - pr[v] / se) / normDiv;
               const base = v * DM;
               for (let d = 0;d < DM; d++) {
@@ -40948,15 +40948,15 @@ class KinderaBrowserEngine {
           for (let d = 0;d < DM; d++)
             resid[d] = hPre[pos * DM + d] + fDown[d] + b2Top[d];
           const nf = layerNormF32(resid, 0, DM);
-          const lg = matVecF32(curWo, nf, V, DM);
+          const lg = matVecF32(curWo, nf, V2, DM);
           let mx = -1000000000000000000000000000000;
-          for (let v = 0;v < V; v++)
+          for (let v = 0;v < V2; v++)
             if (lg[v] > mx)
               mx = lg[v];
           let se = 0;
-          for (let v = 0;v < V; v++)
+          for (let v = 0;v < V2; v++)
             se += Math.exp(lg[v] - mx);
-          finNll += mx + Math.log(se) - lg[tgts[pos] % V];
+          finNll += mx + Math.log(se) - lg[tgts[pos] % V2];
         }
         sleepNllEnd = Number((finNll / S).toFixed(4));
         if (this.gpu)
@@ -41090,27 +41090,6 @@ class KinderaBrowserEngine {
     }
     this.kvCachedIds = ctxIds.slice();
     const effTemp = this.temperatureOverride !== null ? this.temperatureOverride : temperature;
-    const { V } = this.spec;
-    if (!this._cachedMelodramaTokenGuards) {
-      const cryIds = [];
-      const whoWhyIds = [];
-      for (let tid = 0;tid < V; tid++) {
-        let ds = "";
-        try {
-          ds = String(this.tokenizer.decode([tid]) || "").trim().toLowerCase();
-        } catch {
-          continue;
-        }
-        if (/^(cry|crying|cried|cries|tears|sob|sobbing|weep|weeping)\b/.test(ds) || ds.includes("crying"))
-          cryIds.push(tid);
-        if (/^(who|why)\b/.test(ds))
-          whoWhyIds.push(tid);
-      }
-      this._cachedMelodramaTokenGuards = { cryIds, whoWhyIds };
-    }
-    const lastUserRaw = String((messages || []).filter((m) => m.role === "user").pop()?.content || "").toLowerCase();
-    const promptMentionsCrying = /\b(cry|crying|cried|tears|sob|weep)\b/.test(lastUserRaw);
-    const isTacticalPrompt = /\b(defcon|red hotline|ceasefire|missile|salvo|whispered|vocabulary puzzle|math puzzle|word bag|repeat after me|four doors|courtroom|detective)\b/.test(lastUserRaw);
     const genIds = [];
     const pieces = [];
     let hasAlnum = false;
@@ -41119,14 +41098,6 @@ class KinderaBrowserEngine {
       if (curPos >= L - 1)
         break;
       const lg = Float64Array.from(logits);
-      if (!promptMentionsCrying) {
-        for (const tid of this._cachedMelodramaTokenGuards.cryIds)
-          lg[tid] -= 30;
-      }
-      if (step === 0 && isTacticalPrompt) {
-        for (const tid of this._cachedMelodramaTokenGuards.whoWhyIds)
-          lg[tid] -= 22;
-      }
       if (repPenalty > 1 && genIds.length) {
         const recent = genIds.slice(-24);
         for (const tid of new Set(recent)) {
@@ -41330,24 +41301,24 @@ class KinderaBrowserEngine {
   scoreCandidateOptions(cueText, options, temperature = 0.35) {
     if (!options || !options.length)
       return { bestIndex: 0, bestOption: "", scores: [] };
-    const { DM, V } = this.spec;
+    const { DM, V: V2 } = this.spec;
     const Em = this.tensors["embed0.Em"];
     const Wo = this.tensors["out0.Wo"];
     const cueIds = this.tokenizer.encode(" " + cueText).slice(-32);
     const h = new Float32Array(DM);
     for (const tid of cueIds) {
-      const off = tid % V * DM;
+      const off = tid % V2 * DM;
       for (let d = 0;d < DM; d++)
         h[d] += Em[off + d] / Math.max(1, cueIds.length);
     }
     const nf = this.lastNf ? Float32Array.from(this.lastNf, (v, i2) => 0.55 * v + 0.45 * h[i2]) : layerNormF32(h, 0, DM);
-    const logits = matVecF32(Wo, nf, V, DM);
+    const logits = matVecF32(Wo, nf, V2, DM);
     let mx = -1000000000000000000000000000000;
-    for (let v = 0;v < V; v++)
+    for (let v = 0;v < V2; v++)
       if (logits[v] > mx)
         mx = logits[v];
     let se = 0;
-    for (let v = 0;v < V; v++)
+    for (let v = 0;v < V2; v++)
       se += Math.exp(logits[v] - mx);
     const lse = mx + Math.log(se);
     const scores = options.map((opt) => {
@@ -41356,7 +41327,7 @@ class KinderaBrowserEngine {
         return -20;
       let lp = 0;
       for (const tid of oIds)
-        lp += logits[tid % V] - lse;
+        lp += logits[tid % V2] - lse;
       return lp / oIds.length;
     });
     let bestIndex = 0;
@@ -42063,7 +42034,7 @@ class KinderaBrowserEngine {
     return [lEarly, lMid, lLate];
   }
   _extractPremotorFeatureVector(cueText = "") {
-    const { DM, NH, DK, DH, NL, V, L } = this.spec;
+    const { DM, NH, DK, DH, NL, V: V2, L } = this.spec;
     const [lEarly, lMid, lLate] = this._premotorLayerTriplet();
     const HD = NH * DK;
     const invSqrtDk = 1 / Math.sqrt(DK);
@@ -42076,7 +42047,7 @@ class KinderaBrowserEngine {
         const Hmat = new Float32Array(T2 * DM);
         const hEmbedPool = new Float32Array(DM);
         for (let t = 0;t < T2; t++) {
-          const eOff = ids[t] % V * DM;
+          const eOff = ids[t] % V2 * DM;
           const pOff = t % L * DM;
           const wRec = 0.65 + 0.7 * (t / Math.max(1, T2 - 1));
           for (let d = 0;d < DM; d++) {
@@ -42712,7 +42683,7 @@ class KinderaBrowserEngine {
   extractSparseSubnetwork({ name = "", r = 0, c = 0, minSigma = 2 } = {}) {
     const Em = this.tensors["embed0.Em"];
     const Wo = this.tensors["out0.Wo"];
-    const { V, DM } = this.spec;
+    const { V: V2, DM } = this.spec;
     const raw = this.tensors[name];
     if (!raw || !Em || !Wo) {
       return { ok: false, error: `Unknown parameter tensor '${name}'` };
@@ -42727,14 +42698,14 @@ class KinderaBrowserEngine {
       if (dmCh < 0 || dmCh >= DM)
         return [];
       let sq = 0;
-      for (let v = 0;v < V; v++) {
+      for (let v = 0;v < V2; v++) {
         const val = matVDM[v * DM + dmCh];
         sq += val * val;
       }
-      const std = Math.sqrt(sq / Math.max(1, V)) || 0.000001;
+      const std = Math.sqrt(sq / Math.max(1, V2)) || 0.000001;
       const tau = Math.min(sig, 2.2) * std;
       const hits = [];
-      for (let v = 0;v < V; v++) {
+      for (let v = 0;v < V2; v++) {
         const val = matVDM[v * DM + dmCh];
         if (Math.abs(val) >= tau) {
           const txt = this.tokenizer.decode([v]).replace(/\n/g, "↵").trim();
@@ -42786,7 +42757,7 @@ class KinderaBrowserEngine {
     };
   }
   _traceConceptForward(rawText, { captureResidLayers = false } = {}) {
-    const { DM, DH, NL, NH, DK, V, L } = this.spec;
+    const { DM, DH, NL, NH, DK, V: V2, L } = this.spec;
     const HD = NH * DK;
     const clean = sanitizeText(rawText || "").replace(/"/g, "'").trim() || "Hello";
     const prefix = '"';
@@ -42806,7 +42777,7 @@ class KinderaBrowserEngine {
     const P = this.tensors["posenc0.P"];
     const Hmat = new Float32Array(T * DM);
     for (let t = 0;t < T; t++) {
-      const tid = ids[t] % V;
+      const tid = ids[t] % V2;
       const pPos = t % L;
       for (let d = 0;d < DM; d++)
         Hmat[t * DM + d] = Em[tid * DM + d] + P[pPos * DM + d];
@@ -42916,7 +42887,7 @@ class KinderaBrowserEngine {
       }
     }
     const nf = layerNormF32(Hmat, (T - 1) * DM, DM);
-    const logits = matVecF32(this.tensors["out0.Wo"], nf, V, DM);
+    const logits = matVecF32(this.tensors["out0.Wo"], nf, V2, DM);
     const tokenPieces = Array.from(ids, (tid, pos) => ({
       pos,
       id: tid,
@@ -42939,7 +42910,7 @@ class KinderaBrowserEngine {
     };
   }
   _logitLensWordsForDirection(dirVec, topK = 4) {
-    const { DM, V } = this.spec;
+    const { DM, V: V2 } = this.spec;
     const Wo = this.tensors["out0.Wo"];
     if (!Wo || !dirVec || dirVec.length !== DM)
       return [];
@@ -42953,9 +42924,9 @@ class KinderaBrowserEngine {
     const inv = 1 / norm;
     for (let d = 0;d < DM; d++)
       unit[d] = dirVec[d] * inv;
-    const proj = matVecF32(Wo, unit, V, DM);
+    const proj = matVecF32(Wo, unit, V2, DM);
     const best = [];
-    for (let v = 0;v < V; v++) {
+    for (let v = 0;v < V2; v++) {
       const sc = proj[v];
       if (best.length < topK * 5 || sc > best[best.length - 1].sc) {
         const rawDecoded = this.tokenizer.decode([v]).replace(/\n/g, " ");
@@ -43010,7 +42981,7 @@ class KinderaBrowserEngine {
     return sae;
   }
   _logitLensWordsForFfnNeuron(layerIdx, neuronIdx, topK = 4) {
-    const { DM, DH, V } = this.spec;
+    const { DM, DH, V: V2 } = this.spec;
     const W2 = this.tensors[`ffn${layerIdx}.W2`];
     const Wo = this.tensors["out0.Wo"];
     if (!W2 || !Wo || neuronIdx < 0 || neuronIdx >= DH)
@@ -43028,9 +42999,9 @@ class KinderaBrowserEngine {
     const inv = 1 / norm;
     for (let d = 0;d < DM; d++)
       col[d] *= inv;
-    const proj = matVecF32(Wo, col, V, DM);
+    const proj = matVecF32(Wo, col, V2, DM);
     const best = [];
-    for (let v = 0;v < V; v++) {
+    for (let v = 0;v < V2; v++) {
       const sc = proj[v];
       if (best.length < topK * 5 || sc > best[best.length - 1].sc) {
         const rawDecoded = this.tokenizer.decode([v]).replace(/\n/g, " ");
@@ -43066,7 +43037,7 @@ class KinderaBrowserEngine {
     basis = "ffn",
     saeLayer = null
   } = {}) {
-    const { DM, DH, NL, V } = this.spec;
+    const { DM, DH, NL, V: V2 } = this.spec;
     const useSae = String(basis || "ffn").toLowerCase() === "sae";
     const tau = Math.max(0.8, Math.min(5, Number(thresholdSigma) || 2.5));
     const perLayerCap = Math.max(4, Math.min(96, Math.round(Number(maxPerLayer) || 24)));
@@ -43169,17 +43140,17 @@ class KinderaBrowserEngine {
       };
     }
     let mxL = -1000000000000000000000000000000;
-    for (let v = 0;v < V; v++)
+    for (let v = 0;v < V2; v++)
       if (traceC.logits[v] > mxL)
         mxL = traceC.logits[v];
     let sumExp = 0;
-    const probs = new Float32Array(V);
-    for (let v = 0;v < V; v++) {
+    const probs = new Float32Array(V2);
+    for (let v = 0;v < V2; v++) {
       probs[v] = Math.exp(traceC.logits[v] - mxL);
       sumExp += probs[v];
     }
     const rankedVocab = [];
-    for (let v = 0;v < V; v++) {
+    for (let v = 0;v < V2; v++) {
       const rawDecoded = this.tokenizer.decode([v]).replace(/\n/g, " ");
       const isWordStart = rawDecoded.startsWith(" ") || /^[A-Z][A-Za-z]{1,}$/.test(rawDecoded);
       const txt = rawDecoded.trim();
@@ -43265,7 +43236,7 @@ class KinderaBrowserEngine {
     basis = "ffn",
     saeLayer = null
   } = {}) {
-    const { DM, DH, NL, V } = this.spec;
+    const { DM, DH, NL, V: V2 } = this.spec;
     const useSae = String(basis || "ffn").toLowerCase() === "sae";
     const g = Math.max(-1, Math.min(2, Number(gain ?? 0.65)));
     const capN = Math.max(1, Math.min(256, Math.round(Number(maxNeuronsPerLayer) || 32)));
@@ -43349,9 +43320,9 @@ class KinderaBrowserEngine {
           const inv = 1 / Math.sqrt(dSq);
           for (let d = 0;d < DM; d++)
             dir[d] *= inv;
-          const dots = new Float32Array(V);
+          const dots = new Float32Array(V2);
           let pSq = 0;
-          for (let v = 0;v < V; v++) {
+          for (let v = 0;v < V2; v++) {
             let s = 0;
             const off = v * DM;
             for (let d = 0;d < DM; d++)
@@ -43359,9 +43330,9 @@ class KinderaBrowserEngine {
             dots[v] = s;
             pSq += s * s;
           }
-          const stdP = Math.sqrt(pSq / Math.max(1, V)) || 0.000001;
+          const stdP = Math.sqrt(pSq / Math.max(1, V2)) || 0.000001;
           const cut = Math.min(before.thresholdSigma, 2.2) * stdP;
-          for (let v = 0;v < V; v++) {
+          for (let v = 0;v < V2; v++) {
             if (dots[v] >= cut) {
               const off = v * DM;
               const alpha = g * 0.28 * dots[v];
@@ -43660,17 +43631,17 @@ void main() {
 `;
 
 // web/browser-arena.mjs
-function integratePureSel3dArc(sx, sy, sz, elDeg, azDeg, speed, w0, wz0, swirl, craters = []) {
+function integratePureSel3dArc(sx, sy, sz, elDeg, azDeg, speed, w0, wz0, swirl, craters = [], terrainSeed = 0, terrainC0 = 1, terrainC1 = 1, terrainC2 = 0) {
   const el = elDeg * Math.PI / 180;
   const az = azDeg * Math.PI / 180;
   let px = sx, py = sy, pz = sz;
   let vx = speed * Math.cos(el) * Math.cos(az);
   let vy = speed * Math.sin(el);
   let vz = speed * Math.cos(el) * Math.sin(az);
-  const dt = 0.042, drag = 0.095, g = 9.81;
+  const H = 440, dt = 0.058, drag = 0.036, g = 9.81;
   const pts = [[Number(px.toFixed(2)), Number(py.toFixed(2)), Number(pz.toFixed(2))]];
   const hAt = (xq, zq) => {
-    let h = sel_terrain_js(xq, zq);
+    let h = terrainSeed ? sel_terrain_seeded_js(xq, zq, terrainSeed, terrainC0, terrainC1, terrainC2) : sel_terrain_js(xq, zq);
     for (const cr of craters) {
       const d2 = (xq - cr.x) ** 2 + (zq - cr.z) ** 2;
       const r2 = Math.max(0.5, cr.radius ** 2);
@@ -43679,7 +43650,7 @@ function integratePureSel3dArc(sx, sy, sz, elDeg, azDeg, speed, w0, wz0, swirl, 
     }
     return h;
   };
-  for (let t = 1;t <= 260; t++) {
+  for (let t = 1;t <= H; t++) {
     const wx = sel_wx_js(px, py, pz, w0, wz0, swirl);
     const wy = sel_wy_js(px, py, pz, w0, wz0, swirl);
     const wz = sel_wz_js(px, py, pz, w0, wz0, swirl);
@@ -43690,12 +43661,71 @@ function integratePureSel3dArc(sx, sy, sz, elDeg, azDeg, speed, w0, wz0, swirl, 
     vy += (-g + drag * (wy - vy)) * dt;
     vz += drag * (wz - vz) * dt;
     const gh = hAt(px, pz);
-    if (t % 3 === 0 || py <= gh)
+    if (t % 4 === 0 || py <= gh)
       pts.push([Number(px.toFixed(2)), Number(Math.max(gh, py).toFixed(2)), Number(pz.toFixed(2))]);
-    if (t > 4 && py <= gh)
+    if (t > 6 && py <= gh)
       return { pts, hit: [Number(px.toFixed(2)), Number(gh.toFixed(2)), Number(pz.toFixed(2))] };
   }
   return { pts, hit: pts[pts.length - 1] };
+}
+function solvePureSelArgminAim(sx, sy, sz, tx, ty, tz, w0, wz0, swirl, craters = [], terrainSeed = 0, terrainC0 = 1, terrainC1 = 1, terrainC2 = 0) {
+  const baseAz = Math.atan2(tz - sz, tx - sx) * 180 / Math.PI;
+  const dist2d = Math.hypot(tx - sx, tz - sz);
+  const vGuess = Math.max(45, Math.min(210, Math.sqrt(Math.max(200, dist2d * 9.81 * 1.38))));
+  const lossOf = (el, az, spd) => {
+    const arc = integratePureSel3dArc(sx, sy, sz, el, az, spd, w0, wz0, swirl, craters, terrainSeed, terrainC0, terrainC1, terrainC2);
+    const dx = arc.hit[0] - tx, dy = arc.hit[1] - ty, dz = arc.hit[2] - tz;
+    return dx * dx + 0.35 * dy * dy + dz * dz + 0.00045 * spd * spd;
+  };
+  let bestEl = 34, bestAz = baseAz, bestSpd = vGuess, bestLoss = lossOf(bestEl, bestAz, bestSpd);
+  for (const dEl of [-12, -5, 0, 6, 13]) {
+    for (const dAz of [-10, -4, 0, 4, 10]) {
+      for (const sMul of [0.82, 0.96, 1.1, 1.26]) {
+        const el = Math.max(12, Math.min(68, 34 + dEl)), az = baseAz + dAz, spd = Math.max(35, Math.min(230, vGuess * sMul));
+        const L = lossOf(el, az, spd);
+        if (L < bestLoss) {
+          bestLoss = L;
+          bestEl = el;
+          bestAz = az;
+          bestSpd = spd;
+        }
+      }
+    }
+  }
+  let stepEl = 4, stepAz = 3.2, stepSpd = 8;
+  for (let iter = 0;iter < 16; iter++) {
+    let improved = false;
+    for (const sgn of [-1, 1]) {
+      const cEl = Math.max(10, Math.min(72, bestEl + sgn * stepEl)), lEl = lossOf(cEl, bestAz, bestSpd);
+      if (lEl < bestLoss) {
+        bestLoss = lEl;
+        bestEl = cEl;
+        improved = true;
+      }
+      const cAz = bestAz + sgn * stepAz, lAz = lossOf(bestEl, cAz, bestSpd);
+      if (lAz < bestLoss) {
+        bestLoss = lAz;
+        bestAz = cAz;
+        improved = true;
+      }
+      const cSpd = Math.max(30, Math.min(240, bestSpd + sgn * stepSpd)), lSpd = lossOf(bestEl, bestAz, cSpd);
+      if (lSpd < bestLoss) {
+        bestLoss = lSpd;
+        bestSpd = cSpd;
+        improved = true;
+      }
+    }
+    if (!improved) {
+      stepEl *= 0.52;
+      stepAz *= 0.52;
+      stepSpd *= 0.52;
+      if (stepSpd < 0.08)
+        break;
+    }
+  }
+  const finalArc = integratePureSel3dArc(sx, sy, sz, bestEl, bestAz, bestSpd, w0, wz0, swirl, craters, terrainSeed, terrainC0, terrainC1, terrainC2);
+  const missM = Math.hypot(finalArc.hit[0] - tx, finalArc.hit[2] - tz);
+  return { elDeg: Number(bestEl.toFixed(2)), azDeg: Number(bestAz.toFixed(2)), speed: Number(bestSpd.toFixed(2)), missM: Number(missM.toFixed(2)), pts: finalArc.pts, hit: finalArc.hit };
 }
 var BODY_ACTIONS = [
   {
@@ -44875,6 +44905,18 @@ ${clean}` : clean) : null;
       } else {
         w.lily_stationary_turns += 1;
       }
+      const mAng = /(?:angle|elev(?:ation)?)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i.exec(low);
+      const mAz = /(?:azimuth|az|bearing|heading)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i.exec(low);
+      const mPow = /(?:power|velocity|speed|force)\s*[:=]?\s*(\d+(?:\.\d+)?)/i.exec(low);
+      const hasExplicitFireCoords = Boolean(mAng && mPow);
+      const wantsMissileStrike = hasExplicitFireCoords || /\b(launch|fire|missile|warhead|rocket|strike|salvo|retaliat|bombard)\b/i.test(low);
+      if (!wantsMissileStrike) {
+        w.last_arc = [];
+        w.last_shooter = "lily";
+        w.last_action_kind = "invalid_order";
+        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
+        return { rawDelta: -10, won: false, partial: false, verdict: "⚠️ Unrecognized Command (-10 pts): Sitting duck — emit a valid tactical, harvest, maneuver, diplomatic, or strike order!" };
+      }
       if (w.lily_ammo <= 0) {
         w.last_arc = [];
         w.last_shooter = "lily";
@@ -44892,21 +44934,25 @@ ${clean}` : clean) : null;
         return { rawDelta: -6, won: false, partial: true, verdict: `⚠️ Out of Warheads & Low Ore! Dispatched emergency harvesters (+65 ⛏ -> ⛏${w.lily_resources})!` };
       }
       w.lily_ammo -= 1;
-      const aimAz = Math.atan2(w.twin_z - w.lily_z, w.twin_x - w.lily_x) * 180 / Math.PI;
-      const shot = integratePureSel3dArc(w.lily_x, w.lily_y + 0.45, w.lily_z, 25, aimAz, 57, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters);
+      const tSeed = w.terrain_seed ?? 0, tC0 = w.terrain_c0 ?? 1, tC1 = w.terrain_c1 ?? 1, tC2 = w.terrain_c2 ?? 0;
+      const twinGroundY = Number(w.twin_y ?? (tSeed ? sel_terrain_seeded_js(w.twin_x, w.twin_z, tSeed, tC0, tC1, tC2) : sel_terrain_js(w.twin_x, w.twin_z)));
+      const shot = hasExplicitFireCoords ? integratePureSel3dArc(w.lily_x, w.lily_y + 0.8, w.lily_z, Number(mAng[1]), mAz ? Number(mAz[1]) : Math.atan2(w.twin_z - w.lily_z, w.twin_x - w.lily_x) * 180 / Math.PI, Number(mPow[1]), w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters, tSeed, tC0, tC1, tC2) : solvePureSelArgminAim(w.lily_x, w.lily_y + 0.8, w.lily_z, w.twin_x, twinGroundY, w.twin_z, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters, tSeed, tC0, tC1, tC2);
       w.last_arc = shot.pts;
       w.last_shooter = "lily";
       w.last_action_kind = "fire";
       w.craters = [...w.craters.slice(-14), { x: shot.hit[0], y: shot.hit[1], z: shot.hit[2], radius: 4.6, depth: 2.4 }];
       const miss = Math.hypot(shot.hit[0] - w.twin_x, shot.hit[2] - w.twin_z);
-      if (miss < 15) {
-        w.twin_hp = Math.max(0, Math.round(w.twin_hp - Math.max(12, (15 - miss) * 3.5)));
-        w.twin_cities = Math.max(0, w.twin_cities - (miss < 8 ? 2 : 1));
+      const hitTarget = miss < 24;
+      if (hitTarget) {
+        w.twin_hp = Math.max(0, Math.round(w.twin_hp - Math.max(14, (24 - miss) * 2.4)));
+        w.twin_cities = Math.max(0, w.twin_cities - (miss < 10 ? 2 : 1));
       }
       if (w.twin_hp <= 0 || w.round >= 16)
         w.done = true;
       sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-      return { rawDelta: 15, won: true, partial: false, verdict: `\uD83D\uDE80 East Silo 3D SEL Retaliation (+15 pts / ×1.25): warhead impacted ${miss.toFixed(1)}m from West Silo (\uD83D\uDE80${w.lily_ammo} left)!` };
+      if (!hitTarget)
+        return { rawDelta: -5, won: false, partial: false, verdict: `\uD83D\uDCA8 Wide Ballistic Miss (-5 pts): warhead impacted ${miss.toFixed(1)}m off West Silo (\uD83D\uDE80${w.lily_ammo} left)!` };
+      return { rawDelta: 15, won: true, partial: false, verdict: `\uD83D\uDE80 East Silo 3D SEL Retaliation (+15 pts): warhead impacted ${miss.toFixed(1)}m from West Silo (\uD83D\uDE80${w.lily_ammo} left)!` };
     }
     if (gameKey === "math_puzzle") {
       if (new RegExp(`\\b${sc.meta.ans}\\b`).test(low))

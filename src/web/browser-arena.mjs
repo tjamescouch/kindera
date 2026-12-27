@@ -12,17 +12,22 @@
 
 import { sel_terrain_seeded_js, sel_terrain_js, sel_wx_js, sel_wy_js, sel_wz_js } from "./sel_ballistics_webgl.js";
 
-function integratePureSel3dArc(sx, sy, sz, elDeg, azDeg, speed, w0, wz0, swirl, craters = []) {
+export function integratePureSel3dArc(
+  sx, sy, sz, elDeg, azDeg, speed, w0, wz0, swirl, craters = [],
+  terrainSeed = 0, terrainC0 = 1, terrainC1 = 1, terrainC2 = 0,
+) {
   const el = (elDeg * Math.PI) / 180;
   const az = (azDeg * Math.PI) / 180;
   let px = sx, py = sy, pz = sz;
   let vx = speed * Math.cos(el) * Math.cos(az);
   let vy = speed * Math.sin(el);
   let vz = speed * Math.cos(el) * Math.sin(az);
-  const dt = 0.042, drag = 0.095, g = 9.81;
+  const H = 440, dt = 0.058, drag = 0.036, g = 9.81;
   const pts = [[Number(px.toFixed(2)), Number(py.toFixed(2)), Number(pz.toFixed(2))]];
   const hAt = (xq, zq) => {
-    let h = sel_terrain_js(xq, zq);
+    let h = terrainSeed
+      ? sel_terrain_seeded_js(xq, zq, terrainSeed, terrainC0, terrainC1, terrainC2)
+      : sel_terrain_js(xq, zq);
     for (const cr of craters) {
       const d2 = (xq - cr.x) ** 2 + (zq - cr.z) ** 2;
       const r2 = Math.max(0.5, cr.radius ** 2);
@@ -30,7 +35,7 @@ function integratePureSel3dArc(sx, sy, sz, elDeg, azDeg, speed, w0, wz0, swirl, 
     }
     return h;
   };
-  for (let t = 1; t <= 260; t++) {
+  for (let t = 1; t <= H; t++) {
     const wx = sel_wx_js(px, py, pz, w0, wz0, swirl);
     const wy = sel_wy_js(px, py, pz, w0, wz0, swirl);
     const wz = sel_wz_js(px, py, pz, w0, wz0, swirl);
@@ -39,10 +44,50 @@ function integratePureSel3dArc(sx, sy, sz, elDeg, azDeg, speed, w0, wz0, swirl, 
     vy += (-g + drag * (wy - vy)) * dt;
     vz += drag * (wz - vz) * dt;
     const gh = hAt(px, pz);
-    if (t % 3 === 0 || py <= gh) pts.push([Number(px.toFixed(2)), Number(Math.max(gh, py).toFixed(2)), Number(pz.toFixed(2))]);
-    if (t > 4 && py <= gh) return { pts, hit: [Number(px.toFixed(2)), Number(gh.toFixed(2)), Number(pz.toFixed(2))] };
+    if (t % 4 === 0 || py <= gh) pts.push([Number(px.toFixed(2)), Number(Math.max(gh, py).toFixed(2)), Number(pz.toFixed(2))]);
+    if (t > 6 && py <= gh) return { pts, hit: [Number(px.toFixed(2)), Number(gh.toFixed(2)), Number(pz.toFixed(2))] };
   }
   return { pts, hit: pts[pts.length - 1] };
+}
+
+export function solvePureSelArgminAim(
+  sx, sy, sz, tx, ty, tz, w0, wz0, swirl, craters = [],
+  terrainSeed = 0, terrainC0 = 1, terrainC1 = 1, terrainC2 = 0,
+) {
+  const baseAz = (Math.atan2(tz - sz, tx - sx) * 180) / Math.PI;
+  const dist2d = Math.hypot(tx - sx, tz - sz);
+  const vGuess = Math.max(45, Math.min(210, Math.sqrt(Math.max(200, dist2d * 9.81 * 1.38))));
+  const lossOf = (el, az, spd) => {
+    const arc = integratePureSel3dArc(sx, sy, sz, el, az, spd, w0, wz0, swirl, craters, terrainSeed, terrainC0, terrainC1, terrainC2);
+    const dx = arc.hit[0] - tx, dy = arc.hit[1] - ty, dz = arc.hit[2] - tz;
+    return dx * dx + 0.35 * dy * dy + dz * dz + 0.00045 * spd * spd;
+  };
+  let bestEl = 34, bestAz = baseAz, bestSpd = vGuess, bestLoss = lossOf(bestEl, bestAz, bestSpd);
+  for (const dEl of [-12, -5, 0, 6, 13]) {
+    for (const dAz of [-10, -4, 0, 4, 10]) {
+      for (const sMul of [0.82, 0.96, 1.10, 1.26]) {
+        const el = Math.max(12, Math.min(68, 34 + dEl)), az = baseAz + dAz, spd = Math.max(35, Math.min(230, vGuess * sMul));
+        const L = lossOf(el, az, spd);
+        if (L < bestLoss) { bestLoss = L; bestEl = el; bestAz = az; bestSpd = spd; }
+      }
+    }
+  }
+  let stepEl = 4.0, stepAz = 3.2, stepSpd = 8.0;
+  for (let iter = 0; iter < 16; iter++) {
+    let improved = false;
+    for (const sgn of [-1, 1]) {
+      const cEl = Math.max(10, Math.min(72, bestEl + sgn * stepEl)), lEl = lossOf(cEl, bestAz, bestSpd);
+      if (lEl < bestLoss) { bestLoss = lEl; bestEl = cEl; improved = true; }
+      const cAz = bestAz + sgn * stepAz, lAz = lossOf(bestEl, cAz, bestSpd);
+      if (lAz < bestLoss) { bestLoss = lAz; bestAz = cAz; improved = true; }
+      const cSpd = Math.max(30, Math.min(240, bestSpd + sgn * stepSpd)), lSpd = lossOf(bestEl, bestAz, cSpd);
+      if (lSpd < bestLoss) { bestLoss = lSpd; bestSpd = cSpd; improved = true; }
+    }
+    if (!improved) { stepEl *= 0.52; stepAz *= 0.52; stepSpd *= 0.52; if (stepSpd < 0.08) break; }
+  }
+  const finalArc = integratePureSel3dArc(sx, sy, sz, bestEl, bestAz, bestSpd, w0, wz0, swirl, craters, terrainSeed, terrainC0, terrainC1, terrainC2);
+  const missM = Math.hypot(finalArc.hit[0] - tx, finalArc.hit[2] - tz);
+  return { elDeg: Number(bestEl.toFixed(2)), azDeg: Number(bestAz.toFixed(2)), speed: Number(bestSpd.toFixed(2)), missM: Number(missM.toFixed(2)), pts: finalArc.pts, hit: finalArc.hit };
 }
 
 export const BODY_ACTIONS = [
@@ -1234,6 +1279,18 @@ export class BrowserGameCoordinator {
       } else {
         w.lily_stationary_turns += 1;
       }
+      const mAng = /(?:angle|elev(?:ation)?)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i.exec(low);
+      const mAz = /(?:azimuth|az|bearing|heading)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i.exec(low);
+      const mPow = /(?:power|velocity|speed|force)\s*[:=]?\s*(\d+(?:\.\d+)?)/i.exec(low);
+      const hasExplicitFireCoords = Boolean(mAng && mPow);
+      const wantsMissileStrike = hasExplicitFireCoords || /\b(launch|fire|missile|warhead|rocket|strike|salvo|retaliat|bombard)\b/i.test(low);
+      if (!wantsMissileStrike) {
+        w.last_arc = [];
+        w.last_shooter = "lily";
+        w.last_action_kind = "invalid_order";
+        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
+        return { rawDelta: -10, won: false, partial: false, verdict: "⚠️ Unrecognized Command (-10 pts): Sitting duck — emit a valid tactical, harvest, maneuver, diplomatic, or strike order!" };
+      }
       if (w.lily_ammo <= 0) {
         w.last_arc = [];
         w.last_shooter = "lily";
@@ -1251,20 +1308,25 @@ export class BrowserGameCoordinator {
         return { rawDelta: -6, won: false, partial: true, verdict: `⚠️ Out of Warheads & Low Ore! Dispatched emergency harvesters (+65 ⛏ -> ⛏${w.lily_resources})!` };
       }
       w.lily_ammo -= 1;
-      const aimAz = (Math.atan2(w.twin_z - w.lily_z, w.twin_x - w.lily_x) * 180) / Math.PI;
-      const shot = integratePureSel3dArc(w.lily_x, w.lily_y + 0.45, w.lily_z, 25, aimAz, 57, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters);
+      const tSeed = w.terrain_seed ?? 0, tC0 = w.terrain_c0 ?? 1, tC1 = w.terrain_c1 ?? 1, tC2 = w.terrain_c2 ?? 0;
+      const twinGroundY = Number(w.twin_y ?? (tSeed ? sel_terrain_seeded_js(w.twin_x, w.twin_z, tSeed, tC0, tC1, tC2) : sel_terrain_js(w.twin_x, w.twin_z)));
+      const shot = hasExplicitFireCoords
+        ? integratePureSel3dArc(w.lily_x, w.lily_y + 0.8, w.lily_z, Number(mAng[1]), mAz ? Number(mAz[1]) : (Math.atan2(w.twin_z - w.lily_z, w.twin_x - w.lily_x) * 180) / Math.PI, Number(mPow[1]), w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters, tSeed, tC0, tC1, tC2)
+        : solvePureSelArgminAim(w.lily_x, w.lily_y + 0.8, w.lily_z, w.twin_x, twinGroundY, w.twin_z, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters, tSeed, tC0, tC1, tC2);
       w.last_arc = shot.pts;
       w.last_shooter = "lily";
       w.last_action_kind = "fire";
       w.craters = [...w.craters.slice(-14), { x: shot.hit[0], y: shot.hit[1], z: shot.hit[2], radius: 4.6, depth: 2.4 }];
       const miss = Math.hypot(shot.hit[0] - w.twin_x, shot.hit[2] - w.twin_z);
-      if (miss < 15) {
-        w.twin_hp = Math.max(0, Math.round(w.twin_hp - Math.max(12, (15 - miss) * 3.5)));
-        w.twin_cities = Math.max(0, w.twin_cities - (miss < 8 ? 2 : 1));
+      const hitTarget = miss < 24;
+      if (hitTarget) {
+        w.twin_hp = Math.max(0, Math.round(w.twin_hp - Math.max(14, (24 - miss) * 2.4)));
+        w.twin_cities = Math.max(0, w.twin_cities - (miss < 10 ? 2 : 1));
       }
       if (w.twin_hp <= 0 || w.round >= 16) w.done = true;
       sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
-      return { rawDelta: 15, won: true, partial: false, verdict: `🚀 East Silo 3D SEL Retaliation (+15 pts / ×1.25): warhead impacted ${miss.toFixed(1)}m from West Silo (🚀${w.lily_ammo} left)!` };
+      if (!hitTarget) return { rawDelta: -5, won: false, partial: false, verdict: `💨 Wide Ballistic Miss (-5 pts): warhead impacted ${miss.toFixed(1)}m off West Silo (🚀${w.lily_ammo} left)!` };
+      return { rawDelta: 15, won: true, partial: false, verdict: `🚀 East Silo 3D SEL Retaliation (+15 pts): warhead impacted ${miss.toFixed(1)}m from West Silo (🚀${w.lily_ammo} left)!` };
     }
 
     if (gameKey === "math_puzzle") {
