@@ -1401,6 +1401,13 @@
     </div>
     <input id="ht-master-vol-slider" type="range" min="0" max="100" step="1" value="45" style="width:100%;accent-color:#2dd4bf;cursor:pointer" />
   </div>
+  <div style="margin-bottom:10px;padding-top:6px;border-top:1px solid rgba(148,163,184,.14)">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+      <label for="ht-voice-vol-slider" style="color:#cbd5e1;font-weight:600;display:inline-flex;align-items:center;gap:5px"><button id="ht-voice-mute-btn" type="button" title="Mute / unmute Lily &amp; AI Voices" style="background:transparent;border:0;padding:0;color:inherit;cursor:pointer;font-size:12px">🗣️</button> Lily &amp; AI Voice</label>
+      <span id="ht-voice-vol-val" style="color:#5eead4;font-weight:700">100%</span>
+    </div>
+    <input id="ht-voice-vol-slider" type="range" min="0" max="100" step="1" value="100" style="width:100%;accent-color:#38bdf8;cursor:pointer" />
+  </div>
   <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;margin-bottom:6px;border-top:1px solid rgba(148,163,184,.14)">
     <span style="color:#94a3b8;font-size:10.5px">Referee Voice</span>
     <button id="ht-settings-ref-btn" type="button" style="background:rgba(15,29,42,.9);border:1px solid rgba(148,163,184,.32);color:#cbd5e1;border-radius:6px;padding:3px 8px;font:700 10px ui-monospace,Menlo,monospace;cursor:pointer">🔇 OFF</button>
@@ -2976,13 +2983,30 @@ function htGrimStrataColor(h, xm, zm, craterHeat = 0) {
 
 // --- Multi-Track Lyria 4 Soundtrack Rotation Mixer (`/music/tracks` + `/music/*.mp3`, zero synthetic chimes) ---
 let masterAudioVolume = 0.45;
+let lilyVoiceVolume = 1.0;
+let lastNonZeroVoiceVolume = 1.0;
 try {
   const savedMv = localStorage.getItem("hair_trigger_master_volume");
   if (savedMv !== null && Number.isFinite(parseFloat(savedMv))) {
     masterAudioVolume = Math.max(0, Math.min(1, parseFloat(savedMv)));
   }
+  const savedVv = localStorage.getItem("hair_trigger_voice_volume");
+  if (savedVv !== null && Number.isFinite(parseFloat(savedVv))) {
+    lilyVoiceVolume = Math.max(0, Math.min(1, parseFloat(savedVv)));
+    if (lilyVoiceVolume > 0.02) lastNonZeroVoiceVolume = lilyVoiceVolume;
+  }
 } catch {}
 window.__HT_MASTER_VOLUME__ = masterAudioVolume;
+window.__HT_VOICE_VOLUME__ = lilyVoiceVolume;
+window.__HT_EFFECTIVE_VOICE_VOLUME__ = masterAudioVolume * lilyVoiceVolume;
+
+function getEffectiveVoiceVolume() {
+  return Math.max(0, Math.min(1, masterAudioVolume * lilyVoiceVolume));
+}
+function getPerceptualVoiceGain() {
+  const v = getEffectiveVoiceVolume();
+  return v <= 0.005 ? 0 : (v * v);
+}
 
 const htAudio = {
   ctx: null,
@@ -4312,7 +4336,7 @@ async function ensureMainVrmLoaded() {
       return;
     }
 
-    const ghFallback = "https://raw.githubusercontent.com/tjamescouch/kindera/main/avatar/models/kaldera.vrm";
+    const ghFallback = "https://raw.githubusercontent.com/tjamescouch/kindera/main/files/avatar/models/kaldera.vrm";
     const candidates = [...new Set([
       cfg?.avatarModel,
       "./models/kaldera.vrm",
@@ -4734,7 +4758,7 @@ const sharedAnalyserData = new Float32Array(512);
 function getVoiceMasterGain(ctx) {
   if (!sharedVoiceMasterGain) {
     sharedVoiceMasterGain = ctx.createGain();
-    sharedVoiceMasterGain.gain.value = masterAudioVolume;
+    sharedVoiceMasterGain.gain.value = getPerceptualVoiceGain();
     sharedVoiceMasterGain.connect(ctx.destination);
   }
   return sharedVoiceMasterGain;
@@ -4748,6 +4772,38 @@ function getLilyAnalyser(ctx) {
   return sharedLilyAnalyser;
 }
 
+function syncVoiceVolumeEverywhere(persist = true) {
+  const effVoice = getEffectiveVoiceVolume();
+  const voiceGain = getPerceptualVoiceGain();
+  window.__HT_VOICE_VOLUME__ = lilyVoiceVolume;
+  window.__HT_EFFECTIVE_VOICE_VOLUME__ = effVoice;
+  if (persist) {
+    try { localStorage.setItem("hair_trigger_voice_volume", String(lilyVoiceVolume)); } catch {}
+  }
+  if (sharedVoiceMasterGain) sharedVoiceMasterGain.gain.value = voiceGain;
+  if (effVoice <= 0.005) {
+    clearSpeechQueue();
+  }
+  const vPct = Math.round(lilyVoiceVolume * 100);
+  const vSl = document.getElementById("ht-voice-vol-slider");
+  const vVl = document.getElementById("ht-voice-vol-val");
+  const vIc = document.getElementById("ht-voice-mute-btn");
+  if (vSl && Number(vSl.value) !== vPct) vSl.value = String(vPct);
+  if (vVl) vVl.textContent = effVoice <= 0.005 ? "MUTED" : `${vPct}%`;
+  if (vIc) vIc.textContent = effVoice <= 0.005 ? "🔇" : "🗣️";
+  fetch("/voice/volume", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ volume: voiceGain }),
+  }).catch(() => {});
+}
+
+function applyVoiceVolumeOnly(vol, persist = true) {
+  lilyVoiceVolume = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 1.0));
+  if (lilyVoiceVolume > 0.02) lastNonZeroVoiceVolume = lilyVoiceVolume;
+  syncVoiceVolumeEverywhere(persist);
+}
+
 function applyMasterVolumeEverywhere(vol, persist = true) {
   masterAudioVolume = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 0.45));
   window.__HT_MASTER_VOLUME__ = masterAudioVolume;
@@ -4756,10 +4812,6 @@ function applyMasterVolumeEverywhere(vol, persist = true) {
   }
   if (htAudio.masterGain) htAudio.masterGain.gain.value = masterAudioVolume;
   if (htAudio.lyriaEl) htAudio.lyriaEl.volume = 0.34 * masterAudioVolume;
-  if (sharedVoiceMasterGain) sharedVoiceMasterGain.gain.value = masterAudioVolume;
-  if (masterAudioVolume <= 0.005 && window.speechSynthesis) {
-    try { window.speechSynthesis.cancel(); } catch {}
-  }
   const pct = Math.round(masterAudioVolume * 100);
   const sl = document.getElementById("ht-master-vol-slider");
   const vl = document.getElementById("ht-master-vol-val");
@@ -4767,11 +4819,7 @@ function applyMasterVolumeEverywhere(vol, persist = true) {
   if (sl && Number(sl.value) !== pct) sl.value = String(pct);
   if (vl) vl.textContent = `${pct}%`;
   if (ic) ic.textContent = pct === 0 ? "🔇" : (pct < 50 ? "🔉" : "🔊");
-  fetch("/voice/volume", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ volume: masterAudioVolume }),
-  }).catch(() => {});
+  syncVoiceVolumeEverywhere(false);
 }
 
 async function speakLocalWav(clean, marks, speaker = "lily") {
@@ -4861,7 +4909,7 @@ async function speakLocalWav(clean, marks, speaker = "lily") {
 }
 
 function speakNarratorWebSpeech(clean, driveTwin = false) {
-  if (!window.speechSynthesis || !voiceUnlocked) {
+  if (!window.speechSynthesis || !voiceUnlocked || getEffectiveVoiceVolume() <= 0.005) {
     if (driveTwin) return visualLipSyncFallback(clean, [], true);
     return Promise.resolve();
   }
@@ -4872,7 +4920,7 @@ function speakNarratorWebSpeech(clean, driveTwin = false) {
     if (dmVoice) u.voice = dmVoice;
     u.rate = 1.05;
     u.pitch = driveTwin ? 1.02 : 0.9;
-    u.volume = masterAudioVolume;
+    u.volume = clamp(Math.pow(getEffectiveVoiceVolume(), 1.5), 0, 1);
     if (driveTwin) {
       u.onboundary = () => { twinMouthDrive = 0.72 + Math.random() * 0.28; };
     }
@@ -4901,6 +4949,11 @@ async function speakOne(text, speaker = "lily") {
   if (!speaking) mouthDrive = 0;
   if (!twinSpeaking) twinMouthDrive = 0;
   try {
+    if (getEffectiveVoiceVolume() <= 0.005) {
+      if (isThoughtSoliloquy) return;
+      if (effSpeaker === "lily" || isTwinVoice) return await visualLipSyncFallback(clean, marks, isTwinVoice);
+      return;
+    }
     if (voiceUnlocked && localTtsAvailable) {
       try { return await speakLocalWav(clean, isThoughtSoliloquy ? [] : marks, effSpeaker); } catch (e) { console.warn("local /tts fallback:", e); }
     }
@@ -4964,6 +5017,10 @@ function setVoiceChip(_text) {
 }
 
 async function speakKokoro(clean, marks, muteMouth = false) {
+  if (getEffectiveVoiceVolume() <= 0.005) {
+    if (!muteMouth) await visualLipSyncFallback(clean, marks);
+    return;
+  }
   const { rate } = prosody();
   const out = await kokoro.generate(clean, { voice: KOKORO_VOICE, speed: muteMouth ? clamp(rate * 0.94, 0.72, 1.18) : rate });
   const ctx = ensureAudioCtx();
@@ -4971,20 +5028,20 @@ async function speakKokoro(clean, marks, muteMouth = false) {
   buf.copyToChannel(out.audio, 0);
   const src = ctx.createBufferSource();
   src.buffer = buf;
+  activeWavSource = src;
   if (muteMouth) {
     mouthDrive = 0;
     const g = ctx.createGain();
     g.gain.value = 0.84;
     src.connect(g);
-    g.connect(ctx.destination);
+    g.connect(getVoiceMasterGain(ctx));
     await new Promise((resolve) => { src.onended = resolve; src.start(); });
+    if (activeWavSource === src) activeWavSource = null;
     mouthDrive = 0;
     return;
   }
-  const analyser = ctx.createAnalyser();
-  analyser.fftSize = 512;
+  const analyser = getLilyAnalyser(ctx);
   src.connect(analyser);
-  analyser.connect(ctx.destination);
 
   // micro-expression pulses spread across the audio by character position
   const durMs = buf.duration * 1000;
@@ -5005,6 +5062,7 @@ async function speakKokoro(clean, marks, muteMouth = false) {
   })();
 
   await new Promise((resolve) => { src.onended = resolve; src.start(); });
+  if (activeWavSource === src) activeWavSource = null;
   kokoroPlaying = false;
   mouthDrive = 0;
   for (const t of timers) clearTimeout(t);
@@ -5031,7 +5089,7 @@ function visualLipSyncFallback(clean, marks, isTwin = false) {
 }
 
 function speakWebSpeech(clean, marks, muteMouth = false) {
-  if (!window.speechSynthesis || !voiceUnlocked) {
+  if (!window.speechSynthesis || !voiceUnlocked || getEffectiveVoiceVolume() <= 0.005) {
     if (muteMouth) return new Promise((r) => setTimeout(r, Math.min(4200, Math.max(1100, clean.length * 52))));
     return visualLipSyncFallback(clean, marks);
   }
@@ -5069,7 +5127,7 @@ function speakWebSpeech(clean, marks, muteMouth = false) {
       if (voice) u.voice = voice;
       u.rate = muteMouth ? clamp(rate * 0.94, 0.72, 1.18) : rate;
       u.pitch = muteMouth ? clamp(pitch * 0.97, 0.65, 1.45) : pitch;
-      u.volume = clamp((muteMouth ? 0.85 : 1.0) * masterAudioVolume, 0, 1);
+      u.volume = clamp((muteMouth ? 0.85 : 1.0) * Math.pow(getEffectiveVoiceVolume(), 1.5), 0, 1);
       let firedIdx = 0;
       u.onboundary = (e) => {
         if (!muteMouth) {
@@ -6452,6 +6510,8 @@ function setWorkspaceView(view) {
   const sPop = document.getElementById("ht-settings-popup");
   const sClose = document.getElementById("ht-settings-close");
   const sSlider = document.getElementById("ht-master-vol-slider");
+  const sVoiceSlider = document.getElementById("ht-voice-vol-slider");
+  const sVoiceMuteBtn = document.getElementById("ht-voice-mute-btn");
   const sRefBtn = document.getElementById("ht-settings-ref-btn");
   const syncRefInSettings = () => {
     if (sRefBtn) {
@@ -6460,6 +6520,7 @@ function setWorkspaceView(view) {
     }
   };
   applyMasterVolumeEverywhere(masterAudioVolume, false);
+  applyVoiceVolumeOnly(lilyVoiceVolume, false);
   syncRefInSettings();
   const toggleSettings = (open) => {
     if (!sPop || !sBtn) return;
@@ -6481,6 +6542,17 @@ function setWorkspaceView(view) {
   sSlider?.addEventListener("input", (ev) => {
     unlockVoice();
     applyMasterVolumeEverywhere(Number(ev.target.value) / 100, true);
+  });
+  sVoiceSlider?.addEventListener("input", (ev) => {
+    unlockVoice();
+    applyVoiceVolumeOnly(Number(ev.target.value) / 100, true);
+  });
+  sVoiceMuteBtn?.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    unlockVoice();
+    if (lilyVoiceVolume > 0.005) applyVoiceVolumeOnly(0, true);
+    else applyVoiceVolumeOnly(lastNonZeroVoiceVolume || 0.7, true);
   });
   sRefBtn?.addEventListener("click", () => {
     unlockVoice();

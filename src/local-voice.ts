@@ -31,8 +31,9 @@ let hostMasterVolume = 0.45;
 
 export function setHostMasterVolume(vol: number): number {
   const clamped = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 0.45));
+  const prev = hostMasterVolume;
   hostMasterVolume = clamped;
-  if (clamped <= 0.005) {
+  if (clamped <= 0.005 || clamped < prev - 0.12) {
     stopHostSpeech();
   }
   return hostMasterVolume;

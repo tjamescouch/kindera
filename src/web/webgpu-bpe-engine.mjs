@@ -13,6 +13,7 @@
 
 import { SEL2METAL_BPE_WGSL } from "./shaders/sel2metal-bpe-wgsl.mjs";
 import { sanitizeText } from "./bpe.mjs";
+import { FP16_TO_F32_LUT, float16ToFloat32Array, float32ToFloat16Uint16Array } from "./npz.mjs";
 import {
   TopKSparseAutoencoder,
   SAE_CALIBRATION_CORPUS,
@@ -40,6 +41,17 @@ export function layerNormF32(x, offset = 0, dm = x.length) {
 }
 
 export function matVecF32(W, x, rows, cols, out = new Float32Array(rows)) {
+  if (W instanceof Uint16Array) {
+    for (let r = 0; r < rows; r++) {
+      let acc = 0.0;
+      const base = r * cols;
+      for (let c = 0; c < cols; c++) {
+        acc += FP16_TO_F32_LUT[W[base + c]] * x[c];
+      }
+      out[r] = acc;
+    }
+    return out;
+  }
   for (let r = 0; r < rows; r++) {
     let acc = 0.0;
     const base = r * cols;
@@ -71,6 +83,8 @@ export class Sel2MetalWebGpuAccelerator {
     this.selPlan = SEL2METAL_BPE_WGSL[this.planKey] || null;
     this.pipelines = new Map();
     this.weightBuffers = new Map();
+    this.weightIsFp16 = new Map();
+    this.hasFp16Trunk = false;
     this.constBuffers = new Map();
     this.scratchBuffers = new Map();
   }
@@ -81,8 +95,11 @@ export class Sel2MetalWebGpuAccelerator {
     for (const buf of this.scratchBuffers.values()) { try { buf.destroy(); } catch {} }
     try { this.ioVecA?.destroy(); } catch {}
     try { this.ioVecB?.destroy(); } catch {}
+    try { this.universalOutBuf?.destroy(); } catch {}
+    try { this.universalParamBuf?.destroy(); } catch {}
     try { this.readbackBuf?.destroy(); } catch {}
     this.weightBuffers.clear();
+    this.weightIsFp16.clear();
     this.constBuffers.clear();
     this.scratchBuffers.clear();
     this.pipelines.clear();
@@ -121,9 +138,23 @@ export class Sel2MetalWebGpuAccelerator {
   async _initPipelinesAndBuffers(tensors, woFlatByLayer = null, onProgress = null) {
     const { DM, NH, DK, DH, NL, V } = this.spec;
     const HD = NH * DK;
+    this.hasFp16Trunk = Boolean(tensors["ffn0.W1"] instanceof Uint16Array || tensors["attn0.Wq"] instanceof Uint16Array);
+    const putWeight = (key, arr, forceFp16 = false) => {
+      if (arr instanceof Uint16Array) {
+        this.weightBuffers.set(key, this._makeGpuBuffer(arr));
+        this.weightIsFp16.set(key, true);
+      } else if (forceFp16) {
+        const u16 = float32ToFloat16Uint16Array(arr);
+        this.weightBuffers.set(key, this._makeGpuBuffer(u16));
+        this.weightIsFp16.set(key, true);
+      } else {
+        this.weightBuffers.set(key, this._makeGpuBuffer(arr));
+        this.weightIsFp16.set(key, false);
+      }
+    };
 
     // Upload packed per-layer weights (`Wqkv` [3*HD, DM], `Wo_flat` [DM, HD], `W1`, `b1`, `W2`, `b2`) & `out0.Wo`
-    // Yielding between layers keeps 3D VRM rendering & browser window movement smooth even on 1.53 GB (382M) models!
+    // Yielding between layers keeps 3D VRM rendering & browser window movement smooth even on 3.22 GB (1.61B fp16) models!
     for (let b = 0; b < NL; b++) {
       if (typeof onProgress === "function") {
         onProgress(`⏳ Staging WebGPU layer ${b + 1}/${NL}…`);
@@ -131,16 +162,17 @@ export class Sel2MetalWebGpuAccelerator {
       const wq = tensors[`attn${b}.Wq`];
       const wk = tensors[`attn${b}.Wk`];
       const wv = tensors[`attn${b}.Wv`];
-      const wqkv = new Float32Array(3 * HD * DM);
+      const qkvFp16 = (wq instanceof Uint16Array) && (wk instanceof Uint16Array) && (wv instanceof Uint16Array);
+      const wqkv = qkvFp16 ? new Uint16Array(3 * HD * DM) : new Float32Array(3 * HD * DM);
       wqkv.set(wq, 0);
       wqkv.set(wk, HD * DM);
       wqkv.set(wv, 2 * HD * DM);
-      this.weightBuffers.set(`L${b}.Wqkv`, this._makeGpuBuffer(wqkv));
+      putWeight(`L${b}.Wqkv`, wqkv);
 
       let woFlat = woFlatByLayer && woFlatByLayer[b];
       if (!woFlat) {
         const wo = tensors[`attn${b}.Wo`];
-        woFlat = new Float32Array(DM * HD);
+        woFlat = (wo instanceof Uint16Array) ? new Uint16Array(DM * HD) : new Float32Array(DM * HD);
         for (let h = 0; h < NH; h++) {
           for (let m = 0; m < DM; m++) {
             const srcBase = (h * DM + m) * DK;
@@ -151,18 +183,18 @@ export class Sel2MetalWebGpuAccelerator {
           }
         }
       }
-      this.weightBuffers.set(`L${b}.Wo_flat`, this._makeGpuBuffer(woFlat));
-      this.weightBuffers.set(`L${b}.W1`, this._makeGpuBuffer(tensors[`ffn${b}.W1`]));
-      this.weightBuffers.set(`L${b}.b1`, this._makeGpuBuffer(tensors[`ffn${b}.b1`]));
-      this.weightBuffers.set(`L${b}.W2`, this._makeGpuBuffer(tensors[`ffn${b}.W2`]));
-      this.weightBuffers.set(`L${b}.b2`, this._makeGpuBuffer(tensors[`ffn${b}.b2`]));
+      putWeight(`L${b}.Wo_flat`, woFlat, this.hasFp16Trunk);
+      putWeight(`L${b}.W1`, tensors[`ffn${b}.W1`], this.hasFp16Trunk);
+      putWeight(`L${b}.b1`, tensors[`ffn${b}.b1`], false);
+      putWeight(`L${b}.W2`, tensors[`ffn${b}.W2`], this.hasFp16Trunk);
+      putWeight(`L${b}.b2`, tensors[`ffn${b}.b2`], false);
       await yieldToBrowserUi();
     }
-    this.weightBuffers.set("out0.Wo", this._makeGpuBuffer(tensors["out0.Wo"]));
+    putWeight("out0.Wo", tensors["out0.Wo"], this.hasFp16Trunk);
     await yieldToBrowserUi();
 
-    // Compile unmodified `sel2metal emit --target wgsl` shader modules if rung matches!
-    if (this.selPlan) {
+    // Compile unmodified `sel2metal emit --target wgsl` shader modules if rung matches AND weights are f32!
+    if (this.selPlan && !this.hasFp16Trunk) {
       for (const [tgtName, plan] of Object.entries(this.selPlan.targets)) {
         const shaderMod = this.device.createShaderModule({ code: plan.wgsl });
         const compiledKernels = [];
@@ -188,6 +220,60 @@ export class Sel2MetalWebGpuAccelerator {
       }
     }
 
+    // Compile universal parameterized WebGPU WGSL `fp16` (`unpack2x16float`) + `f32` matvec pipelines for 1.61B & custom shapes!
+    const mkUniversalPipe = (isFp16) => {
+      const wgsl = `
+struct Params { rows: u32, cols: u32, mode: u32, pad: u32 };
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var<storage, read> W: array<${isFp16 ? "u32" : "f32"}>;
+@group(0) @binding(2) var<storage, read> x: array<f32>;
+@group(0) @binding(3) var<storage, read> aux: array<f32>;
+@group(0) @binding(4) var<storage, read_write> outVec: array<f32>;
+var<workgroup> wgAcc: array<f32, 64>;
+@compute @workgroup_size(64)
+fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let row = wid.x;
+  let tid = lid.x;
+  var acc: f32 = 0.0;
+  if (row < params.rows) {
+    ${isFp16 ? `
+    let pairs = params.cols >> 1u;
+    let rowBase = row * pairs;
+    var p = tid;
+    loop {
+      if (p >= pairs) { break; }
+      let w2 = unpack2x16float(W[rowBase + p]);
+      let xOff = p << 1u;
+      acc = acc + w2.x * x[xOff] + w2.y * x[xOff + 1u];
+      p = p + 64u;
+    }` : `
+    let rowBase = row * params.cols;
+    var c = tid;
+    loop {
+      if (c >= params.cols) { break; }
+      acc = acc + W[rowBase + c] * x[c];
+      c = c + 64u;
+    }`}
+  }
+  wgAcc[tid] = acc;
+  workgroupBarrier();
+  for (var stride: u32 = 32u; stride > 0u; stride = stride >> 1u) {
+    if (tid < stride) { wgAcc[tid] = wgAcc[tid] + wgAcc[tid + stride]; }
+    workgroupBarrier();
+  }
+  if (tid == 0u && row < params.rows) {
+    var val = wgAcc[0];
+    if (params.mode == 1u) { val = val + aux[row]; }
+    else if (params.mode == 2u) { val = max(0.0, val + aux[row]); }
+    outVec[row] = val;
+  }
+}`;
+      const mod = this.device.createShaderModule({ code: wgsl });
+      return this.device.createComputePipeline({ layout: "auto", compute: { module: mod, entryPoint: "main" } });
+    };
+    this.universalPipeFp16 = mkUniversalPipe(true);
+    this.universalPipeF32 = mkUniversalPipe(false);
+
     // Reusable vector buffers & readback staging buffer
     const maxVec = Math.max(3 * HD, DH, DM, V, 16);
     this.ioVecA = this.device.createBuffer({
@@ -198,22 +284,69 @@ export class Sel2MetalWebGpuAccelerator {
       size: maxVec * 4,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
     });
+    this.universalOutBuf = this.device.createBuffer({
+      size: maxVec * 4,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+    });
+    this.universalParamBuf = this.device.createBuffer({
+      size: 16,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
     this.readbackBuf = this.device.createBuffer({
       size: maxVec * 4,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     });
   }
 
+  async runUniversalMatVec(weightKey, xF32, rows, cols, mode = 0, auxF32OrBuf = null) {
+    const wBuf = this.weightBuffers.get(weightKey);
+    if (!wBuf) return null;
+    const isFp16 = Boolean(this.weightIsFp16.get(weightKey));
+    const pipe = isFp16 ? this.universalPipeFp16 : this.universalPipeF32;
+    this.device.queue.writeBuffer(this.universalParamBuf, 0, new Uint32Array([rows, cols, mode, 0]));
+    this.device.queue.writeBuffer(this.ioVecA, 0, xF32);
+    let auxBuf = this.ioVecB;
+    if (auxF32OrBuf instanceof Float32Array) {
+      this.device.queue.writeBuffer(this.ioVecB, 0, auxF32OrBuf);
+    } else if (auxF32OrBuf) {
+      auxBuf = auxF32OrBuf;
+    }
+    const bg = this.device.createBindGroup({
+      layout: pipe.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: this.universalParamBuf } },
+        { binding: 1, resource: { buffer: wBuf } },
+        { binding: 2, resource: { buffer: this.ioVecA } },
+        { binding: 3, resource: { buffer: auxBuf } },
+        { binding: 4, resource: { buffer: this.universalOutBuf } },
+      ],
+    });
+    const enc = this.device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    pass.setPipeline(pipe);
+    pass.setBindGroup(0, bg);
+    pass.dispatchWorkgroups(Math.max(1, rows));
+    pass.end();
+    enc.copyBufferToBuffer(this.universalOutBuf, 0, this.readbackBuf, 0, rows * 4);
+    this.device.queue.submit([enc.finish()]);
+    await this.readbackBuf.mapAsync(GPUMapMode.READ, 0, rows * 4);
+    const out = new Float32Array(this.readbackBuf.getMappedRange(0, rows * 4)).slice();
+    this.readbackBuf.unmap();
+    return out;
+  }
+
   syncPlasticWeights(tensors, nl) {
-    const w2Key = `ffn${nl - 1}.W2`;
-    const w2Buf = this.weightBuffers.get(`L${nl - 1}.W2`);
-    if (w2Buf && tensors[w2Key]) {
-      this.device.queue.writeBuffer(w2Buf, 0, tensors[w2Key]);
-    }
-    const woBuf = this.weightBuffers.get("out0.Wo");
-    if (woBuf && tensors["out0.Wo"]) {
-      this.device.queue.writeBuffer(woBuf, 0, tensors["out0.Wo"]);
-    }
+    const writeW = (key, arr) => {
+      const buf = this.weightBuffers.get(key);
+      if (!buf || !arr) return;
+      if (this.weightIsFp16.get(key) && !(arr instanceof Uint16Array)) {
+        this.device.queue.writeBuffer(buf, 0, float32ToFloat16Uint16Array(arr));
+      } else {
+        this.device.queue.writeBuffer(buf, 0, arr);
+      }
+    };
+    writeW(`L${nl - 1}.W2`, tensors[`ffn${nl - 1}.W2`]);
+    writeW("out0.Wo", tensors["out0.Wo"]);
   }
 
   syncTensorKeys(tensors, woFlatByLayer, keys) {
@@ -514,7 +647,7 @@ export class KinderaBrowserEngine {
     this.woFlatByLayer = new Array(NL);
     for (let b = 0; b < NL; b++) {
       const wo = this.tensors[`attn${b}.Wo`];
-      const flat = new Float32Array(DM * HD);
+      const flat = (wo instanceof Uint16Array) ? new Uint16Array(DM * HD) : new Float32Array(DM * HD);
       for (let h = 0; h < NH; h++) {
         for (let m = 0; m < DM; m++) {
           const src = (h * DM + m) * DK;
@@ -533,7 +666,7 @@ export class KinderaBrowserEngine {
     for (let b = 0; b < NL; b++) {
       if (typeof onProgress === "function") onProgress(`⏳ Preparing attention layer ${b + 1}/${NL}…`);
       const wo = this.tensors[`attn${b}.Wo`];
-      const flat = new Float32Array(DM * HD);
+      const flat = (wo instanceof Uint16Array) ? new Uint16Array(DM * HD) : new Float32Array(DM * HD);
       for (let h = 0; h < NH; h++) {
         for (let m = 0; m < DM; m++) {
           const src = (h * DM + m) * DK;
@@ -560,9 +693,9 @@ export class KinderaBrowserEngine {
       onProgress,
     });
     if (this.gpu) {
-      this.backendLabel = this.gpu.selPlan
+      this.backendLabel = (this.gpu.selPlan && !this.gpu.hasFp16Trunk)
         ? `sel2metal-wgsl (${this.gpu.adapterName})`
-        : `webgpu-f32 (${this.gpu.adapterName})`;
+        : (this.gpu.hasFp16Trunk ? `webgpu-fp16 (${this.gpu.adapterName})` : `webgpu-f32 (${this.gpu.adapterName})`);
     } else {
       this.backendLabel = "cpu-typedarray-f32";
     }
@@ -598,11 +731,19 @@ export class KinderaBrowserEngine {
     await this.initWebGpu({ onProgress });
     await yieldToBrowserUi();
     const bootProbe = '"You are Lily, you like to play." said James.\n"';
-    this._captureProbe(bootProbe);
+    const bootIds = this.tokenizer.encode(bootProbe);
+    if (this.paramCount >= 400_000_000 && this.gpu) {
+      this.kvCachedIds = [];
+      const lg = await this._stepSingleTokenAsync(bootIds[bootIds.length - 1] || 32, 0);
+      this.kvCachedIds = [];
+      this._captureFastGpuMechSnapshot(lg, 1);
+    } else {
+      this._captureProbe(bootProbe);
+    }
     this._recordContextSnapshot({
       kind: "boot_probe",
       promptStr: bootProbe,
-      ctxIds: this.tokenizer.encode(bootProbe),
+      ctxIds: bootIds,
       outIds: [],
       outputText: "",
       temperature: 0.4,
@@ -613,6 +754,7 @@ export class KinderaBrowserEngine {
   canonicalModelId() {
     const n = this.paramCount;
     if (this.isBootstrap) return "bootstrap-mini-lily";
+    if (n >= 1_200_000_000) return "biggest-lily-1.61b";
     if (n >= 500_000_000) return "biggest-lily-943m";
     if (n >= 300_000_000) return "hyper-lily-382m";
     if (n >= 130_000_000) return "bigger-lily-202m";
@@ -624,6 +766,7 @@ export class KinderaBrowserEngine {
   personaTitle() {
     const n = this.paramCount;
     if (this.isBootstrap) return "Mini-Lily (Drop .npz)";
+    if (n >= 1_200_000_000) return "Biggest-Lily (1.61B)";
     if (n >= 500_000_000) return "Biggest-Lily";
     if (n >= 300_000_000) return "Hyper-Lily";
     if (n >= 130_000_000) return "Bigger-Lily";
@@ -847,9 +990,10 @@ export class KinderaBrowserEngine {
    * WebGPU-accelerated single-token KV-cached step using `sel2metal emit --target wgsl` pipelines!
    */
   async _stepSingleTokenAsync(tokenId, pos) {
-    if (!this.gpu || !this.gpu.selPlan) {
+    if (!this.gpu) {
       return this._stepSingleTokenCpu(tokenId, pos);
     }
+    const useSelPlan = Boolean(this.gpu.selPlan && !this.gpu.hasFp16Trunk);
     const { DM, NH, DK, DH, NL, V, L } = this.spec;
     const HD = NH * DK;
     const invSqrtDk = 1.0 / Math.sqrt(DK);
@@ -864,12 +1008,20 @@ export class KinderaBrowserEngine {
     const attnScores = new Float32Array(pos + 1);
     const attnCtx = new Float32Array(HD);
     let topFfnAct = null;
+    const recordFastMech = this.paramCount >= 400_000_000;
+    const actRows = recordFastMech ? [] : null;
+    const attnRows = recordFastMech ? [] : null;
+    const reluPct = recordFastMech ? [] : null;
+    const nBlocks = 32;
+    const blkSz = Math.max(1, Math.floor(DM / nBlocks));
 
     for (let b = 0; b < NL; b++) {
-      const qkv = await this.gpu.runSel2MetalTarget("qkv_proj", {
-        h_in: h,
-        Wqkv: this.gpu.weightBuffers.get(`L${b}.Wqkv`),
-      }, 3 * HD);
+      const qkv = useSelPlan
+        ? await this.gpu.runSel2MetalTarget("qkv_proj", {
+            h_in: h,
+            Wqkv: this.gpu.weightBuffers.get(`L${b}.Wqkv`),
+          }, 3 * HD)
+        : await this.gpu.runUniversalMatVec(`L${b}.Wqkv`, layerNormF32(h, 0, DM), 3 * HD, DM, 0);
       const q = qkv.subarray(0, HD);
       const k = qkv.subarray(HD, 2 * HD);
       const v = qkv.subarray(2 * HD, 3 * HD);
@@ -879,6 +1031,7 @@ export class KinderaBrowserEngine {
       kCache.set(k, pos * HD);
       vCache.set(v, pos * HD);
 
+      const headSummary = recordFastMech ? new Array(NH).fill(0) : null;
       for (let hIdx = 0; hIdx < NH; hIdx++) {
         const qOff = hIdx * DK;
         let mx = -1e30;
@@ -897,6 +1050,7 @@ export class KinderaBrowserEngine {
           sumExp += e;
         }
         const invSum = 1.0 / sumExp;
+        if (headSummary) headSummary[hIdx] = Number((attnScores[pos] * invSum).toFixed(4));
         for (let d = 0; d < DK; d++) attnCtx[qOff + d] = 0.0;
         for (let j = 0; j <= pos; j++) {
           const p = attnScores[j] * invSum;
@@ -904,44 +1058,97 @@ export class KinderaBrowserEngine {
           for (let d = 0; d < DK; d++) attnCtx[qOff + d] += p * vCache[vOff + d];
         }
       }
+      if (attnRows) attnRows.push(headSummary);
 
-      // Apply Wo residual + FFN via sel2metal WGSL pipelines
-      // Note: `attn_resid` has two vector inputs (`h_in`, `attn_ctx`), so write `attn_ctx` into `ioVecB`
-      this.gpu.device.queue.writeBuffer(this.gpu.ioVecB, 0, attnCtx);
-      h = await this.gpu.runSel2MetalTarget("attn_resid", {
-        h_in: h,
-        attn_ctx: this.gpu.ioVecB,
-        Wo_flat: this.gpu.weightBuffers.get(`L${b}.Wo_flat`),
-      }, DM);
+      if (useSelPlan) {
+        this.gpu.device.queue.writeBuffer(this.gpu.ioVecB, 0, attnCtx);
+        h = await this.gpu.runSel2MetalTarget("attn_resid", {
+          h_in: h,
+          attn_ctx: this.gpu.ioVecB,
+          Wo_flat: this.gpu.weightBuffers.get(`L${b}.Wo_flat`),
+        }, DM);
 
-      const ffnAct = await this.gpu.runSel2MetalTarget("ffn_out", {
-        h_in: h,
-        W1: this.gpu.weightBuffers.get(`L${b}.W1`),
-        b1: this.gpu.weightBuffers.get(`L${b}.b1`),
-      }, DH);
-      if (b === NL - 1) topFfnAct = ffnAct;
+        const ffnAct = await this.gpu.runSel2MetalTarget("ffn_out", {
+          h_in: h,
+          W1: this.gpu.weightBuffers.get(`L${b}.W1`),
+          b1: this.gpu.weightBuffers.get(`L${b}.b1`),
+        }, DH);
+        if (b === NL - 1) topFfnAct = ffnAct;
 
-      this.gpu.device.queue.writeBuffer(this.gpu.ioVecB, 0, ffnAct);
-      h = await this.gpu.runSel2MetalTarget("ffn_resid", {
-        h_in: h,
-        ffn_act: this.gpu.ioVecB,
-        W2: this.gpu.weightBuffers.get(`L${b}.W2`),
-        b2: this.gpu.weightBuffers.get(`L${b}.b2`),
-      }, DM);
+        this.gpu.device.queue.writeBuffer(this.gpu.ioVecB, 0, ffnAct);
+        h = await this.gpu.runSel2MetalTarget("ffn_resid", {
+          h_in: h,
+          ffn_act: this.gpu.ioVecB,
+          W2: this.gpu.weightBuffers.get(`L${b}.W2`),
+          b2: this.gpu.weightBuffers.get(`L${b}.b2`),
+        }, DM);
+      } else {
+        h = await this.gpu.runUniversalMatVec(`L${b}.Wo_flat`, attnCtx, DM, HD, 1, h);
+        const ffnAct = await this.gpu.runUniversalMatVec(
+          `L${b}.W1`,
+          layerNormF32(h, 0, DM),
+          DH,
+          DM,
+          2,
+          this.gpu.weightBuffers.get(`L${b}.b1`),
+        );
+        if (b === NL - 1) topFfnAct = ffnAct;
+        if (reluPct) {
+          let actCnt = 0;
+          for (let i = 0; i < DH; i++) if (ffnAct[i] > 0.0) actCnt++;
+          reluPct.push(Number(((actCnt / DH) * 100.0).toFixed(1)));
+        }
+        const b2 = this.tensors[`ffn${b}.b2`];
+        const hPlusB2 = new Float32Array(DM);
+        for (let i = 0; i < DM; i++) hPlusB2[i] = h[i] + b2[i];
+        h = await this.gpu.runUniversalMatVec(`L${b}.W2`, ffnAct, DM, DH, 1, hPlusB2);
+      }
+
+      if (actRows) {
+        const rowMeans = [];
+        for (let g = 0; g < nBlocks; g++) {
+          let s = 0.0;
+          for (let j = 0; j < blkSz; j++) s += h[g * blkSz + j];
+          rowMeans.push(Number((s / blkSz).toFixed(4)));
+        }
+        actRows.push(rowMeans);
+      }
     }
 
-    this.lastNf = layerNormF32(h, 0, DM);
+    const nf = layerNormF32(h, 0, DM);
+    this.lastNf = nf;
     this.lastFfnAct = topFfnAct;
-    return this.gpu.runSel2MetalTarget("logits_out", {
-      h_in: h,
-      Wo_out: this.gpu.weightBuffers.get("out0.Wo"),
-    }, V);
+    if (recordFastMech) {
+      this._lastGpuFastMech = { actRows, attnRows, reluPct };
+      this.actBuffers[`act${NL - 1}.resid`].data.set(h, 0);
+    }
+    if (useSelPlan) {
+      return this.gpu.runSel2MetalTarget("logits_out", {
+        h_in: h,
+        Wo_out: this.gpu.weightBuffers.get("out0.Wo"),
+      }, V);
+    }
+    return this.gpu.runUniversalMatVec("out0.Wo", nf, V, DM, 0);
+  }
+
+  _captureFastGpuMechSnapshot(logits, seqLen = 1) {
+    const { NL, NH } = this.spec;
+    const fm = this._lastGpuFastMech || {
+      actRows: Array.from({ length: NL }, () => new Array(32).fill(0)),
+      attnRows: Array.from({ length: NL }, () => new Array(NH).fill(1)),
+      reluPct: new Array(NL).fill(12.5),
+    };
+    return this._rebuildMechSnapshot(fm.actRows, fm.attnRows, fm.reluPct, logits, seqLen);
   }
 
   /**
    * Capture full per-layer residual, attention map, FFN ReLU sparsity, and Neural CT `act*` tensors!
    */
   _captureProbe(promptStr) {
+    if (this.paramCount >= 400_000_000 && this.gpu && this.lastNf) {
+      const lg = matVecF32(this.tensors["out0.Wo"], this.lastNf, this.spec.V, this.spec.DM);
+      return this._captureFastGpuMechSnapshot(lg, Math.max(1, this.kvCachedIds.length));
+    }
     const { DM, NH, DK, DH, NL, V, L } = this.spec;
     const HD = NH * DK;
     const invSqrtDk = 1.0 / Math.sqrt(DK);
@@ -1125,7 +1332,11 @@ export class KinderaBrowserEngine {
         let otherSq = 0.0;
         for (const [pk, parr] of Object.entries(this.tensors)) {
           if (pk === "out0.Wo" || pk === this.w2Key) continue;
-          for (let i = 0; i < parr.length; i++) otherSq += parr[i] * parr[i];
+          const isU16 = parr instanceof Uint16Array;
+          for (let i = 0; i < parr.length; i++) {
+            const pv = isU16 ? FP16_TO_F32_LUT[parr[i]] : parr[i];
+            otherSq += pv * pv;
+          }
         }
         this._cachedBaseSqNormExclPlastic = otherSq;
         let aWo = 0.0, aW2 = 0.0;
@@ -1625,11 +1836,11 @@ export class KinderaBrowserEngine {
   /**
    * Generate spoken reply tokens in-browser via incremental KV cache + WebGPU / TypedArray CPU!
    */
-  async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.90, repPenalty = 1.16 } = {}) {
+  async generateReply(messages, { maxNewTokens = 44, temperature = 0.42, topP = 0.90, repPenalty = 1.16, skipCaptureProbe = false } = {}) {
     const L = this.calibratedContextL;
     const capNew = Math.max(12, Math.min(maxNewTokens, Math.floor(L / 3)));
     const { promptStr, evictedText } = this._formatMessages(messages, L, capNew);
-    if (evictedText && this.autoSleepEnabled) {
+    if (evictedText && this.autoSleepEnabled && this.paramCount < 400_000_000) {
       await this.forceSleepConsolidate({ sleep: true, evictedText, reason: "kv_window_slide", flushKv: false });
       this.sleeping = false;
     }
@@ -1645,8 +1856,14 @@ export class KinderaBrowserEngine {
     }
 
     let logits = null;
+    let lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
     for (let pos = matchLen; pos < ctxIds.length; pos++) {
       logits = await this._stepSingleTokenAsync(ctxIds[pos], pos);
+      const nowY = typeof performance !== "undefined" ? performance.now() : Date.now();
+      if (nowY - lastFrameYieldMs >= 10) {
+        await yieldToBrowserUi();
+        lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+      }
     }
     this.kvCachedIds = ctxIds.slice();
 
@@ -1751,6 +1968,11 @@ export class KinderaBrowserEngine {
       logits = await this._stepSingleTokenAsync(nxt, curPos);
       this.kvCachedIds.push(nxt);
       curPos++;
+      const nowStepY = typeof performance !== "undefined" ? performance.now() : Date.now();
+      if (nowStepY - lastFrameYieldMs >= 10) {
+        await yieldToBrowserUi();
+        lastFrameYieldMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+      }
     }
 
     let reply = pieces.join("").trim();
@@ -1763,7 +1985,10 @@ export class KinderaBrowserEngine {
     }
 
     this.lastGenIds = genIds;
-    this._captureProbe(`${promptStr}${reply}"`);
+    const rightPaneHidden = typeof document !== "undefined" && Boolean(document.body?.classList?.contains("right-collapsed"));
+    if (!skipCaptureProbe && (this.paramCount < 50_000_000 || !rightPaneHidden)) {
+      this._captureProbe(`${promptStr}${reply}"`);
+    }
     this._recordContextSnapshot({
       kind: "chat_completions",
       promptStr,
@@ -1816,6 +2041,7 @@ export class KinderaBrowserEngine {
       maxNewTokens: Math.min(24, maxThoughtTokens),
       temperature: 0.16,
       topP: 0.82,
+      skipCaptureProbe: true,
     })).trim();
     const reply = await this.generateReply(baseMsgs, {
       maxNewTokens,
@@ -2025,9 +2251,10 @@ export class KinderaBrowserEngine {
       if (!st || isAct || anc || name === "out0.Wo" || name === this.w2Key) {
         let sum = 0.0, sq = 0.0, dSq = 0.0, mn = Infinity, mx = -Infinity;
         const step = Math.max(1, Math.floor(arr.length / 16384));
+        const isU16 = arr instanceof Uint16Array;
         let cnt = 0;
         for (let i = 0; i < arr.length; i += step) {
-          const v = arr[i];
+          const v = isU16 ? FP16_TO_F32_LUT[arr[i]] : arr[i];
           sum += v; sq += v * v;
           if (anc) { const dv = v - anc[i]; dSq += dv * dv; }
           if (v < mn) mn = v;
@@ -2141,9 +2368,10 @@ export class KinderaBrowserEngine {
       return { data: out, rows: vt, cols };
     }
 
-    const arr = this.tensors[name];
+    const rawArr = this.tensors[name];
     const sh = this.shapes[name];
-    if (!arr || !sh) throw new Error(`Unknown tensor: ${name}`);
+    if (!rawArr || !sh) throw new Error(`Unknown tensor: ${name}`);
+    const arr = rawArr instanceof Uint16Array ? float16ToFloat32Array(rawArr) : rawArr;
 
     let anc = null;
     if (isDw) {
