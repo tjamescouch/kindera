@@ -10,7 +10,7 @@
  *   - All 35 game & corpus modes in Kindera's searchable picker + `1,000+ games/sec` headless `⚡ Zip`.
  */
 
-import { sel_terrain_seeded_js, sel_terrain_js, sel_wx_js, sel_wy_js, sel_wz_js } from "../../files/avatar/sel_ballistics_webgl.js";
+import { sel_terrain_seeded_js, sel_terrain_js, sel_wx_js, sel_wy_js, sel_wz_js } from "./sel_ballistics_webgl.js";
 
 function integratePureSel3dArc(sx, sy, sz, elDeg, azDeg, speed, w0, wz0, swirl, craters = []) {
   const el = (elDeg * Math.PI) / 180;

@@ -84,8 +84,6 @@
     padding: 2px 2px; cursor: pointer; opacity: .88;
   }
   .split-arr:hover { opacity: 1; color: #fde68a; }
-  body.game-open #eye { right: calc(var(--pane-width, 50vw) + 18px); }
-  body.left-collapsed #eye,
   body.left-collapsed #hud { display: none; }
   #zork-pane {
     position: fixed; top: 0; right: 0; width: var(--pane-width, 50vw); height: 100vh;
@@ -753,12 +751,111 @@
     border-radius: 7px; padding: 6px 10px; font: 12px ui-monospace, Menlo, monospace; outline: none;
   }
   #zork-hint:focus { border-color: #2dd4bf; }
-  #eye {
-    position: fixed; right: 14px; bottom: 12px; color: #3f7d7a;
-    font: 12px/1.4 ui-monospace, Menlo, monospace; opacity: .75; letter-spacing: .04em;
-    text-shadow: 0 0 8px #0a1f1e; cursor: pointer; transition: color .3s, opacity .3s;
+  #eye-viewfinder {
+    display: none;
+    position: fixed;
+    width: 164px;
+    height: 164px;
+    left: 24px;
+    top: 86px;
+    z-index: 84;
+    border: 1.5px dashed rgba(94, 234, 212, 0.82);
+    border-radius: 10px;
+    box-shadow: 0 0 0 1px rgba(6, 14, 20, 0.55), 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 0 14px rgba(45, 212, 191, 0.12);
+    pointer-events: none;
+    user-select: none;
+    touch-action: none;
+    transition: border-color 0.18s, box-shadow 0.18s;
   }
-  #eye.seen { color: #6fdccb; opacity: 1; }
+  #eye-viewfinder.eye-active-pulse {
+    border-color: #fde68a;
+    box-shadow: 0 0 0 1px rgba(6, 14, 20, 0.65), 0 0 22px rgba(251, 191, 36, 0.32), inset 0 0 16px rgba(251, 191, 36, 0.16);
+  }
+  #eye-viewfinder.draw-mode {
+    border-style: solid;
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 1px rgba(6, 14, 20, 0.75), 0 10px 28px rgba(0, 0, 0, 0.5), inset 0 0 18px rgba(56, 189, 248, 0.18);
+  }
+  #eye-viewfinder-bar {
+    position: absolute;
+    top: -26px;
+    left: -1.5px;
+    right: -1.5px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 0 5px;
+    border-radius: 7px 7px 5px 5px;
+    background: rgba(8, 16, 24, 0.92);
+    border: 1px solid rgba(94, 234, 212, 0.45);
+    backdrop-filter: blur(8px);
+    color: #ccfbf1;
+    font: 700 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    pointer-events: auto;
+    cursor: move;
+  }
+  .eye-vf-btn {
+    background: rgba(15, 29, 40, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    color: #e2e8f0;
+    border-radius: 4px;
+    padding: 2px 4px;
+    font: 700 9.5px/1 ui-monospace, Menlo, monospace;
+    cursor: pointer;
+  }
+  .eye-vf-btn:hover { border-color: #5eead4; color: #fff; }
+  .eye-vf-btn.active { background: rgba(14, 116, 144, 0.68); border-color: #38bdf8; color: #e0f2fe; }
+  #eye-viewfinder-palette {
+    position: absolute;
+    bottom: -24px;
+    left: 0;
+    display: none;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 6px;
+    border-radius: 6px;
+    background: rgba(8, 16, 24, 0.94);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    pointer-events: auto;
+  }
+  #eye-viewfinder.draw-mode #eye-viewfinder-palette { display: inline-flex; }
+  .eye-swatch {
+    width: 12px; height: 12px; border-radius: 999px; border: 1.5px solid rgba(255,255,255,0.45); cursor: pointer; padding: 0;
+  }
+  .eye-swatch.active { transform: scale(1.22); border-color: #fff; box-shadow: 0 0 6px rgba(255,255,255,0.7); }
+  .eye-vf-edge { position: absolute; pointer-events: auto; cursor: move; }
+  .eye-vf-edge.n { top: -4px; left: 0; right: 0; height: 8px; }
+  .eye-vf-edge.s { bottom: -4px; left: 0; right: 16px; height: 8px; }
+  .eye-vf-edge.w { top: 0; bottom: 0; left: -4px; width: 8px; }
+  .eye-vf-edge.e { top: 0; bottom: 16px; right: -4px; width: 8px; }
+  #eye-viewfinder-resize {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 16px;
+    height: 16px;
+    pointer-events: auto;
+    cursor: nwse-resize;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    color: #5eead4;
+    font: 700 10px/1 ui-monospace, monospace;
+    padding: 1px;
+  }
+  #eye-viewfinder-glass {
+    width: 100%;
+    height: 100%;
+    display: block;
+    border-radius: 8.5px;
+    pointer-events: none;
+  }
+  #eye-viewfinder.draw-mode #eye-viewfinder-glass {
+    pointer-events: auto;
+    cursor: crosshair;
+  }
   #lily-thought-cloud {
     position: fixed;
     top: 66px;
@@ -839,15 +936,15 @@ await window.__KINDERA_BOOT_PROMISE__;
 <div id="ht-tactical-overlay" style="display:none;position:fixed;inset:0;pointer-events:none;z-index:24;font:700 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em">
   <div id="ht-west-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(24,10,12,.86);border:1px solid rgba(248,113,113,.75);color:#fecaca;box-shadow:0 0 14px rgba(220,38,38,.35);white-space:nowrap">⌖ WEST · TWIN 100%</div>
   <div id="ht-east-reticle" style="position:absolute;transform:translate(-50%,-100%);padding:3px 6px;border-radius:4px;background:rgba(10,20,24,.86);border:1px solid rgba(94,234,212,.75);color:#ccfbf1;box-shadow:0 0 14px rgba(20,184,166,.35);white-space:nowrap">⌖ EAST · LILY 100%</div>
-  <div id="ht-gpu-banner" style="position:absolute;left:14px;top:12px;padding:5px 9px;border-radius:6px;background:rgba(12,11,15,.84);border:1px solid rgba(239,68,68,.48);color:#fca5a5;font-size:10px;backdrop-filter:blur(6px)">☢ HAIR TRIGGER · SEL→WebGL2 3D WIND FIELD STANDBY</div>
-  <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:6px 10px;border-radius:7px;background:rgba(10,14,19,.88);border:1px solid rgba(251,191,36,.48);color:#fef3c7;font-size:10px;backdrop-filter:blur(6px);box-shadow:0 6px 20px rgba(0,0,0,.6)">⛏ WEST 120 · 🚀3 · 🛡2 &nbsp;|&nbsp; ⛏ EAST 120 · 🚀3 · 🛡2</div>
-  <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);max-width:min(760px,calc(100vw - 290px));padding:7px 14px;border-radius:9px;background:rgba(10,11,16,.86);border:1px solid rgba(248,113,113,.45);color:#f8fafc;font:600 11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 8px 28px rgba(0,0,0,.72);backdrop-filter:blur(8px);text-align:center">📡 RED HOTLINE · Initializing 360m trans-theatre ballistic radar…</div>
+  <div id="ht-gpu-banner" style="position:absolute;left:104px;top:10px;padding:5px 9px;border-radius:6px;background:rgba(12,11,15,.84);border:1px solid rgba(239,68,68,.48);color:#fca5a5;font-size:10px;backdrop-filter:blur(6px)">☢ HAIR TRIGGER · SEL→WebGL2 3D WIND FIELD STANDBY</div>
+  <div id="ht-economy-hud" style="position:absolute;right:14px;top:12px;padding:6px 10px;border-radius:7px;background:rgba(10,14,19,.88);border:1px solid rgba(251,191,36,.48);color:#fef3c7;font-size:10px;backdrop-filter:blur(6px);box-shadow:0 6px 20px rgba(0,0,0,.6)">WEST ⛏150 · 🚜3 · 🚀3 · 🛡2 &nbsp;|&nbsp; EAST ⛏150 · 🚜3 · 🚀3 · 🛡2</div>
+  <div id="ht-hotline-ticker" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);max-width:min(760px,calc(100vw - 290px));padding:7px 14px;border-radius:9px;background:rgba(10,11,16,.86);border:1px solid rgba(248,113,113,.45);color:#f8fafc;font:600 11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 8px 28px rgba(0,0,0,.72);backdrop-filter:blur(8px);text-align:center">📡 RED HOTLINE · 1.4km continental C&amp;C harvesters &amp; 680m ballistic radar online · Click any 🚜 harvester then click crystals to target!</div>
 </div>
-<div id="lily-retina-hud" title="Drag image or card anywhere to move window" style="display:none;position:fixed;left:12px;bottom:14px;z-index:26;width:262px;padding:7px 8px;border-radius:11px;background:rgba(12,12,16,.90);border:1px solid rgba(239,68,68,.42);box-shadow:0 8px 24px rgba(0,0,0,.68);backdrop-filter:blur(8px);font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0;cursor:grab;user-select:none;touch-action:none">
+<div id="lily-retina-hud" title="Drag image or card anywhere to move window" style="display:none;position:fixed;left:12px;bottom:14px;z-index:26;width:274px;padding:7px 8px;border-radius:11px;background:rgba(12,12,16,.90);border:1px solid rgba(239,68,68,.42);box-shadow:0 8px 24px rgba(0,0,0,.68);backdrop-filter:blur(8px);font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0;cursor:grab;user-select:none;touch-action:none">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:3px">
     <span style="font-weight:700;color:#fca5a5;font-size:10px">⠿ ☢ Hair Trigger</span>
     <div style="display:flex;gap:2px;flex-wrap:wrap;justify-content:flex-end">
-      <button id="ht-hud-mine-btn" type="button" title="Dispatch crawler harvesters to mine +65 volcanic ore" style="background:rgba(6,95,70,.5);border:1px solid rgba(52,211,153,.65);color:#d1fae5;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">⛏</button>
+      <button id="ht-hud-mine-btn" type="button" title="Build new tracked C&amp;C Ore Harvester at East Refinery (-75 ore -> +1 autonomous mining truck!)" style="background:rgba(6,95,70,.5);border:1px solid rgba(52,211,153,.65);color:#d1fae5;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🚜+Harv</button>
       <button id="ht-hud-ammo-btn" type="button" title="Forge +2 ballistic warheads &amp; +1 ABM (-60 ore)" style="background:rgba(153,27,27,.5);border:1px solid rgba(248,113,113,.68);color:#fee2e2;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏭</button>
       <button id="ht-hud-abm-btn" type="button" title="Launch Mid-Air ABM Missile Defense Interceptor!" style="background:rgba(8,145,178,.42);border:1px solid rgba(34,211,238,.68);color:#cffafe;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🛡 ABM</button>
       <button id="ht-hud-build-btn" type="button" title="Build civilian city district (-50 ore -> +2 ore/turn)" style="background:rgba(180,83,9,.42);border:1px solid rgba(251,191,36,.58);color:#fef3c7;border-radius:5px;padding:1px 4px;font:700 9px ui-monospace,Menlo,monospace;cursor:pointer">🏗 City</button>
@@ -885,7 +982,7 @@ await window.__KINDERA_BOOT_PROMISE__;
 <aside id="zork-pane">
   <div id="workspace-tier">
     <div class="ws-tier-left">
-      <span class="kindera-brand-pill" title="Kindera — Selection Calculus WebGPU Transformer Engine" style="display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 3px;margin-right:2px;border-radius:6px;background:rgba(12,20,29,0.85);border:1px solid rgba(148,163,184,0.22);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.10em;color:#e2e8f0;user-select:none">
+      <span class="kindera-brand-pill" title="Kindera — Mechanistic Interpretability & Embodied Neural Engine" style="display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 3px;margin-right:2px;border-radius:6px;background:rgba(12,20,29,0.85);border:1px solid rgba(148,163,184,0.22);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.10em;color:#e2e8f0;user-select:none">
         <img src="./logo.png" width="18" height="18" alt="Kindera" style="border-radius:4px;flex-shrink:0" />
         <span>KINDERA</span>
       </span>
@@ -1248,14 +1345,38 @@ await window.__KINDERA_BOOT_PROMISE__;
     <button class="z-btn" id="z-send">Send</button>
   </div>
 </aside>
-<div id="eye" title="drop or paste an image — the only thing she can see">◉ eye</div>
+<div id="eye-viewfinder" title="Lily's Screen-Capture Eye — drag anywhere on screen so she sees what's underneath, click 🪞 for mirror default, ✏️ to draw on glass, or drop an image!">
+  <div id="eye-viewfinder-bar">
+    <span id="eye-viewfinder-lbl" style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">⠿ 👁 <span id="eye-vf-mode-txt">Mirror</span></span>
+    <div style="display:inline-flex;align-items:center;gap:3px;flex-shrink:0">
+      <button type="button" class="eye-vf-btn active" id="eye-vf-mirror-btn" title="Snap back to Mirror over Lily (default)">🪞</button>
+      <button type="button" class="eye-vf-btn" id="eye-vf-draw-btn" title="Toggle freehand drawing scratchpad right on her eye glass">✏️</button>
+      <button type="button" class="eye-vf-btn" id="eye-vf-img-btn" title="Drop, paste, or pick an image for her eye">📁</button>
+      <canvas id="eye-viewfinder-pip" width="32" height="32" title="Live 96×96 retinal feed projected into Layer-0 vision0.Wv" style="width:18px;height:18px;border-radius:3px;border:1px solid rgba(94,234,212,0.6);background:#050a0f"></canvas>
+    </div>
+  </div>
+  <canvas id="eye-viewfinder-glass" width="164" height="164"></canvas>
+  <div class="eye-vf-edge n"></div>
+  <div class="eye-vf-edge s"></div>
+  <div class="eye-vf-edge w"></div>
+  <div class="eye-vf-edge e"></div>
+  <div id="eye-viewfinder-resize" title="Drag corner to resize Lily's screen-capture eye">◢</div>
+  <div id="eye-viewfinder-palette">
+    <button type="button" class="eye-swatch active" data-eyecol="#38bdf8" style="background:#38bdf8" title="Cyan ink"></button>
+    <button type="button" class="eye-swatch" data-eyecol="#f87171" style="background:#f87171" title="Coral red ink"></button>
+    <button type="button" class="eye-swatch" data-eyecol="#34d399" style="background:#34d399" title="Emerald green ink"></button>
+    <button type="button" class="eye-swatch" data-eyecol="#fbbf24" style="background:#fbbf24" title="Amber gold ink"></button>
+    <button type="button" class="eye-swatch" data-eyecol="#f8fafc" style="background:#f8fafc" title="White ink"></button>
+    <button type="button" class="eye-vf-btn" id="eye-vf-clear-btn" title="Clear drawings &amp; dropped image">✕</button>
+  </div>
+</div>
 <input id="eye-file" type="file" accept="image/*" style="display:none">
 <script type="module">
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
-import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "./sel_ballistics_webgl.js";
+import { SelWebGLBallisticsEngine, SEL_GLSL_COMMON, sel_terrain_seeded_js, sel_terrain_js, sel_water_js, sel_wx_js, sel_wy_js, sel_wz_js } from "./sel_ballistics_webgl.js";
 
 // --- URL Query Routing (`?g=ht` or `?game=<mode>&s=<0..1>&v=brain`) & Tensor-First Default ---
 const _bootSearch = new URLSearchParams(window.location.search);
@@ -1282,12 +1403,13 @@ const GAME_SHORT_ALIASES = {
   mp: "math_puzzle",
 };
 const _rawGameQ = (_bootSearch.get("g") || _bootSearch.get("game") || "").trim().toLowerCase();
-const BOOT_GAME_PARAM = GAME_SHORT_ALIASES[_rawGameQ] || _rawGameQ;
+const BOOT_GAME_PARAM = GAME_SHORT_ALIASES[_rawGameQ] || _rawGameQ || "hair_trigger";
 const BOOT_SPLIT_PARAM = _bootSearch.get("s") ?? _bootSearch.get("split");
 const _rawViewQ = (_bootSearch.get("v") || _bootSearch.get("view") || "").trim().toLowerCase();
 const BOOT_VIEW_PARAM = (_rawViewQ === "brain" || _rawViewQ === "tensors" || _rawViewQ === "ct") ? "scanner" : _rawViewQ;
-const BOOT_TENSOR_DEFAULT = !BOOT_GAME_PARAM; // Bare `/` opens 100% full-screen Neural CT Tensors (zero avatar)!
+const BOOT_TENSOR_DEFAULT = _rawViewQ === "scanner" || _rawViewQ === "tensors" || _rawViewQ === "ct"; // Standalone Hair Trigger boots full-screen into the 3D island by default!
 let bootTensorLockActive = BOOT_TENSOR_DEFAULT;
+let currentMode = BOOT_GAME_PARAM || "chat";
 
 // --- scene ---------------------------------------------------------------
 const scene = new THREE.Scene();
@@ -1324,7 +1446,7 @@ function syncRendererViewport() {
   camera.updateProjectionMatrix();
   renderer.setSize(Math.max(1, w), innerHeight);
 }
-const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.08, 4200);
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.15, 18000);
 camera.position.set(0, 0, 4.2); // frames the built-in face; reframed to 85mm portrait FOV when VRM loads
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -2481,8 +2603,8 @@ let htCurrentTurnPlayer = "sam";
 let htCamGoalPos = new THREE.Vector3(0, 48, 152);
 let htCamGoalTarget = new THREE.Vector3(0, 15, -12);
 let htLastImpactPt = null;
-const HT_GRID_N = 224;
-const HT_WORLD_SPAN = 540.0; // Full colossal 400m x 360m mountain island + outer submarine continental shelf!
+const HT_GRID_N = 288;
+const HT_WORLD_SPAN = 1800.0; // Full colossal 1,400m x 1,200m (1.4 km) continental island + outer submarine shelf!
 let hmAbmState = {
   armedEast: true,
   armedWest: true,
@@ -2495,19 +2617,240 @@ let hmAbmState = {
   interceptAtT: 0.64,
   interceptCount: 0,
 };
-const HT_AVATAR_TINY_SCALE = 0.08; // 0.12m micro-human specks against 74m colossal peaks & 176m inter-theatre range (>580:1 scale!)
+const HT_AVATAR_TINY_SCALE = 0.08; // Micro-human leaders against 128m peaks & 680m trans-continental range!
 let hmWorldAgentTarget = {
-  lily: { x: 88.0, y: 15.2, z: 0.0, yaw: -Math.PI * 0.5 },
-  twin: { x: -88.0, y: 15.0, z: 0.0, yaw: Math.PI * 0.5 },
+  lily: { x: 340.0, y: 22.0, z: 0.0, yaw: -Math.PI * 0.5 },
+  twin: { x: -340.0, y: 21.5, z: 0.0, yaw: Math.PI * 0.5 },
   lilyHp: 100,
   twinHp: 100,
+  lilyResources: 150,
+  twinResources: 150,
+  lilyAmmo: 3,
+  twinAmmo: 3,
+  lilyAbmAmmo: 2,
+  twinAbmAmmo: 2,
+  lilyHarvesters: 3,
+  twinHarvesters: 3,
   sittingDuck: 0,
 };
+let htSelectedHarvester = null;
+let htRefineries = { west: null, east: null };
 let lilyWalkCycle = 0, twinWalkCycle = 0;
+let htTerrainParams = {
+  seed: Math.floor(10000 + Math.random() * 89999),
+  c0: Number((0.84 + Math.random() * 0.42).toFixed(3)),
+  c1: Number((0.82 + Math.random() * 0.44).toFixed(3)),
+  c2: Number(((Math.random() - 0.5) * 32.0).toFixed(2)),
+};
 
-// Exact 1:1 deterministic 360m x 360m trans-theatre mountain formula compiled directly from sel/hair_trigger_ballistics.sel!
+function syncHairTriggerEconomyHud() {
+  const econHud = document.getElementById("ht-economy-hud");
+  if (!econHud) return;
+  const wHarv = Array.isArray(window._htHarvesters)
+    ? window._htHarvesters.filter((h) => h.side === "west" && h.alive).length
+    : (hmWorldAgentTarget.twinHarvesters ?? 3);
+  const eHarv = Array.isArray(window._htHarvesters)
+    ? window._htHarvesters.filter((h) => h.side === "east" && h.alive).length
+    : (hmWorldAgentTarget.lilyHarvesters ?? 3);
+  hmWorldAgentTarget.twinHarvesters = wHarv;
+  hmWorldAgentTarget.lilyHarvesters = eHarv;
+  econHud.textContent =
+    `WEST ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 150)} · 🚜${wHarv} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3} · 🛡${hmWorldAgentTarget.twinAbmAmmo ?? 2}  |  ` +
+    `EAST ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 150)} · 🚜${eHarv} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3} · 🛡${hmWorldAgentTarget.lilyAbmAmmo ?? 2}`;
+}
+
+function createCnCRefineryMesh(side) {
+  const isWest = side === "west";
+  const accent = isWest ? 0xf59e0b : 0x10b981;
+  const rx = isWest ? -296.0 : 296.0;
+  const rz = isWest ? -22.0 : 22.0;
+  const ry = evalHairTriggerMeters(rx, rz);
+  const grp = new THREE.Group();
+  grp.position.set(rx, ry, rz);
+
+  const hall = new THREE.Mesh(
+    new THREE.BoxGeometry(11.5, 5.2, 8.8),
+    new THREE.MeshStandardMaterial({ color: isWest ? 0x352924 : 0x1e3330, roughness: 0.72, metalness: 0.35 })
+  );
+  hall.position.y = 2.4;
+  grp.add(hall);
+
+  const furnace = new THREE.Mesh(
+    new THREE.BoxGeometry(4.4, 3.2, 5.4),
+    new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.62, roughness: 0.35, metalness: 0.45 })
+  );
+  furnace.position.set(isWest ? 3.8 : -3.8, 1.8, 0);
+  grp.add(furnace);
+
+  for (const sz of [-2.4, 2.4]) {
+    const stack = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.68, 0.92, 9.2, 10),
+      new THREE.MeshStandardMaterial({ color: 0x262930, roughness: 0.8, metalness: 0.4 })
+    );
+    stack.position.set(isWest ? -2.8 : 2.8, 5.6, sz);
+    grp.add(stack);
+    const beacon = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 8, 8),
+      new THREE.MeshBasicMaterial({ color: accent, fog: false })
+    );
+    beacon.position.set(isWest ? -2.8 : 2.8, 10.3, sz);
+    grp.add(beacon);
+  }
+
+  const dock = new THREE.Mesh(
+    new THREE.BoxGeometry(6.8, 0.45, 6.2),
+    new THREE.MeshStandardMaterial({ color: 0x1b222c, emissive: accent, emissiveIntensity: 0.24, roughness: 0.85 })
+  );
+  const dockOffX = isWest ? 8.2 : -8.2;
+  dock.position.set(dockOffX, 0.22, 0);
+  grp.add(dock);
+
+  return { side, group: grp, x: rx, z: rz, dockX: rx + dockOffX, dockZ: rz };
+}
+
+function createCnCHarvesterVehicle(side, idx) {
+  const isWest = side === "west";
+  const bodyHex = isWest ? 0x9a3412 : 0x065f46;
+  const trimHex = isWest ? 0xfbbf24 : 0x34d399;
+  const grp = new THREE.Group();
+
+  const treadGeo = new THREE.BoxGeometry(4.4, 1.05, 0.78);
+  const treadMat = new THREE.MeshStandardMaterial({ color: 0x17191e, roughness: 0.92, metalness: 0.35 });
+  const treadL = new THREE.Mesh(treadGeo, treadMat);
+  treadL.position.set(0, 0.52, -1.28);
+  const treadR = new THREE.Mesh(treadGeo, treadMat);
+  treadR.position.set(0, 0.52, 1.28);
+  grp.add(treadL, treadR);
+
+  const chassis = new THREE.Mesh(
+    new THREE.BoxGeometry(3.9, 1.15, 2.05),
+    new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.58, metalness: 0.42 })
+  );
+  chassis.position.set(0, 1.12, 0);
+  grp.add(chassis);
+
+  const cab = new THREE.Mesh(
+    new THREE.BoxGeometry(1.55, 1.05, 1.75),
+    new THREE.MeshStandardMaterial({ color: isWest ? 0x7c2d12 : 0x0f766e, roughness: 0.48, metalness: 0.45 })
+  );
+  cab.position.set(0.95, 1.95, 0);
+  grp.add(cab);
+
+  const visor = new THREE.Mesh(
+    new THREE.BoxGeometry(0.45, 0.48, 1.52),
+    new THREE.MeshBasicMaterial({ color: isWest ? 0xfef08a : 0x67e8f9, fog: false })
+  );
+  visor.position.set(1.56, 2.02, 0);
+  grp.add(visor);
+
+  const auger = new THREE.Mesh(
+    new THREE.ConeGeometry(0.72, 1.65, 7),
+    new THREE.MeshStandardMaterial({ color: 0x94a3b8, emissive: trimHex, emissiveIntensity: 0.25, roughness: 0.3, metalness: 0.78 })
+  );
+  auger.rotation.z = -Math.PI * 0.5;
+  auger.position.set(2.55, 0.92, 0);
+  grp.add(auger);
+
+  const hopperBed = new THREE.Mesh(
+    new THREE.BoxGeometry(2.05, 0.95, 1.88),
+    new THREE.MeshStandardMaterial({ color: 0x222730, roughness: 0.75, metalness: 0.35 })
+  );
+  hopperBed.position.set(-0.92, 1.85, 0);
+  grp.add(hopperBed);
+
+  const cargoMat = new THREE.MeshStandardMaterial({
+    color: trimHex,
+    emissive: trimHex,
+    emissiveIntensity: 0.85,
+    roughness: 0.22,
+    metalness: 0.5,
+    flatShading: true,
+  });
+  const cargoMesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.88, 0), cargoMat);
+  cargoMesh.position.set(-0.92, 2.38, 0);
+  cargoMesh.scale.set(0.01, 0.01, 0.01);
+  cargoMesh.visible = false;
+  grp.add(cargoMesh);
+
+  const selRingGeo = new THREE.RingGeometry(2.6, 3.05, 28);
+  selRingGeo.rotateX(-Math.PI * 0.5);
+  const selRing = new THREE.Mesh(
+    selRingGeo,
+    new THREE.MeshBasicMaterial({ color: 0x4ade80, side: THREE.DoubleSide, transparent: true, opacity: 0.92, fog: false })
+  );
+  selRing.position.y = 0.22;
+  selRing.visible = false;
+  grp.add(selRing);
+
+  const beamGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)]);
+  const beamLine = new THREE.Line(
+    beamGeo,
+    new THREE.LineBasicMaterial({ color: trimHex, transparent: true, opacity: 0.9, fog: false })
+  );
+  beamLine.visible = false;
+
+  const ref = htRefineries[side];
+  const sx = (ref ? ref.dockX : (isWest ? -288 : 288)) + (isWest ? 5 : -5);
+  const sz = (ref ? ref.dockZ : 0) + (idx - 1) * 8.5;
+  const sy = evalHairTriggerMeters(sx, sz);
+  grp.position.set(sx, sy, sz);
+  grp.rotation.y = isWest ? 0 : Math.PI;
+  grp.userData.harvesterRef = null;
+
+  const hv = {
+    id: `${side}_harv_${idx}_${Math.floor(Math.random() * 9999)}`,
+    side,
+    idx,
+    group: grp,
+    auger,
+    hopperBed,
+    cargoMesh,
+    cargoMat,
+    selRing,
+    beamLine,
+    alive: true,
+    state: "TO_FIELD", // TO_FIELD -> MINING -> TO_REFINERY -> UNLOADING
+    cargo: 0,
+    maxCargo: 50,
+    unloadTimer: 0,
+    targetNode: null,
+    speed: 18.5 + (idx % 3) * 1.4,
+  };
+  grp.traverse((child) => { child.userData.harvester = hv; });
+  return hv;
+}
+
+// Seeded & constant-randomized 400m x 360m mountain landmass compiled directly from sel/hair_trigger_ballistics.sel!
 function evalHairTriggerMeters(xm, zm) {
-  return sel_terrain_js(xm, zm);
+  return sel_terrain_seeded_js(xm, zm, htTerrainParams.seed, htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2);
+}
+
+function rebuildSeededHairTriggerTerrain(cratersList = []) {
+  if (!hmTerrainMesh || !hmBaseHeights) return;
+  const pos = hmTerrainMesh.geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    hmBaseHeights[i] = evalHairTriggerMeters(pos.getX(i), pos.getZ(i));
+  }
+  for (const side of ["west", "east"]) {
+    for (const b of (hmCityState[side] || [])) {
+      const gy = evalHairTriggerMeters(b.x, b.z);
+      b.mesh.position.y = gy;
+    }
+    if (htRefineries[side]?.group) {
+      htRefineries[side].group.position.y = evalHairTriggerMeters(htRefineries[side].x, htRefineries[side].z);
+    }
+  }
+  if (hmOceanUniforms) {
+    hmOceanUniforms.u_seed.value = htTerrainParams.seed;
+    hmOceanUniforms.u_tconsts.value.set(htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2);
+  }
+  if (Array.isArray(window._htResourceNodes)) {
+    for (const rn of window._htResourceNodes) {
+      rn.baseY = evalHairTriggerMeters(rn.x, rn.z) + 0.9;
+      rn.mesh.position.y = rn.baseY;
+    }
+  }
+  deformHairTriggerMeshWithCraters(cratersList);
 }
 
 // Compiled SEL 3D wind vector field W(x, y, z) evaluated directly from sel/hair_trigger_ballistics.sel!
@@ -2740,33 +3083,32 @@ function ensureHeightMap3DRoomMounted() {
   hmRoomGroup = new THREE.Group();
   hmRoomGroup.visible = false; // Strictly hidden in Direct Chat so Lily NEVER sits in a cloud!
 
-  // 1. Vast 2,200m Colossal Horizon Bruised-Ash & Rust-Horizon Sky Dome
-  const skyGeo = new THREE.SphereGeometry(2200, 56, 36);
+  // 1. Vast 6,800m Continental Horizon Bruised-Ash & Rust-Horizon Sky Dome
+  const skyGeo = new THREE.SphereGeometry(6800, 56, 36);
   const skyPos = skyGeo.attributes.position;
   const skyCols = new Float32Array(skyPos.count * 3);
   for (let i = 0; i < skyPos.count; i++) {
     const vx = skyPos.getX(i), vy = skyPos.getY(i), vz = skyPos.getZ(i);
-    const yn = clamp((vy / 2200) * 1.45 + 0.08, 0, 1);
+    const yn = clamp((vy / 6800) * 1.45 + 0.08, 0, 1);
     const horizonBand = Math.exp(-Math.pow(Math.max(0, yn) * 5.2, 2.0));
-    const westGlow = clamp((-vx / 2200) * 0.5 + (-vz / 2200) * 0.5, 0, 1) * horizonBand;
-    // Ash-obsidian zenith -> lead storm mid-sky -> bruised blood-rust warzone horizon
-    skyCols[i * 3]     = lerp(0.16, 0.018, yn) + westGlow * 0.22;
-    skyCols[i * 3 + 1] = lerp(0.085, 0.022, yn) + westGlow * 0.045;
-    skyCols[i * 3 + 2] = lerp(0.095, 0.038, yn) + westGlow * 0.02;
+    const westGlow = clamp((-vx / 6800) * 0.5 + (-vz / 6800) * 0.5, 0, 1) * horizonBand;
+    skyCols[i * 3]     = lerp(0.18, 0.022, yn) + westGlow * 0.22;
+    skyCols[i * 3 + 1] = lerp(0.095, 0.028, yn) + westGlow * 0.05;
+    skyCols[i * 3 + 2] = lerp(0.11, 0.048, yn) + westGlow * 0.025;
   }
   skyGeo.setAttribute("color", new THREE.BufferAttribute(skyCols, 3));
   const skyDome = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, depthWrite: false, fog: false }));
   hmRoomGroup.add(skyDome);
 
-  // Dedicated wide-area directional warzone lighting for the 260m mountain massifs
-  const valleySun = new THREE.DirectionalLight(0xff8c61, 1.65);
-  valleySun.position.set(-95, 78, -55);
+  // Dedicated wide-area directional lighting across the 1,400m x 1,200m continental landmass
+  const valleySun = new THREE.DirectionalLight(0xff966b, 1.85);
+  valleySun.position.set(-380, 260, -210);
   hmRoomGroup.add(valleySun);
-  const coldFill = new THREE.DirectionalLight(0x526b8a, 0.85);
-  coldFill.position.set(80, 65, 90);
+  const coldFill = new THREE.DirectionalLight(0x6382a8, 1.05);
+  coldFill.position.set(320, 220, 340);
   hmRoomGroup.add(coldFill);
 
-  // 2. Colossal 260m x 260m High-Resolution Jagged Mountain Range (192 x 192 = 72,962 triangles, 68m peaks!)
+  // 2. Colossal 1,800m x 1,800m Continental Volcanic Range (288 x 288 = 164,738 triangles, 128m peaks!)
   const geo = new THREE.PlaneGeometry(HT_WORLD_SPAN, HT_WORLD_SPAN, HT_GRID_N - 1, HT_GRID_N - 1);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -2792,12 +3134,14 @@ function ensureHeightMap3DRoomMounted() {
   hmTerrainMesh.receiveShadow = true;
   hmRoomGroup.add(hmTerrainMesh);
 
-  // 2b. Vast 2,600m x 2,600m Lowered (-6.5m) Pure-SEL Wind-Driven Ocean Surrounding the Colossal Mountain Island!
-  const oceanGeo = new THREE.PlaneGeometry(2600.0, 2600.0, 256, 256);
+  // 2b. Vast 8,400m x 8,400m Lowered (-8.5m) Pure-SEL Wind-Driven Ocean Surrounding the 1.4km Continent!
+  const oceanGeo = new THREE.PlaneGeometry(8400.0, 8400.0, 260, 260);
   oceanGeo.rotateX(-Math.PI / 2);
   hmOceanUniforms = {
     u_time: { value: 0.0 },
     u_wind: { value: new THREE.Vector2(hmWindParams[0], hmWindParams[1]) },
+    u_seed: { value: htTerrainParams.seed },
+    u_tconsts: { value: new THREE.Vector3(htTerrainParams.c0, htTerrainParams.c1, htTerrainParams.c2) },
   };
   const selFnBody = SEL_GLSL_COMMON.replace(/^#version 300 es\s*/m, "").replace(/^precision highp float;\s*/m, "");
   const oceanMat = new THREE.ShaderMaterial({
@@ -2808,6 +3152,8 @@ function ensureHeightMap3DRoomMounted() {
     vertexShader: `
       uniform float u_time;
       uniform vec2 u_wind;
+      uniform float u_seed;
+      uniform vec3 u_tconsts;
       out vec3 v_worldPos;
       out float v_waveH;
       out float v_landH;
@@ -2815,7 +3161,7 @@ function ensureHeightMap3DRoomMounted() {
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         float wh = sel_water(wp.x, wp.z, u_time, u_wind.x, u_wind.y);
-        float lh = sel_terrain(wp.x, wp.z);
+        float lh = sel_terrain_seeded(wp.x, wp.z, u_seed, u_tconsts.x, u_tconsts.y, u_tconsts.z);
         wp.y = wh;
         v_worldPos = wp.xyz;
         v_waveH = wp.y;
@@ -2833,7 +3179,7 @@ function ensureHeightMap3DRoomMounted() {
       ${selFnBody}
       void main() {
         if (v_landH > v_waveH + 0.15) discard;
-        float eps = 0.75;
+        float eps = 1.2;
         float hL = sel_water(v_worldPos.x - eps, v_worldPos.z, u_time, u_wind.x, u_wind.y);
         float hR = sel_water(v_worldPos.x + eps, v_worldPos.z, u_time, u_wind.x, u_wind.y);
         float hD = sel_water(v_worldPos.x, v_worldPos.z - eps, u_time, u_wind.x, u_wind.y);
@@ -2841,72 +3187,71 @@ function ensureHeightMap3DRoomMounted() {
         vec3 nrm = normalize(vec3(hL - hR, 2.0 * eps, hD - hU));
         vec3 viewDir = normalize(cameraPosition - v_worldPos);
         float fresnel = pow(1.0 - max(0.0, dot(nrm, viewDir)), 3.2);
-        float depthM = clamp((v_waveH - v_landH) / 11.0, 0.0, 1.0);
-        vec3 shallowCol = vec3(0.055, 0.155, 0.19);
-        vec3 deepCol = vec3(0.012, 0.032, 0.054);
-        vec3 skyReflect = vec3(0.24, 0.115, 0.11);
+        float depthM = clamp((v_waveH - v_landH) / 16.0, 0.0, 1.0);
+        vec3 shallowCol = vec3(0.055, 0.165, 0.205);
+        vec3 deepCol = vec3(0.012, 0.032, 0.058);
+        vec3 skyReflect = vec3(0.24, 0.12, 0.115);
         vec3 col = mix(shallowCol, deepCol, depthM);
         col = mix(col, skyReflect, clamp(fresnel * 0.72, 0.0, 0.78));
         vec3 sunDir = normalize(vec3(-0.68, 0.52, -0.42));
         float spec = pow(max(0.0, dot(reflect(-sunDir, nrm), viewDir)), 42.0);
         col += vec3(0.85, 0.44, 0.28) * spec * 0.55;
         float shoreDepth = abs(v_waveH - v_landH);
-        float surfWave = 0.5 + 0.5 * sin(shoreDepth * 4.8 - u_time * 3.2 + v_worldPos.x * 0.09);
-        float shoreFoam = smoothstep(1.75, 0.08, shoreDepth) * (0.45 + 0.55 * surfWave);
-        float crestFoam = smoothstep(-5.85, -5.35, v_waveH) * 0.26;
-        col = mix(col, vec3(0.78, 0.82, 0.86), clamp(shoreFoam + crestFoam, 0.0, 0.86));
-        float distFog = 1.0 - exp(-pow(length(cameraPosition - v_worldPos) * 0.0011, 2.0));
+        float surfWave = 0.5 + 0.5 * sin(shoreDepth * 3.4 - u_time * 3.0 + v_worldPos.x * 0.04);
+        float shoreFoam = smoothstep(2.4, 0.10, shoreDepth) * (0.45 + 0.55 * surfWave);
+        float crestFoam = smoothstep(-7.75, -7.25, v_waveH) * 0.26;
+        col = mix(col, vec3(0.78, 0.83, 0.87), clamp(shoreFoam + crestFoam, 0.0, 0.86));
+        float distFog = 1.0 - exp(-pow(length(cameraPosition - v_worldPos) * 0.00032, 2.0));
         col = mix(col, vec3(0.067, 0.071, 0.094), clamp(distFog, 0.0, 0.90));
-        outColor = vec4(col, mix(0.80, 0.97, depthM));
+        outColor = vec4(col, mix(0.82, 0.97, depthM));
       }
     `,
   });
   hmOceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
   hmRoomGroup.add(hmOceanMesh);
 
-  // 2c. Living Civilian Cities Around West Leader (Twin) & East Leader (Lily) — Built in Peace, Ruined by War!
+  // 2c. Sprawling Civilian Metropolises Around West Leader (-340m) & East Leader (+340m)
   const makeCitySlots = (side, centerX) => {
     const arr = [];
-    for (let idx = 0; idx < 24; idx++) {
-      const ring = Math.floor(idx / 8);
-      const ang = ((idx % 8) / 8) * Math.PI * 2 + ring * 0.39;
-      const rad = 4.2 + ring * 4.6 + ((idx * 7) % 3) * 0.9;
-      const bx = centerX + Math.cos(ang) * rad * 0.82;
-      const bz = Math.sin(ang) * rad * 1.25;
+    for (let idx = 0; idx < 28; idx++) {
+      const ring = Math.floor(idx / 9);
+      const ang = ((idx % 9) / 9) * Math.PI * 2 + ring * 0.41;
+      const rad = 11.0 + ring * 12.5 + ((idx * 7) % 3) * 2.2;
+      const bx = centerX + Math.cos(ang) * rad * 0.9;
+      const bz = Math.sin(ang) * rad * 1.35;
       const by = evalHairTriggerMeters(bx, bz);
-      const bw = 1.25 + ((idx * 5) % 4) * 0.38;
-      const bd = 1.25 + ((idx * 3) % 4) * 0.36;
-      const bh = 2.4 + ((idx * 11) % 6) * 0.95;
+      const bw = 2.4 + ((idx * 5) % 4) * 0.85;
+      const bd = 2.4 + ((idx * 3) % 4) * 0.80;
+      const bh = 4.6 + ((idx * 11) % 6) * 2.1;
       const bGeo = new THREE.BoxGeometry(bw, bh, bd);
-      bGeo.translate(0, bh * 0.5 - 0.35, 0);
+      bGeo.translate(0, bh * 0.5 - 0.45, 0);
       const bMat = new THREE.MeshStandardMaterial({
         color: side === "west" ? 0x2c303a : 0x28343b,
         emissive: side === "west" ? 0x6b3e16 : 0x1e5c54,
-        emissiveIntensity: 0.52,
+        emissiveIntensity: 0.55,
         roughness: 0.78,
         metalness: 0.18,
       });
       const bMesh = new THREE.Mesh(bGeo, bMat);
       bMesh.position.set(bx, by, bz);
-      bMesh.visible = idx < 12;
-      // Glowing rooftop/window beacon cap
-      const winGeo = new THREE.BoxGeometry(bw * 1.03, bh * 0.62, bd * 1.03);
-      winGeo.translate(0, bh * 0.52 - 0.35, 0);
+      bMesh.visible = idx < 14;
+      const winGeo = new THREE.BoxGeometry(bw * 1.03, bh * 0.65, bd * 1.03);
+      winGeo.translate(0, bh * 0.52 - 0.45, 0);
       const winMat = new THREE.MeshBasicMaterial({
         color: side === "west" ? 0xffb35c : 0x7fffe8,
         wireframe: true,
         transparent: true,
-        opacity: 0.46,
+        opacity: 0.48,
       });
       const winMesh = new THREE.Mesh(winGeo, winMat);
       bMesh.add(winMesh);
       hmRoomGroup.add(bMesh);
-      arr.push({ mesh: bMesh, winMesh, mat: bMat, x: bx, y: by, z: bz, h: bh, active: idx < 12, ruined: false });
+      arr.push({ mesh: bMesh, winMesh, mat: bMat, x: bx, y: by, z: bz, h: bh, active: idx < 14, ruined: false });
     }
     return arr;
   };
-  hmCityState.west = makeCitySlots("west", -88.0);
-  hmCityState.east = makeCitySlots("east", 88.0);
+  hmCityState.west = makeCitySlots("west", -340.0);
+  hmCityState.east = makeCitySlots("east", 340.0);
 
   // 2d. High-Speed Cyan ABM Missile Defense Interceptor Rocket + Plasma Trail!
   hmAbmState.mesh = new THREE.Mesh(
@@ -2926,15 +3271,15 @@ function ensureHeightMap3DRoomMounted() {
   hmAbmState.trailLine.visible = false;
   hmRoomGroup.add(hmAbmState.trailLine);
 
-  // 3. 560 Live 3D Wind Vector Field Ash/Streamline Streaks across the 260m Canyon
-  const nStreaks = 560;
+  // 3. 640 Live 3D Wind Vector Field Ash/Streamline Streaks across the 1.4km Continent
+  const nStreaks = 640;
   const wPos = new Float32Array(nStreaks * 6);
   const wCol = new Float32Array(nStreaks * 6);
   hmWindParticles = [];
   for (let i = 0; i < nStreaks; i++) {
-    const px = (Math.random() - 0.5) * 190.0;
-    const pz = (Math.random() - 0.5) * 150.0;
-    const py = Math.max(2.0, evalHairTriggerMeters(px, pz) + 2.5 + Math.random() * 36.0);
+    const px = (Math.random() - 0.5) * 980.0;
+    const pz = (Math.random() - 0.5) * 680.0;
+    const py = Math.max(2.0, evalHairTriggerMeters(px, pz) + 3.5 + Math.random() * 82.0);
     hmWindParticles.push({ x: px, y: py, z: pz, life: Math.random() });
     wCol[i * 6] = 0.22; wCol[i * 6 + 1] = 0.26; wCol[i * 6 + 2] = 0.30;
     wCol[i * 6 + 3] = 0.62; wCol[i * 6 + 4] = 0.52; wCol[i * 6 + 5] = 0.48;
@@ -2997,43 +3342,66 @@ function ensureHeightMap3DRoomMounted() {
     twin: { active: false, vx: 0, vy: 0, vz: 0, rx: 0, rz: 0, rvx: 0, rvz: 0, toppled: false },
   };
 
-  // 6. 3D Glowing Volcanic Ore Crystal Veins & Animated Tracked Crawler Harvesters (West & East Valleys)
+  // 6. Command & Conquer 3D Ore Refineries, 5 Volcanic Crystal Fields & Autonomous Tracked Harvester Fleet!
+  htRefineries.west = createCnCRefineryMesh("west");
+  htRefineries.east = createCnCRefineryMesh("east");
+  hmRoomGroup.add(htRefineries.west.group, htRefineries.east.group);
+
   window._htResourceNodes = [];
   window._htHarvesters = [];
-  const oreCrystalGeo = new THREE.OctahedronGeometry(0.95, 0);
-  const harvBodyGeo = new THREE.BoxGeometry(2.1, 1.05, 1.45);
-  for (const [side, baseX, colHex] of [["west", -58.0, 0xf59e0b], ["east", 58.0, 0x10b981]]) {
-    for (let k = 0; k < 7; k++) {
-      const ox = baseX + (Math.sin(k * 2.1) * 7.5);
-      const oz = (k - 3) * 6.5 + Math.cos(k * 1.7) * 3.0;
+  const oreCrystalGeo = new THREE.OctahedronGeometry(1.65, 0);
+  const fieldDefs = [
+    { side: "west", cx: -218.0, cz: -12.0, count: 9, col: 0xf59e0b, mult: 1.0 },
+    { side: "west", cx: -182.0, cz: -124.0, count: 8, col: 0xfbbf24, mult: 1.15 },
+    { side: "east", cx: 218.0, cz: 12.0, count: 9, col: 0x10b981, mult: 1.0 },
+    { side: "east", cx: 182.0, cz: 124.0, count: 8, col: 0x34d399, mult: 1.15 },
+    { side: "center", cx: 0.0, cz: -18.0, count: 8, col: 0x38bdf8, mult: 2.0 }, // High-yield 2x Blue Caldera Gems!
+  ];
+  let nodeIdx = 0;
+  for (const fd of fieldDefs) {
+    for (let k = 0; k < fd.count; k++) {
+      const ang = (k / fd.count) * Math.PI * 2 + nodeIdx * 0.37;
+      const rad = 7.5 + (k % 3) * 8.2;
+      const ox = fd.cx + Math.cos(ang) * rad;
+      const oz = fd.cz + Math.sin(ang) * rad * 1.15;
       const oy = evalHairTriggerMeters(ox, oz);
       const oMat = new THREE.MeshStandardMaterial({
-        color: colHex,
-        emissive: colHex,
-        emissiveIntensity: 0.65,
-        roughness: 0.25,
-        metalness: 0.55,
+        color: fd.col,
+        emissive: fd.col,
+        emissiveIntensity: fd.mult > 1.5 ? 0.92 : 0.68,
+        roughness: 0.2,
+        metalness: 0.6,
         flatShading: true,
       });
       const om = new THREE.Mesh(oreCrystalGeo, oMat);
-      om.position.set(ox, oy + 0.65, oz);
-      om.scale.set(0.8 + (k % 3) * 0.3, 1.2 + (k % 2) * 0.5, 0.8 + (k % 3) * 0.3);
+      om.position.set(ox, oy + 0.9, oz);
+      const baseScale = fd.mult > 1.5 ? 1.35 : 1.0;
+      om.scale.set(baseScale * (0.85 + (k % 3) * 0.25), baseScale * (1.35 + (k % 2) * 0.45), baseScale * (0.85 + (k % 3) * 0.25));
       om.rotation.y = k * 0.9;
       hmRoomGroup.add(om);
-      window._htResourceNodes.push({ side, mesh: om, baseY: oy + 0.65, phase: k * 1.1 });
+      const rNode = {
+        id: nodeIdx++,
+        side: fd.side,
+        x: ox,
+        z: oz,
+        mesh: om,
+        baseY: oy + 0.9,
+        baseScale,
+        amount: fd.mult > 1.5 ? 260 : 160,
+        maxAmount: fd.mult > 1.5 ? 260 : 160,
+        yieldMult: fd.mult,
+        phase: k * 1.1,
+      };
+      om.userData.resourceNode = rNode;
+      window._htResourceNodes.push(rNode);
     }
-    const hMat = new THREE.MeshStandardMaterial({
-      color: side === "west" ? 0x7c2d12 : 0x065f46,
-      emissive: colHex,
-      emissiveIntensity: 0.28,
-      roughness: 0.6,
-      metalness: 0.4,
-    });
-    const hm = new THREE.Mesh(harvBodyGeo, hMat);
-    const depotX = side === "west" ? -84.0 : 84.0;
-    hm.position.set(baseX, evalHairTriggerMeters(baseX, 0) + 0.55, 0);
-    hmRoomGroup.add(hm);
-    window._htHarvesters.push({ side, mesh: hm, depotX, fieldX: baseX, phase: side === "west" ? 0.0 : 1.7 });
+  }
+  for (const side of ["west", "east"]) {
+    for (let idx = 0; idx < 3; idx++) {
+      const hv = createCnCHarvesterVehicle(side, idx);
+      hmRoomGroup.add(hv.group, hv.beamLine);
+      window._htHarvesters.push(hv);
+    }
   }
 
   scene.add(hmRoomGroup);
@@ -3083,21 +3451,19 @@ function setHairTriggerCameraPreset(preset = "wide") {
   camera.fov = 44;
   camera.updateProjectionMatrix();
   if (preset === "west") {
-    // Grounded orbit pivot directly on Twin's West Ridge so mouse rotation pivots cleanly around Twin!
     const tx = hmWorldAgentTarget.twin.x, ty = hmWorldAgentTarget.twin.y, tz = hmWorldAgentTarget.twin.z;
-    camera.position.set(tx - 16.0, ty + 7.5, tz + 14.0);
-    orbitControls.target.set(tx + 3.0, ty + 0.8, tz);
+    camera.position.set(tx - 46.0, ty + 26.0, tz + 48.0);
+    orbitControls.target.set(tx + 28.0, ty + 2.0, tz);
   } else if (preset === "east") {
-    // Grounded orbit pivot directly on Lily's East Ridge so mouse rotation pivots cleanly around Lily!
     const lx = hmWorldAgentTarget.lily.x, ly = hmWorldAgentTarget.lily.y, lz = hmWorldAgentTarget.lily.z;
-    camera.position.set(lx + 16.0, ly + 7.5, lz + 14.0);
-    orbitControls.target.set(lx - 3.0, ly + 0.8, lz);
+    camera.position.set(lx + 46.0, ly + 26.0, lz + 48.0);
+    orbitControls.target.set(lx - 28.0, ly + 2.0, lz);
   } else {
-    // Sweeping Colossal Island & Ocean Wide Overlook: frames West City, Central Peaks, East City & SEL Ocean!
+    // Sweeping 1.4km Continental Island & Ocean Overlook: frames West Fortress, C&C Harvesters, Central Peaks, East Fortress & SEL Ocean!
     camera.fov = 46;
     camera.updateProjectionMatrix();
-    camera.position.set(0, 82.0, 228.0);
-    orbitControls.target.set(0, 11.0, -6.0);
+    camera.position.set(0, 235.0, 635.0);
+    orbitControls.target.set(0, 22.0, -14.0);
   }
   orbitControls.update();
 }
@@ -3115,15 +3481,17 @@ function syncHairTriggerWorldVisibility(wantVisible) {
   const tacOv = document.getElementById("ht-tactical-overlay");
   if (tacOv) tacOv.style.display = nextVis ? "block" : "none";
 
+  const eyeVf = document.getElementById("eye-viewfinder");
+  if (eyeVf) eyeVf.style.display = nextVis ? "none" : "block";
+
   if (nextVis) {
-    scene.fog = new THREE.FogExp2(0x111218, 0.0012);
-    // Google-Earth / RTS 3D terrain camera ergonomics across the colossal island & ocean horizon!
+    scene.fog = new THREE.FogExp2(0x111218, 0.00036);
     orbitControls.screenSpacePanning = false;
     orbitControls.maxPolarAngle = Math.PI * 0.488;
-    orbitControls.minDistance = 1.2;
-    orbitControls.maxDistance = 880.0;
-    orbitControls.zoomSpeed = 1.45;
-    orbitControls.panSpeed = 1.35;
+    orbitControls.minDistance = 2.0;
+    orbitControls.maxDistance = 2600.0;
+    orbitControls.zoomSpeed = 1.55;
+    orbitControls.panSpeed = 1.45;
     orbitControls.rotateSpeed = 0.85;
     orbitControls.dampingFactor = 0.11;
     if (vrm) vrm.scene.scale.setScalar(HT_AVATAR_TINY_SCALE);
@@ -3206,10 +3574,10 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
   const swirl = Number(board.wind_swirl ?? 2.8);
   hmWindParams = [w0, wz0, swirl];
 
-  const tx = Number(board.twin_x ?? -40.0);
+  const tx = Number(board.twin_x ?? -340.0);
   const ty = Number(board.twin_y ?? evalHairTriggerMeters(tx, 0));
   const tz = Number(board.twin_z ?? 0.0);
-  const lx = Number(board.lily_x ?? 40.0);
+  const lx = Number(board.lily_x ?? 340.0);
   const ly = Number(board.lily_y ?? evalHairTriggerMeters(lx, 0));
   const lz = Number(board.lily_z ?? 0.0);
 
@@ -3228,19 +3596,25 @@ function applyHairTriggerBoard(board, curPlayer = "sam") {
   hmWorldAgentTarget.lilyHp = Number(board.lily_hp ?? 100);
   hmWorldAgentTarget.twinHp = Number(board.twin_hp ?? 100);
   hmWorldAgentTarget.sittingDuck = Number(board.lily_stationary_turns ?? 0);
-  hmWorldAgentTarget.lilyResources = Number(board.lily_resources ?? hmWorldAgentTarget.lilyResources ?? 120);
-  hmWorldAgentTarget.twinResources = Number(board.twin_resources ?? hmWorldAgentTarget.twinResources ?? 120);
+  hmWorldAgentTarget.lilyResources = Math.max(hmWorldAgentTarget.lilyResources ?? 0, Number(board.lily_resources ?? 150));
+  hmWorldAgentTarget.twinResources = Math.max(hmWorldAgentTarget.twinResources ?? 0, Number(board.twin_resources ?? 150));
   hmWorldAgentTarget.lilyAmmo = Number(board.lily_ammo ?? hmWorldAgentTarget.lilyAmmo ?? 3);
   hmWorldAgentTarget.twinAmmo = Number(board.twin_ammo ?? hmWorldAgentTarget.twinAmmo ?? 3);
   hmWorldAgentTarget.lilyAbmAmmo = Number(board.lily_abm_ammo ?? hmWorldAgentTarget.lilyAbmAmmo ?? 2);
   hmWorldAgentTarget.twinAbmAmmo = Number(board.twin_abm_ammo ?? hmWorldAgentTarget.twinAbmAmmo ?? 2);
-  const econHud = document.getElementById("ht-economy-hud");
-  if (econHud) {
-    econHud.textContent = `WEST ⛏${hmWorldAgentTarget.twinResources} · 🚀${hmWorldAgentTarget.twinAmmo} · 🛡${hmWorldAgentTarget.twinAbmAmmo}  |  EAST ⛏${hmWorldAgentTarget.lilyResources} · 🚀${hmWorldAgentTarget.lilyAmmo} · 🛡${hmWorldAgentTarget.lilyAbmAmmo}`;
-  }
+  syncHairTriggerEconomyHud();
 
   const craters = Array.isArray(board.craters) ? board.craters : [];
   hmPendingCraters = craters;
+  if (board.terrain_seed !== undefined && Number(board.terrain_seed) !== htTerrainParams.seed) {
+    htTerrainParams = {
+      seed: Number(board.terrain_seed),
+      c0: Number(board.terrain_c0 ?? 1.0),
+      c1: Number(board.terrain_c1 ?? 1.0),
+      c2: Number(board.terrain_c2 ?? 0.0),
+    };
+    rebuildSeededHairTriggerTerrain(craters);
+  }
 
   // Run the compiled .sel -> WebGL2 GPU @[u: [3]] parallel argmin solver live on the GPU!
   if (selGpuEngine) {
@@ -3401,7 +3775,7 @@ function captureLilyFirstPersonRetina() {
   const outCv = document.getElementById("lily-retina-img");
   if (!hmRoomVisible || !renderer || !scene || !outCv) return;
   if (!lilyEyeCam) {
-    lilyEyeCam = new THREE.PerspectiveCamera(60, 1.0, 0.35, 520.0);
+    lilyEyeCam = new THREE.PerspectiveCamera(62, 1.0, 0.5, 4200.0);
     lilyEyeRT = new THREE.WebGLRenderTarget(96, 96, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
@@ -3413,14 +3787,13 @@ function captureLilyFirstPersonRetina() {
     lilyEyeCv.height = 96;
   }
   const lx = hmWorldAgentTarget.lily.x;
-  const ly = hmWorldAgentTarget.lily.y + 1.85;
+  const ly = hmWorldAgentTarget.lily.y + 7.5;
   const lz = hmWorldAgentTarget.lily.z;
-  lilyEyeCam.position.set(lx - 1.1, ly, lz);
-  // Look through Lily's own eyes across East City, the volcanic valley & storm ocean toward incoming warheads or West City!
+  lilyEyeCam.position.set(lx - 18.0, Math.max(ly, evalHairTriggerMeters(lx - 18.0, lz) + 6.5), lz + 10.0);
   if (hmActiveArc && hmShellMesh && hmShellMesh.visible) {
     lilyEyeCam.lookAt(hmShellMesh.position.x, hmShellMesh.position.y, hmShellMesh.position.z);
   } else {
-    lilyEyeCam.lookAt(hmWorldAgentTarget.twin.x, hmWorldAgentTarget.twin.y + 6.0, hmWorldAgentTarget.twin.z);
+    lilyEyeCam.lookAt(185.0, evalHairTriggerMeters(185.0, 12.0) + 4.0, 12.0);
   }
   lilyEyeCam.updateMatrixWorld();
   const prevTarget = renderer.getRenderTarget();
@@ -3514,10 +3887,63 @@ setTimeout(() => {
   if (hudMineBtn) {
     hudMineBtn.addEventListener("click", () => {
       unlockVoice();
-      hmWorldAgentTarget.lilyResources = (hmWorldAgentTarget.lilyResources ?? 120) + 65;
-      void sendGameAction("step", "Dispatching East Crawler harvesters to mine volcanic ore deposits!");
+      const eastAlive = Array.isArray(window._htHarvesters)
+        ? window._htHarvesters.filter((h) => h.side === "east" && h.alive).length
+        : 3;
+      if ((hmWorldAgentTarget.lilyResources ?? 150) >= 75 && eastAlive < 7 && hmRoomGroup) {
+        hmWorldAgentTarget.lilyResources -= 75;
+        const newHv = createCnCHarvesterVehicle("east", eastAlive);
+        hmRoomGroup.add(newHv.group, newHv.beamLine);
+        window._htHarvesters.push(newHv);
+        syncHairTriggerEconomyHud();
+        const tickerEl = document.getElementById("ht-hotline-ticker");
+        if (tickerEl) tickerEl.textContent = `🚜 EAST REFINERY DEPLOYED HARVESTER #${eastAlive + 1}! Click any harvester then click a crystal field to assign!`;
+        void sendGameAction("step", "Build a new tracked ore harvester at the East Refinery!");
+      } else {
+        hmWorldAgentTarget.lilyResources = (hmWorldAgentTarget.lilyResources ?? 150) + 65;
+        syncHairTriggerEconomyHud();
+        void sendGameAction("step", "Dispatching East C&C harvesters to mine volcanic ore deposits!");
+      }
     });
   }
+
+  // C&C RTS 3D Click Selection: click an East Harvester truck to select it, then click any crystal node to assign its mining target!
+  renderer.domElement.addEventListener("click", (ev) => {
+    if (!hmRoomVisible || !Array.isArray(window._htHarvesters)) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return;
+    const ndc = new THREE.Vector2(
+      ((ev.clientX - rect.left) / rect.width) * 2 - 1,
+      -((ev.clientY - rect.top) / rect.height) * 2 + 1
+    );
+    htRaycaster.setFromCamera(ndc, camera);
+    const harvRoots = window._htHarvesters.filter((h) => h.alive).map((h) => h.group);
+    const hitH = htRaycaster.intersectObjects(harvRoots, true);
+    if (hitH.length > 0 && hitH[0].object?.userData?.harvester) {
+      const picked = hitH[0].object.userData.harvester;
+      for (const h of window._htHarvesters) h.selRing.visible = (h === picked);
+      htSelectedHarvester = picked;
+      const tickerEl = document.getElementById("ht-hotline-ticker");
+      if (tickerEl) {
+        tickerEl.textContent = `🚜 SELECTED ${picked.side.toUpperCase()} HARVESTER (${Math.round(picked.cargo)}/${picked.maxCargo} ⛏ · ${picked.state}) — click any glowing crystal cluster to direct it!`;
+      }
+      return;
+    }
+    if (htSelectedHarvester && htSelectedHarvester.alive && Array.isArray(window._htResourceNodes)) {
+      const nodeMeshes = window._htResourceNodes.filter((n) => n.amount > 5).map((n) => n.mesh);
+      const hitN = htRaycaster.intersectObjects(nodeMeshes, false);
+      if (hitN.length > 0 && hitN[0].object?.userData?.resourceNode) {
+        const targetNode = hitN[0].object.userData.resourceNode;
+        htSelectedHarvester.targetNode = targetNode;
+        htSelectedHarvester.state = "TO_FIELD";
+        htSelectedHarvester.beamLine.visible = false;
+        const tickerEl = document.getElementById("ht-hotline-ticker");
+        if (tickerEl) {
+          tickerEl.textContent = `🚜 HARVESTER EN ROUTE TO ${targetNode.yieldMult > 1.5 ? "2× CENTRAL BLUE CALDERA GEMS" : targetNode.side.toUpperCase() + " CRYSTAL FIELD"}!`;
+        }
+      }
+    }
+  });
   const hudAmmoBtn = document.getElementById("ht-hud-ammo-btn");
   if (hudAmmoBtn) {
     hudAmmoBtn.addEventListener("click", () => {
@@ -3538,7 +3964,6 @@ setTimeout(() => {
         hmWorldAgentTarget.lilyAbmAmmo = Math.max(0, (hmWorldAgentTarget.lilyAbmAmmo ?? 2) - 1);
         const econEl = document.getElementById("ht-economy-hud");
         if (econEl) econEl.textContent = `WEST ⛏${hmWorldAgentTarget.twinResources ?? 120} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3} · 🛡${hmWorldAgentTarget.twinAbmAmmo ?? 2}  |  EAST ⛏${hmWorldAgentTarget.lilyResources ?? 120} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3} · 🛡${hmWorldAgentTarget.lilyAbmAmmo}`;
-        // Immediate manual Iron-Dome / Patriot ABM Interceptor scramble!
         const incomingToEast = hmActiveArc[hmActiveArc.length - 1].x > 0;
         const defAg = incomingToEast ? hmWorldAgentTarget.lily : hmWorldAgentTarget.twin;
         hmAbmState.origin.set(defAg.x + (incomingToEast ? -2.5 : 2.5), defAg.y + 1.2, defAg.z + 2.2);
@@ -3579,22 +4004,6 @@ setTimeout(() => {
       void sendGameAction("step");
     });
   }
-  const hudSplitBtn = document.getElementById("ht-hud-split-btn");
-  if (hudSplitBtn) {
-    hudSplitBtn.addEventListener("click", () => {
-      if (splitRatio > 0.75) {
-        applySplitRatio(0.50);
-        setWorkspaceView("scanner");
-        const ctFr = document.getElementById("ct-frame");
-        if (ctFr && (!ctFr.src || !ctFr.src.includes("focus=vision"))) {
-          ctFr.src = (ctFr.src && ctFr.src.includes(".html") ? "./weights.html" : "./weights.html") + "?embedded=1&focus=vision";
-        }
-      } else {
-        applySplitRatio(1.0);
-      }
-    });
-  }
-
   // Draggable Eyeball HUD (`#lily-retina-hud`): click directly on `#lily-retina-img` or anywhere on the card (except buttons) to drag freely!
   const retinaHudEl = document.getElementById("lily-retina-hud");
   if (retinaHudEl) {
@@ -3651,10 +4060,22 @@ setTimeout(() => {
     retinaHudEl.addEventListener("pointerup", endRetinaDrag);
     retinaHudEl.addEventListener("pointercancel", endRetinaDrag);
   }
+  const hudSplitBtn = document.getElementById("ht-hud-split-btn");
+  if (hudSplitBtn) {
+    hudSplitBtn.addEventListener("click", () => {
+      if (splitRatio > 0.75) {
+        applySplitRatio(0.50);
+        setWorkspaceView("scanner");
+      } else {
+        applySplitRatio(1.0);
+      }
+    });
+  }
   // Only auto-hide the play overlay on local Node server mode; in the pure-browser WebGPU build (`window.__KINDERA_BOOT_PROMISE__`),
   // NEVER hide `#yt-play-overlay` so `inbrowser-host.mjs`'s `< 8 GB` RAM & WebGPU Memory Check card ALWAYS runs even on `?g=ht` game boot!
-  if (!window.__KINDERA_BOOT_PROMISE__ && !document.getElementById("kw-compute-card") && (BOOT_TENSOR_DEFAULT || BOOT_GAME_PARAM) && ytOverlay) {
-    ytOverlay.classList.add("hidden");
+  const playOvBoot = document.getElementById("yt-play-overlay");
+  if (!window.__KINDERA_BOOT_PROMISE__ && !document.getElementById("kw-compute-card") && (BOOT_TENSOR_DEFAULT || BOOT_GAME_PARAM) && playOvBoot) {
+    playOvBoot.classList.add("hidden");
     const onceUnlock = () => {
       unlockVoice();
       htAudio.setDystopianDrone(currentMode === "hair_trigger" && !BOOT_TENSOR_DEFAULT);
@@ -3943,8 +4364,11 @@ let testing = false;
 const es = new EventSource("/stream");
 let localTtsAvailable = false;
 let narrateZorkDm = true;
-let muteReferee = false;
-try { muteReferee = localStorage.getItem("kindera_mute_referee") === "1"; } catch {}
+let muteReferee = BOOT_GAME_PARAM === "hair_trigger";
+try {
+  const savedMuteRef = localStorage.getItem("kindera_mute_referee");
+  if (savedMuteRef !== null) muteReferee = savedMuteRef === "1";
+} catch {}
 let activeSpeechSpeaker = null;
 let lilyThinkingSilent = false;
 let lilyThoughtHideTimer = null;
@@ -4507,44 +4931,397 @@ ytOverlay.addEventListener("keydown", (e) => {
 // Note: never fire a zero-volume SpeechSynthesisUtterance probe before a click —
 // Chromium silently drops the utterance without firing onend, wedging speechQueue.
 
-// --- the Eye: drop or paste an image; it's the only thing she can see ------
-// Downscaled client-side, POSTed to /vision/frame, held in her runtime's memory
-// only. Nothing is ever captured — sight is something you deliberately give her.
-const eyeChip = document.getElementById("eye");
+// --- Lily's Draggable Screen-Capture Eye Viewfinder & Glass Scratchpad (`#eye-viewfinder`) ---
+// By default frames Lily like a live mirror; drag/resize anywhere on screen so she sees whatever is underneath,
+// or click ✏️ to draw directly on her eye glass, or drop/paste any image into the frame!
+const eyeVfEl = document.getElementById("eye-viewfinder");
+const eyeVfBar = document.getElementById("eye-viewfinder-bar");
+const eyeVfGlass = document.getElementById("eye-viewfinder-glass");
+const eyeVfPip = document.getElementById("eye-viewfinder-pip");
+const eyeVfModeTxt = document.getElementById("eye-vf-mode-txt");
+const eyeVfMirrorBtn = document.getElementById("eye-vf-mirror-btn");
+const eyeVfDrawBtn = document.getElementById("eye-vf-draw-btn");
+const eyeVfImgBtn = document.getElementById("eye-vf-img-btn");
+const eyeVfClearBtn = document.getElementById("eye-vf-clear-btn");
 const eyeFile = document.getElementById("eye-file");
+
+const eyeCapCv = document.createElement("canvas");
+eyeCapCv.width = 96;
+eyeCapCv.height = 96;
+const eyeInkCv = document.createElement("canvas");
+eyeInkCv.width = 256;
+eyeInkCv.height = 256;
+
+const eyeState = {
+  mirrorMode: true,
+  userMoved: false,
+  drawMode: false,
+  inkColor: "#38bdf8",
+  hasInk: false,
+  droppedBitmap: null,
+  drawing: false,
+  lastInkX: 0,
+  lastInkY: 0,
+  lastCaptureDrawMs: 0,
+  lastVisionPostMs: 0,
+  dirtyImmediate: true,
+};
+
+function snapEyeViewfinderToMirrorDefault() {
+  if (!eyeVfEl) return;
+  const vpW = avatarViewportWidth();
+  const sz = 164;
+  eyeVfEl.style.width = `${sz}px`;
+  eyeVfEl.style.height = `${sz}px`;
+  if (vpW > 140 && !document.body.classList.contains("left-collapsed")) {
+    eyeVfEl.style.left = `${Math.max(12, Math.round(vpW * 0.5 - sz * 0.5))}px`;
+    eyeVfEl.style.top = `${Math.max(46, Math.round(innerHeight * 0.19))}px`;
+    eyeState.mirrorMode = true;
+    if (eyeVfModeTxt) eyeVfModeTxt.textContent = "Mirror";
+  } else {
+    eyeVfEl.style.left = "74px";
+    eyeVfEl.style.top = `${Math.max(68, Math.round(innerHeight * 0.24))}px`;
+    eyeState.mirrorMode = false;
+    if (eyeVfModeTxt) eyeVfModeTxt.textContent = "Screen";
+  }
+  eyeState.userMoved = false;
+  eyeVfMirrorBtn?.classList.toggle("active", eyeState.mirrorMode);
+  eyeState.dirtyImmediate = true;
+}
+
+function clearEyeGlassAndDropped() {
+  const ictx = eyeInkCv.getContext("2d");
+  ictx?.clearRect(0, 0, eyeInkCv.width, eyeInkCv.height);
+  const gctx = eyeVfGlass?.getContext("2d");
+  if (gctx && eyeVfGlass) gctx.clearRect(0, 0, eyeVfGlass.width, eyeVfGlass.height);
+  eyeState.hasInk = false;
+  eyeState.droppedBitmap = null;
+  if (eyeVfModeTxt) eyeVfModeTxt.textContent = eyeState.mirrorMode && !eyeState.userMoved ? "Mirror" : "Screen";
+  eyeState.dirtyImmediate = true;
+}
+
+function redrawEyeGlassOverlay() {
+  if (!eyeVfGlass) return;
+  const rect = eyeVfEl.getBoundingClientRect();
+  const w = Math.max(64, Math.round(rect.width));
+  const h = Math.max(64, Math.round(rect.height));
+  if (eyeVfGlass.width !== w || eyeVfGlass.height !== h) {
+    eyeVfGlass.width = w;
+    eyeVfGlass.height = h;
+  }
+  const gctx = eyeVfGlass.getContext("2d");
+  if (!gctx) return;
+  gctx.clearRect(0, 0, w, h);
+  if (eyeState.droppedBitmap) {
+    gctx.drawImage(eyeState.droppedBitmap, 0, 0, w, h);
+  }
+  if (eyeState.hasInk) {
+    gctx.drawImage(eyeInkCv, 0, 0, w, h);
+  }
+}
+
 async function giveToEye(fileOrBlob) {
   if (!fileOrBlob || !/^image\//.test(fileOrBlob.type)) return;
   try {
-    const bmp = await createImageBitmap(fileOrBlob);
-    const scale = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
-    const cv = document.createElement("canvas");
-    cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
-    cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
-    const dataUrl = cv.toDataURL("image/jpeg", 0.85);
-    const r = await fetch("/vision/frame", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ image: dataUrl }),
-    });
-    if (r.ok) {
-      eyeChip.classList.add("seen");
-      eyeChip.textContent = "◉ in her eye — she can look now";
-      setTimeout(() => { eyeChip.classList.remove("seen"); eyeChip.textContent = "◉ eye"; }, 4000);
-    }
+    eyeState.droppedBitmap = await createImageBitmap(fileOrBlob);
+    eyeState.mirrorMode = false;
+    eyeVfMirrorBtn?.classList.remove("active");
+    if (eyeVfModeTxt) eyeVfModeTxt.textContent = "Image";
+    redrawEyeGlassOverlay();
+    eyeState.dirtyImmediate = true;
+    eyeVfEl?.classList.add("eye-active-pulse");
+    setTimeout(() => eyeVfEl?.classList.remove("eye-active-pulse"), 1200);
   } catch (e) { console.error("eye:", e); }
 }
+
+function captureEyeViewfinderAfterRender(nowMs) {
+  if (!eyeVfEl || hmRoomVisible || eyeVfEl.style.display === "none") return;
+  if (!eyeState.dirtyImmediate && nowMs - eyeState.lastCaptureDrawMs < 110) return;
+  eyeState.lastCaptureDrawMs = nowMs;
+
+  if (!eyeState.userMoved && !eyeState.droppedBitmap) {
+    const vpW = avatarViewportWidth();
+    const hasLeft = vpW > 140 && !document.body.classList.contains("left-collapsed");
+    if (hasLeft !== eyeState.mirrorMode) snapEyeViewfinderToMirrorDefault();
+  }
+
+  const vfRect = eyeVfEl.getBoundingClientRect();
+  if (vfRect.width < 24 || vfRect.height < 24) return;
+  const ctx = eyeCapCv.getContext("2d");
+  if (!ctx) return;
+  ctx.fillStyle = "#060c12";
+  ctx.fillRect(0, 0, 96, 96);
+
+  const sxScale = 96 / vfRect.width;
+  const syScale = 96 / vfRect.height;
+
+  const compositeCanvasRect = (srcCv, srcRect, flipHoriz = false) => {
+    if (!srcCv || srcCv.width < 2 || srcCv.height < 2) return;
+    const ix0 = Math.max(vfRect.left, srcRect.left);
+    const iy0 = Math.max(vfRect.top, srcRect.top);
+    const ix1 = Math.min(vfRect.right, srcRect.right);
+    const iy1 = Math.min(vfRect.bottom, srcRect.bottom);
+    if (ix1 <= ix0 || iy1 <= iy0) return;
+    const u0 = (ix0 - srcRect.left) / Math.max(1, srcRect.width);
+    const v0 = (iy0 - srcRect.top) / Math.max(1, srcRect.height);
+    const u1 = (ix1 - srcRect.left) / Math.max(1, srcRect.width);
+    const v1 = (iy1 - srcRect.top) / Math.max(1, srcRect.height);
+    const dx = (ix0 - vfRect.left) * sxScale;
+    const dy = (iy0 - vfRect.top) * syScale;
+    const dw = (ix1 - ix0) * sxScale;
+    const dh = (iy1 - iy0) * syScale;
+    ctx.save();
+    if (flipHoriz) {
+      ctx.translate(dx * 2 + dw, 0);
+      ctx.scale(-1, 1);
+    }
+    try {
+      ctx.drawImage(
+        srcCv,
+        u0 * srcCv.width,
+        v0 * srcCv.height,
+        Math.max(1, (u1 - u0) * srcCv.width),
+        Math.max(1, (v1 - v0) * srcCv.height),
+        dx,
+        dy,
+        dw,
+        dh
+      );
+    } catch {}
+    ctx.restore();
+  };
+
+  if (eyeState.droppedBitmap) {
+    ctx.drawImage(eyeState.droppedBitmap, 0, 0, 96, 96);
+  } else {
+    // 1. Capture live 3D WebGL viewport (`renderer.domElement`), mirrored horizontally in default Mirror mode!
+    if (renderer?.domElement && renderer.domElement.style.display !== "none") {
+      compositeCanvasRect(renderer.domElement, renderer.domElement.getBoundingClientRect(), eyeState.mirrorMode);
+    }
+    // 2. Capture any overlapping UI canvases on main page (Activations, ΔW, RL Eval)
+    for (const cv of document.querySelectorAll("canvas")) {
+      if (cv === eyeVfGlass || cv === eyeVfPip || cv === renderer?.domElement) continue;
+      const r = cv.getBoundingClientRect();
+      if (r.width > 4 && r.height > 4) compositeCanvasRect(cv, r, false);
+    }
+    // 3. Capture same-origin Neural CT Scanner iframe canvases (`#ct-canvas`, `#loupe-cv`, `#hist-cv`)!
+    const ctFr = document.getElementById("ct-frame");
+    if (ctFr && ctFr.contentDocument) {
+      const frBox = ctFr.getBoundingClientRect();
+      if (frBox.width > 10 && frBox.height > 10) {
+        for (const icv of ctFr.contentDocument.querySelectorAll("canvas")) {
+          const ir = icv.getBoundingClientRect();
+          if (ir.width > 4 && ir.height > 4) {
+            compositeCanvasRect(icv, {
+              left: frBox.left + ir.left,
+              top: frBox.top + ir.top,
+              right: frBox.left + ir.right,
+              bottom: frBox.top + ir.bottom,
+              width: ir.width,
+              height: ir.height,
+            }, false);
+          }
+        }
+      }
+    }
+    // 4. Composite visible DOM text / Chess pieces inside `#zork-pane` overlapping the viewfinder rectangle!
+    const zPane = document.getElementById("zork-pane");
+    if (zPane && getComputedStyle(zPane).display !== "none") {
+      const zpRect = zPane.getBoundingClientRect();
+      const ox0 = Math.max(vfRect.left, zpRect.left), oy0 = Math.max(vfRect.top, zpRect.top);
+      const ox1 = Math.min(vfRect.right, zpRect.right), oy1 = Math.min(vfRect.bottom, zpRect.bottom);
+      if (ox1 > ox0 && oy1 > oy0) {
+        ctx.font = "bold 8px ui-monospace, monospace";
+        const leaves = zPane.querySelectorAll(".z-lily, .z-sam, .z-user, .z-text, .chess-sq, .z-pill, .ws-btn.active");
+        let drawn = 0;
+        for (const el of leaves) {
+          if (drawn > 28) break;
+          const er = el.getBoundingClientRect();
+          if (er.right < ox0 || er.left > ox1 || er.bottom < oy0 || er.top > oy1 || er.width < 4 || er.height < 4) continue;
+          const txt = (el.textContent || "").trim().slice(0, 32);
+          if (!txt) continue;
+          ctx.fillStyle = getComputedStyle(el).color || "#7fffe8";
+          ctx.fillText(txt, (er.left - vfRect.left) * sxScale, (er.top - vfRect.top + 11) * syScale);
+          drawn++;
+        }
+      }
+    }
+  }
+
+  // 5. Composite freehand ink drawings sketched right onto her eye glass!
+  if (eyeState.hasInk) {
+    ctx.drawImage(eyeInkCv, 0, 0, 96, 96);
+  }
+
+  if (eyeVfPip) {
+    const pctx = eyeVfPip.getContext("2d");
+    pctx?.drawImage(eyeCapCv, 0, 0, eyeVfPip.width, eyeVfPip.height);
+  }
+
+  if (eyeState.dirtyImmediate || nowMs - eyeState.lastVisionPostMs > 1500) {
+    eyeState.dirtyImmediate = false;
+    eyeState.lastVisionPostMs = nowMs;
+    const srcTag = eyeState.droppedBitmap
+      ? "eye_dropped_image"
+      : (eyeState.hasInk ? "eye_glass_sketch" : (eyeState.mirrorMode ? "eye_mirror_self" : "eye_screen_capture"));
+    const dataUrl = eyeCapCv.toDataURL("image/jpeg", 0.82);
+    fetch("/vision/frame", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image: dataUrl, source: srcTag }),
+    }).catch(() => {});
+  }
+}
+
+if (eyeVfEl) {
+  if (BOOT_GAME_PARAM !== "hair_trigger") eyeVfEl.style.display = "block";
+  setTimeout(snapEyeViewfinderToMirrorDefault, 180);
+  let vfDrag = null;
+  const startVfMove = (ev, mode) => {
+    if (ev.target?.closest && ev.target.closest("button")) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const r = eyeVfEl.getBoundingClientRect();
+    vfDrag = {
+      mode,
+      pointerId: ev.pointerId,
+      startX: ev.clientX,
+      startY: ev.clientY,
+      left: r.left,
+      top: r.top,
+      width: r.width,
+      height: r.height,
+    };
+    try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch {}
+  };
+  eyeVfBar?.addEventListener("pointerdown", (ev) => startVfMove(ev, "move"));
+  eyeVfEl.querySelectorAll(".eye-vf-edge").forEach((ed) => ed.addEventListener("pointerdown", (ev) => startVfMove(ev, "move")));
+  document.getElementById("eye-viewfinder-resize")?.addEventListener("pointerdown", (ev) => startVfMove(ev, "resize"));
+
+  window.addEventListener("pointermove", (ev) => {
+    if (!vfDrag || ev.pointerId !== vfDrag.pointerId) return;
+    const dx = ev.clientX - vfDrag.startX;
+    const dy = ev.clientY - vfDrag.startY;
+    if (vfDrag.mode === "move") {
+      const nl = Math.max(4, Math.min(innerWidth - vfDrag.width - 4, vfDrag.left + dx));
+      const nt = Math.max(30, Math.min(innerHeight - vfDrag.height - 4, vfDrag.top + dy));
+      eyeVfEl.style.left = `${Math.round(nl)}px`;
+      eyeVfEl.style.top = `${Math.round(nt)}px`;
+      eyeState.userMoved = true;
+      const overAvatar = nl + vfDrag.width * 0.5 < avatarViewportWidth() && !document.body.classList.contains("left-collapsed");
+      eyeState.mirrorMode = overAvatar;
+      eyeVfMirrorBtn?.classList.toggle("active", overAvatar && !eyeState.droppedBitmap);
+      if (eyeVfModeTxt && !eyeState.droppedBitmap) eyeVfModeTxt.textContent = overAvatar ? "Mirror" : "Screen";
+    } else {
+      const nw = Math.max(88, Math.min(460, vfDrag.width + dx));
+      const nh = Math.max(88, Math.min(460, vfDrag.height + dy));
+      eyeVfEl.style.width = `${Math.round(nw)}px`;
+      eyeVfEl.style.height = `${Math.round(nh)}px`;
+      redrawEyeGlassOverlay();
+    }
+    eyeState.dirtyImmediate = true;
+  });
+  const endVfMove = (ev) => {
+    if (vfDrag && ev.pointerId === vfDrag.pointerId) {
+      vfDrag = null;
+      eyeState.dirtyImmediate = true;
+    }
+  };
+  window.addEventListener("pointerup", endVfMove);
+  window.addEventListener("pointercancel", endVfMove);
+
+  eyeVfMirrorBtn?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    clearEyeGlassAndDropped();
+    snapEyeViewfinderToMirrorDefault();
+  });
+  eyeVfDrawBtn?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    eyeState.drawMode = !eyeState.drawMode;
+    eyeVfEl.classList.toggle("draw-mode", eyeState.drawMode);
+    eyeVfDrawBtn.classList.toggle("active", eyeState.drawMode);
+    redrawEyeGlassOverlay();
+  });
+  eyeVfImgBtn?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    eyeFile?.click();
+  });
+  eyeVfClearBtn?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    clearEyeGlassAndDropped();
+  });
+  eyeVfEl.querySelectorAll(".eye-swatch").forEach((sw) => {
+    sw.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      eyeState.inkColor = sw.getAttribute("data-eyecol") || "#38bdf8";
+      eyeVfEl.querySelectorAll(".eye-swatch").forEach((b) => b.classList.toggle("active", b === sw));
+    });
+  });
+
+  eyeVfGlass?.addEventListener("pointerdown", (ev) => {
+    if (!eyeState.drawMode) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const r = eyeVfGlass.getBoundingClientRect();
+    eyeState.drawing = true;
+    eyeState.lastInkX = ((ev.clientX - r.left) / Math.max(1, r.width)) * eyeInkCv.width;
+    eyeState.lastInkY = ((ev.clientY - r.top) / Math.max(1, r.height)) * eyeInkCv.height;
+    const ictx = eyeInkCv.getContext("2d");
+    if (ictx) {
+      ictx.fillStyle = eyeState.inkColor;
+      ictx.beginPath();
+      ictx.arc(eyeState.lastInkX, eyeState.lastInkY, 4.2, 0, Math.PI * 2);
+      ictx.fill();
+    }
+    eyeState.hasInk = true;
+    redrawEyeGlassOverlay();
+    eyeState.dirtyImmediate = true;
+    try { eyeVfGlass.setPointerCapture(ev.pointerId); } catch {}
+  });
+  eyeVfGlass?.addEventListener("pointermove", (ev) => {
+    if (!eyeState.drawing) return;
+    const r = eyeVfGlass.getBoundingClientRect();
+    const nx = ((ev.clientX - r.left) / Math.max(1, r.width)) * eyeInkCv.width;
+    const ny = ((ev.clientY - r.top) / Math.max(1, r.height)) * eyeInkCv.height;
+    const ictx = eyeInkCv.getContext("2d");
+    if (ictx) {
+      ictx.strokeStyle = eyeState.inkColor;
+      ictx.lineWidth = 7.5;
+      ictx.lineCap = "round";
+      ictx.lineJoin = "round";
+      ictx.beginPath();
+      ictx.moveTo(eyeState.lastInkX, eyeState.lastInkY);
+      ictx.lineTo(nx, ny);
+      ictx.stroke();
+    }
+    eyeState.lastInkX = nx;
+    eyeState.lastInkY = ny;
+    eyeState.hasInk = true;
+    redrawEyeGlassOverlay();
+    eyeState.dirtyImmediate = true;
+  });
+  const endInkStroke = () => {
+    if (eyeState.drawing) {
+      eyeState.drawing = false;
+      eyeState.dirtyImmediate = true;
+    }
+  };
+  eyeVfGlass?.addEventListener("pointerup", endInkStroke);
+  eyeVfGlass?.addEventListener("pointercancel", endInkStroke);
+}
+
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("dragging"); });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dragging"); });
 addEventListener("drop", (e) => {
   e.preventDefault(); document.body.classList.remove("dragging");
-  const f = e.dataTransfer?.files?.[0]; if (f) giveToEye(f);
+  const f = e.dataTransfer?.files?.[0]; if (f && /^image\//.test(f.type)) giveToEye(f);
 });
 addEventListener("paste", (e) => {
   for (const item of e.clipboardData?.items || []) {
     if (item.type.startsWith("image/")) { giveToEye(item.getAsFile()); break; }
   }
 });
-eyeChip.addEventListener("click", () => eyeFile.click());
-eyeFile.addEventListener("change", () => { if (eyeFile.files[0]) giveToEye(eyeFile.files[0]); eyeFile.value = ""; });
+eyeFile?.addEventListener("change", () => { if (eyeFile.files[0]) giveToEye(eyeFile.files[0]); eyeFile.value = ""; });
 
 fetch("/config").then(r => r.json()).then(c => {
   localTtsAvailable = !!c.localTtsAvailable;
@@ -4610,6 +5387,10 @@ function syncRefereeMuteUI(notifyServer = true) {
     zRefVoice.style.background = muteReferee ? "rgba(120,53,15,.42)" : "";
     zRefVoice.style.color = muteReferee ? "#fde68a" : "";
   }
+  const fileRefBtn = document.getElementById("kw-referee-voice-toggle");
+  if (fileRefBtn) {
+    fileRefBtn.textContent = muteReferee ? "🔇 Referee Voice: OFF" : "🔊 Referee Voice: ON";
+  }
   if (muteReferee) {
     for (let i = speechQueue.length - 1; i >= 0; i--) {
       if (speechQueue[i].speaker === "narrator") speechQueue.splice(i, 1);
@@ -4632,7 +5413,47 @@ function syncRefereeMuteUI(notifyServer = true) {
     }).catch(() => {});
   }
 }
+window.toggleRefereeVoice = (forceMuted) => {
+  muteReferee = typeof forceMuted === "boolean" ? forceMuted : !muteReferee;
+  try { localStorage.setItem("kindera_mute_referee", muteReferee ? "1" : "0"); } catch {}
+  syncRefereeMuteUI(true);
+  return muteReferee;
+};
 syncRefereeMuteUI(true);
+
+// Mount lightweight top-left `File ▾` menu on local Node server mode when `inbrowser-host.mjs` is not active!
+setTimeout(() => {
+  if (window.parent !== window || document.getElementById("kw-ckpt-bar") || window.__KINDERA_BOOT_PROMISE__) return;
+  const bar = document.createElement("div");
+  bar.id = "kw-ckpt-bar";
+  bar.style.cssText = "position:fixed;top:8px;left:10px;z-index:90;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;color:#cbd5e1;user-select:none";
+  const itemCss = "display:flex;align-items:center;justify-content:space-between;width:100%;padding:6px 10px;border:0;border-radius:6px;background:transparent;color:#dbe4ee;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;text-align:left;cursor:pointer";
+  bar.innerHTML = `
+    <button id="kw-file-trigger" type="button" aria-haspopup="menu" aria-expanded="false" style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:rgba(9,15,22,0.88);border:1px solid rgba(148,163,184,0.28);color:#e2e8f0;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,0.4)">
+      <img src="./logo.png" width="15" height="15" alt="" style="border-radius:3px;flex-shrink:0" />
+      <span>File</span>
+      <span style="opacity:0.6;font-size:9.5px">▾</span>
+    </button>
+    <div id="kw-file-menu" role="menu" style="display:none;position:absolute;top:calc(100% + 5px);left:0;width:230px;padding:6px;border-radius:9px;background:rgba(9,15,22,0.97);border:1px solid rgba(148,163,184,0.28);box-shadow:0 14px 34px rgba(0,0,0,0.72);backdrop-filter:blur(12px)">
+      <button id="kw-referee-voice-toggle" type="button" role="menuitem" style="${itemCss}">${muteReferee ? "🔇 Referee Voice: OFF" : "🔊 Referee Voice: ON"}</button>
+    </div>
+  `;
+  document.body.appendChild(bar);
+  const trig = document.getElementById("kw-file-trigger");
+  const menu = document.getElementById("kw-file-menu");
+  trig?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const open = menu.style.display !== "block";
+    menu.style.display = open ? "block" : "none";
+  });
+  document.getElementById("kw-referee-voice-toggle")?.addEventListener("click", () => {
+    window.toggleRefereeVoice();
+    if (menu) menu.style.display = "none";
+  });
+  window.addEventListener("click", (ev) => {
+    if (!bar.contains(ev.target) && menu) menu.style.display = "none";
+  });
+}, 260);
 const zReset = document.getElementById("z-reset");
 const zHint = document.getElementById("zork-hint");
 const zSend = document.getElementById("z-send");
@@ -4878,7 +5699,7 @@ const diagTabBtn = document.getElementById("diag-tab-btn");
 const wsWorldsBtn = document.getElementById("ws-worlds-btn");
 const ctFrame = document.getElementById("ct-frame");
 
-let currentMode = "hair_trigger";
+currentMode = BOOT_GAME_PARAM || "chat";
 let zorkAutoPlaying = false;
 let ctTabActive = false;
 let ctxTabActive = false;
@@ -8133,10 +8954,10 @@ function frame() {
         pt.x += wx * dt * 1.45;
         pt.y += wy * dt * 1.45;
         pt.z += wz * dt * 1.45;
-        if (Math.abs(pt.x) > 105 || Math.abs(pt.z) > 85 || pt.y < evalHairTriggerMeters(pt.x, pt.z) + 0.6 || pt.y > 72) {
-          pt.x = (Math.random() - 0.5) * 190.0;
-          pt.z = (Math.random() - 0.5) * 150.0;
-          pt.y = Math.max(2.0, evalHairTriggerMeters(pt.x, pt.z) + 2.5 + Math.random() * 34.0);
+        if (Math.abs(pt.x) > 540 || Math.abs(pt.z) > 380 || pt.y < evalHairTriggerMeters(pt.x, pt.z) + 0.8 || pt.y > 165) {
+          pt.x = (Math.random() - 0.5) * 980.0;
+          pt.z = (Math.random() - 0.5) * 680.0;
+          pt.y = Math.max(2.0, evalHairTriggerMeters(pt.x, pt.z) + 3.5 + Math.random() * 82.0);
         }
         wpAttr.setXYZ(i * 2, pt.x - wx * 0.42, pt.y - wy * 0.42, pt.z - wz * 0.42);
         wpAttr.setXYZ(i * 2 + 1, pt.x, pt.y, pt.z);
@@ -8172,12 +8993,12 @@ function frame() {
           hmAppliedCraterCount = hmPendingCraters.length;
           deformHairTriggerMeshWithCraters(hmPendingCraters);
         }
-        // Collateral Civilian Destruction: shatter & flatten any West/East City civilian buildings inside the 21m shockwave!
+        // Collateral Destruction: shatter civilian city blocks (< 36m) AND destroy enemy C&C Harvesters (< 28m) inside the shockwave!
         for (const [side, ruinedKey] of [["west", "westRuined"], ["east", "eastRuined"]]) {
           for (const b of hmCityState[side]) {
             if (!b.active || b.ruined) continue;
             const dCity = Math.hypot(b.x - impactPt.x, b.z - impactPt.z);
-            if (dCity < 21.0) {
+            if (dCity < 36.0) {
               b.ruined = true;
               hmCityState[ruinedKey] += 1;
               b.mesh.scale.set(1.10, 0.18 + Math.random() * 0.14, 1.10);
@@ -8186,6 +9007,24 @@ function frame() {
               b.mat.emissive.setHex(0x7c2d12);
               b.mat.emissiveIntensity = 0.25;
               b.winMesh.visible = false;
+            }
+          }
+        }
+        if (Array.isArray(window._htHarvesters)) {
+          for (const hv of window._htHarvesters) {
+            if (!hv.alive) continue;
+            const dHarv = Math.hypot(hv.group.position.x - impactPt.x, hv.group.position.z - impactPt.z);
+            if (dHarv < 28.0) {
+              hv.alive = false;
+              hv.beamLine.visible = false;
+              hv.selRing.visible = false;
+              hv.group.scale.set(1.15, 0.32, 1.15);
+              hv.group.traverse((m) => {
+                if (m.material && m.material.color) m.material.color.setHex(0x1c1717);
+              });
+              syncHairTriggerEconomyHud();
+              const tickerEl = document.getElementById("ht-hotline-ticker");
+              if (tickerEl) tickerEl.textContent = `💥 ${hv.side.toUpperCase()} ORE HARVESTER DESTROYED IN VALLEY STRIKE!`;
             }
           }
         }
@@ -8358,8 +9197,8 @@ function frame() {
         }
         if (rg.active) {
           rg.vy -= 24.0 * dt;
-          tgt.x = clamp(tgt.x + rg.vx * dt, -155, 155);
-          tgt.z = clamp(tgt.z + rg.vz * dt, -135, 135);
+          tgt.x = clamp(tgt.x + rg.vx * dt, -680, 680);
+          tgt.z = clamp(tgt.z + rg.vz * dt, -560, 560);
           tgt.y += rg.vy * dt;
           rg.rx += rg.rvx * dt;
           rg.rz += rg.rvz * dt;
@@ -8417,27 +9256,126 @@ function frame() {
         el.style.top = `${clamp((-v3.y * 0.5 + 0.5) * innerHeight - 8, 42, innerHeight - 28)}px`;
         el.textContent = text;
       };
-      if (hmRoomVisible && Array.isArray(window._htHarvesters)) {
-        for (const hv of window._htHarvesters) {
-          const cyc = 0.5 + 0.5 * Math.sin(t * 0.42 + hv.phase);
-          const hx = lerp(hv.depotX, hv.fieldX, cyc);
-          const hz = Math.sin(t * 0.28 + hv.phase) * 7.5;
-          const hy = evalHairTriggerMeters(hx, hz) + 0.55;
-          hv.mesh.position.set(hx, hy, hz);
-          hv.mesh.rotation.y = Math.cos(t * 0.42 + hv.phase) >= 0 ? 0 : Math.PI;
-        }
-      }
       if (hmRoomVisible && Array.isArray(window._htResourceNodes)) {
         for (const rn of window._htResourceNodes) {
-          rn.mesh.rotation.y += dt * 0.65;
-          rn.mesh.position.y = rn.baseY + Math.sin(t * 1.9 + rn.phase) * 0.14;
+          if (rn.amount < rn.maxAmount) {
+            rn.amount = Math.min(rn.maxAmount, rn.amount + dt * 1.35);
+          }
+          const frac = clamp(rn.amount / Math.max(1, rn.maxAmount), 0.16, 1.0);
+          const sc = rn.baseScale * (0.35 + 0.65 * frac);
+          rn.mesh.scale.set(sc, sc * 1.45, sc);
+          rn.mesh.visible = rn.amount > 4;
+          rn.mesh.rotation.y += dt * 0.55;
+          rn.mesh.position.y = rn.baseY + Math.sin(t * 1.8 + rn.phase) * 0.16;
+        }
+      }
+      if (hmRoomVisible && Array.isArray(window._htHarvesters)) {
+        for (const hv of window._htHarvesters) {
+          if (!hv.alive) continue;
+          const ref = htRefineries[hv.side];
+          if (!ref) continue;
+          const pos3 = hv.group.position;
+
+          if (hv.state === "TO_FIELD") {
+            hv.beamLine.visible = false;
+            if (!hv.targetNode || hv.targetNode.amount <= 8) {
+              let bestN = null, bestScore = -1e9;
+              for (const n of (window._htResourceNodes || [])) {
+                if (n.amount <= 12) continue;
+                const sameSide = n.side === hv.side || n.side === "center";
+                if (!sameSide) continue;
+                const d = Math.hypot(n.x - pos3.x, n.z - pos3.z);
+                const score = n.yieldMult * 95 - d * 0.45 + (n.amount / n.maxAmount) * 25;
+                if (score > bestScore) { bestScore = score; bestN = n; }
+              }
+              hv.targetNode = bestN;
+            }
+            if (hv.targetNode) {
+              const dx = hv.targetNode.x - pos3.x;
+              const dz = hv.targetNode.z - pos3.z;
+              const dist = Math.hypot(dx, dz);
+              if (dist <= 5.2) {
+                hv.state = "MINING";
+              } else {
+                const step = Math.min(dist, hv.speed * dt);
+                pos3.x += (dx / dist) * step;
+                pos3.z += (dz / dist) * step;
+                const wantYaw = Math.atan2(-dz, dx);
+                hv.group.rotation.y = wantYaw;
+              }
+            }
+            hv.auger.rotation.x += dt * 3.5;
+          } else if (hv.state === "MINING") {
+            if (!hv.targetNode || hv.targetNode.amount <= 4 || hv.cargo >= hv.maxCargo) {
+              hv.beamLine.visible = false;
+              hv.state = "TO_REFINERY";
+            } else {
+              hv.auger.rotation.x += dt * 18.0;
+              const rate = 15.0 * (hv.targetNode.yieldMult || 1.0) * dt;
+              const mined = Math.min(rate, hv.targetNode.amount, hv.maxCargo - hv.cargo);
+              hv.targetNode.amount -= mined;
+              hv.cargo += mined;
+              const bp = hv.beamLine.geometry.attributes.position;
+              const augWorldX = pos3.x + Math.cos(-hv.group.rotation.y) * 2.5;
+              const augWorldZ = pos3.z + Math.sin(-hv.group.rotation.y) * 2.5;
+              bp.setXYZ(0, augWorldX, pos3.y + 1.0, augWorldZ);
+              bp.setXYZ(1, hv.targetNode.x, hv.targetNode.baseY + 0.4, hv.targetNode.z);
+              bp.needsUpdate = true;
+              hv.beamLine.visible = (Math.floor(t * 14) % 2 === 0);
+            }
+          } else if (hv.state === "TO_REFINERY") {
+            hv.beamLine.visible = false;
+            const dx = ref.dockX - pos3.x;
+            const dz = (ref.dockZ + (hv.idx - 1) * 2.6) - pos3.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist <= 3.6) {
+              hv.state = "UNLOADING";
+              hv.unloadTimer = 1.35;
+            } else {
+              const step = Math.min(dist, (hv.speed * 0.92) * dt);
+              pos3.x += (dx / dist) * step;
+              pos3.z += (dz / dist) * step;
+              hv.group.rotation.y = Math.atan2(-dz, dx);
+            }
+            hv.auger.rotation.x += dt * 2.2;
+          } else if (hv.state === "UNLOADING") {
+            hv.beamLine.visible = false;
+            hv.unloadTimer -= dt;
+            hv.hopperBed.rotation.z = Math.sin(clamp(1 - hv.unloadTimer / 1.35, 0, 1) * Math.PI) * 0.42;
+            if (hv.unloadTimer <= 0) {
+              hv.hopperBed.rotation.z = 0;
+              const delivered = Math.round(hv.cargo);
+              hv.cargo = 0;
+              if (delivered > 0) {
+                if (hv.side === "east") hmWorldAgentTarget.lilyResources = (hmWorldAgentTarget.lilyResources ?? 150) + delivered;
+                else hmWorldAgentTarget.twinResources = (hmWorldAgentTarget.twinResources ?? 150) + delivered;
+                syncHairTriggerEconomyHud();
+              }
+              hv.state = "TO_FIELD";
+            }
+          }
+
+          // Ground terrain contour alignment & visible glowing crystal cargo level!
+          const gy = evalHairTriggerMeters(pos3.x, pos3.z);
+          pos3.y = gy;
+          const fwdX = Math.cos(-hv.group.rotation.y) * 1.8;
+          const fwdZ = Math.sin(-hv.group.rotation.y) * 1.8;
+          const gyFwd = evalHairTriggerMeters(pos3.x + fwdX, pos3.z + fwdZ);
+          hv.group.rotation.z = clamp(Math.atan2(gyFwd - gy, 1.8), -0.42, 0.42);
+
+          const fillFrac = clamp(hv.cargo / Math.max(1, hv.maxCargo), 0, 1);
+          hv.cargoMesh.visible = fillFrac > 0.04;
+          if (hv.cargoMesh.visible) {
+            const cs = 0.25 + 0.85 * fillFrac;
+            hv.cargoMesh.scale.set(cs * 1.15, cs * 0.85, cs);
+          }
         }
       }
       const duckWarn = hmWorldAgentTarget.sittingDuck >= 1 ? " · ⚠ DUCK" : "";
       projLabel("ht-west-reticle", hmWorldAgentTarget.twin.x, hmWorldAgentTarget.twin.y, hmWorldAgentTarget.twin.z,
-        `⌖ WEST · TWIN ${hmWorldAgentTarget.twinHp}% · ⛏${hmWorldAgentTarget.twinResources ?? 120} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}`);
+        `⌖ WEST · TWIN ${hmWorldAgentTarget.twinHp}% · ⛏${Math.round(hmWorldAgentTarget.twinResources ?? 150)} · 🚜${hmWorldAgentTarget.twinHarvesters ?? 3} · 🚀${hmWorldAgentTarget.twinAmmo ?? 3}`);
       projLabel("ht-east-reticle", hmWorldAgentTarget.lily.x, hmWorldAgentTarget.lily.y, hmWorldAgentTarget.lily.z,
-        `⌖ EAST · LILY ${hmWorldAgentTarget.lilyHp}% · ⛏${hmWorldAgentTarget.lilyResources ?? 120} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}${duckWarn}`);
+        `⌖ EAST · LILY ${hmWorldAgentTarget.lilyHp}% · ⛏${Math.round(hmWorldAgentTarget.lilyResources ?? 150)} · 🚜${hmWorldAgentTarget.lilyHarvesters ?? 3} · 🚀${hmWorldAgentTarget.lilyAmmo ?? 3}${duckWarn}`);
 
       // Smooth WASD / Arrow-Key / Q-E Free-Flight Camera Navigation + Non-Intrusive Turn Transition Director!
       if (htKeysDown.size > 0) {
@@ -8447,8 +9385,8 @@ function frame() {
         if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
         fwd.normalize();
         const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
-        const camDist = clamp(camera.position.distanceTo(orbitControls.target), 6.0, 220.0);
-        const moveSpd = (18.0 + camDist * 0.55) * dt;
+        const camDist = clamp(camera.position.distanceTo(orbitControls.target), 6.0, 1800.0);
+        const moveSpd = (28.0 + camDist * 0.65) * dt;
         const deltaMove = new THREE.Vector3();
         if (htKeysDown.has("w") || htKeysDown.has("arrowup")) deltaMove.addScaledVector(fwd, moveSpd);
         if (htKeysDown.has("s") || htKeysDown.has("arrowdown")) deltaMove.addScaledVector(fwd, -moveSpd);
@@ -8731,6 +9669,7 @@ function frame() {
     + `<br><span style="opacity:.4">drag=orbit · right-drag/shift-drag=pan · scroll=zoom · dblclick=reset</span>`;
   orbitControls.update();
   renderer.render(scene, camera);
+  captureEyeViewfinderAfterRender(performance.now());
 }
 frame();
 </script>
