@@ -64,6 +64,7 @@ function readWordListAsset(filename: string): string[] {
   const here = dirname(fileURLToPath(import.meta.url));
   const candidatePaths = [
     resolve(here, filename),
+    resolve(here, `../../games/${filename}`),
     resolve(here, `../../src/games/${filename}`),
   ];
   for (const p of candidatePaths) {

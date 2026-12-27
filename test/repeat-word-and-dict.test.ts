@@ -13,7 +13,7 @@ import {
 } from "../src/games/dictionary-guard.js";
 
 const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
-const daemonPy = join(__dirname_resolved, "..", "games", "textarena", "arena_daemon.py");
+const daemonPy = join(__dirname_resolved, "..", "src", "python", "textarena", "arena_daemon.py");
 
 test("encapsulated EnglishDictionary wrapper includes 'goodbye' and runtime additions", () => {
   const supp = getSupplementalWordsSet();
@@ -41,7 +41,7 @@ os.environ["KINDERA_MUTE"] = "1"
 elo_tf = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
 elo_tf.close()
 os.environ["KINDERA_SKILL_ELO_PATH"] = elo_tf.name
-sys.path.insert(0, ${JSON.stringify(join(__dirname_resolved, "..", "games", "textarena"))})
+sys.path.insert(0, ${JSON.stringify(join(__dirname_resolved, "..", "src", "python", "textarena"))})
 from dictionary_wrapper import english_dictionary
 
 assert "goodbye" in english_dictionary.get_supplemental_words()

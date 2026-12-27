@@ -8,9 +8,9 @@ const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const rootDir = join(__dirname_resolved, "..");
 
 test("Top-K Sparse Autoencoder Microscope & Monosemantic Subspace Steering (web/sae-microscope.mjs)", async () => {
-  const saeMod = await import("../web/sae-microscope.mjs");
-  const bpeMod = await import("../web/bpe.mjs");
-  const engMod = await import("../web/webgpu-bpe-engine.mjs");
+  const saeMod = await import("../src/web/sae-microscope.mjs");
+  const bpeMod = await import("../src/web/bpe.mjs");
+  const engMod = await import("../src/web/webgpu-bpe-engine.mjs");
 
   // 1. Orthonormal subspace projection removes exact target directions while preserving orthogonal subspace bit-for-bit
   const DM = 32;
@@ -78,7 +78,7 @@ test("Top-K Sparse Autoencoder Microscope & Monosemantic Subspace Steering (web/
   assert.ok(maxOrthDrift < 1e-5, `expected orthogonal subspace untouched, drift=${maxOrthDrift}`);
 
   // 2. End-to-end KinderaBrowserEngine SAE probe, subspace steering, Wo preservation, and bit-exact revert
-  const bpeSpec = JSON.parse(readFileSync(join(rootDir, "web", "default-bpe.json"), "utf-8"));
+  const bpeSpec = JSON.parse(readFileSync(join(rootDir, "src", "web", "default-bpe.json"), "utf-8"));
   const tok = new bpeMod.BPETokenizer(bpeSpec);
   const engine = new engMod.KinderaBrowserEngine(tok);
 
@@ -131,7 +131,7 @@ test("Top-K Sparse Autoencoder Microscope & Monosemantic Subspace Steering (web/
   assert.ok(bigStats.fvePct > 75.0, `expected high-dim DM=768 SAE FVE > 75%, got ${bigStats.fvePct}%`);
 
   // 4. Verify DiLoCo WebSocket prompt in `web/inbrowser-host.mjs` contains NO prefilled public URL
-  const hostSrc = readFileSync(join(rootDir, "web", "inbrowser-host.mjs"), "utf-8");
+  const hostSrc = readFileSync(join(rootDir, "src", "web", "inbrowser-host.mjs"), "utf-8");
   assert.ok(!hostSrc.includes("defaultWs"), "DiLoCo prompt must not prefill any default public address");
   assert.ok(hostSrc.includes('id="kw-file-trigger"'), "Compact top-left File menu trigger must exist");
 });

@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOT = join(import.meta.dirname, "..");
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 test("Dashboard preserves large Zip counts (up to 1,000,000), allows T=0.00 greedy decoding, and shows Chess RL Eval bar", () => {
-  const html = readFileSync(join(ROOT, "avatar", "index.html"), "utf-8");
+  const html = readFileSync(join(ROOT, "files", "avatar", "index.html"), "utf-8");
 
   // 1. T = 0.00 greedy decoding enabled in HTML input & JS handler without `0 || 0.72` falsy fallback
   assert.match(html, /id="z-temp-input"[^>]*min="0"[^>]*max="1\.50"/);
@@ -52,7 +53,7 @@ test("DirectChatController avoids overflowing L=128 KV window with static family
 });
 
 test("Arena daemon speaker and board labels use Twin naming with zero hardcoded Sam (943M) labels", () => {
-  const daemonPy = readFileSync(join(ROOT, "games", "textarena", "arena_daemon.py"), "utf-8");
+  const daemonPy = readFileSync(join(ROOT, "src", "python", "textarena", "arena_daemon.py"), "utf-8");
   assert.ok(!daemonPy.includes("Sam (943M)"), "Must not hardcode Sam (943M)");
   assert.ok(!daemonPy.includes("Lily's Twin (943M)"), "Must not hardcode Lily's Twin (943M)");
   assert.ok(daemonPy.includes('"Sam (Twin)"'), "Partner label should display Sam (Twin)");

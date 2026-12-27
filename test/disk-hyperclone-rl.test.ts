@@ -257,7 +257,7 @@ test("Companion .sel.yaml sidecar drives Haar wavelet detail plasticity while pr
   const { fileURLToPath } = await import("node:url");
   const { dirname } = await import("node:path");
   const rootDir = join(dirname(fileURLToPath(import.meta.url)), "..");
-  const sidecar = loadSelSidecarFile(join(rootDir, "configs", "hyperclone_wavelet_rl.sel.yaml"));
+  const sidecar = loadSelSidecarFile(join(rootDir, "files", "configs", "hyperclone_wavelet_rl.sel.yaml"));
 
   assert.equal(sidecar.hyperclone.basis, "haar_wavelet");
   assert.equal(sidecar.hyperclone.freezeCoarse, true);

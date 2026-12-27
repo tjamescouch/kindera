@@ -9,14 +9,14 @@ const __dirname_resolved = dirname(fileURLToPath(import.meta.url));
 const rootDir = join(__dirname_resolved, "..");
 
 test("Pure-browser Kindera WebGPU runtime: BPE, NPZ streaming, sel2metal WGSL shaders, Sleep Consolidation, Neural CT, Simon Says Body, extra-word trim, and consolation prizes", async () => {
-  const bpeMod = await import("../web/bpe.mjs");
-  const npzMod = await import("../web/npz.mjs");
-  const engMod = await import("../web/webgpu-bpe-engine.mjs");
-  const arenaMod = await import("../web/browser-arena.mjs");
-  const wgslMod = await import("../web/shaders/sel2metal-bpe-wgsl.mjs");
+  const bpeMod = await import("../src/web/bpe.mjs");
+  const npzMod = await import("../src/web/npz.mjs");
+  const engMod = await import("../src/web/webgpu-bpe-engine.mjs");
+  const arenaMod = await import("../src/web/browser-arena.mjs");
+  const wgslMod = await import("../src/web/shaders/sel2metal-bpe-wgsl.mjs");
 
   // 0. Verify procedural < 8 GB browser memory detector (`assessBrowserMemory`)
-  const hostMod = await import("../web/inbrowser-host.mjs");
+  const hostMod = await import("../src/web/inbrowser-host.mjs");
   const lowMem4 = hostMod.assessBrowserMemory({ nav: { deviceMemory: 4 } });
   assert.equal(lowMem4.lowMemory, true);
   assert.ok(lowMem4.summary.includes("4 GB RAM (< 8 GB)"));
@@ -26,11 +26,11 @@ test("Pure-browser Kindera WebGPU runtime: BPE, NPZ streaming, sel2metal WGSL sh
   });
   assert.equal(okMem8.lowMemory, false);
   assert.ok(okMem8.summary.includes("≥ 8 GB RAM"));
-  const hostSrc = readFileSync(join(rootDir, "web", "inbrowser-host.mjs"), "utf-8");
+  const hostSrc = readFileSync(join(rootDir, "src", "web", "inbrowser-host.mjs"), "utf-8");
   assert.ok(hostSrc.includes("Do not use this if you do not have sufficient memory"));
   assert.ok(!hostSrc.includes("kw-big-red-btn"));
 
-  const webIndexHtml = readFileSync(join(rootDir, "web", "index.html"), "utf-8");
+  const webIndexHtml = readFileSync(join(rootDir, "files", "web", "index.html"), "utf-8");
   assert.ok(webIndexHtml.includes('id="game-cycle-btn"'));
   assert.ok(webIndexHtml.includes('id="game-cycle-rounds"'));
   assert.ok(webIndexHtml.includes('id="compute-device-btn"'));
@@ -48,7 +48,7 @@ test("Pure-browser Kindera WebGPU runtime: BPE, NPZ streaming, sel2metal WGSL sh
   }
 
   // 2. Verify 4,096-vocab byte-level BPE round-trip
-  const bpeSpec = JSON.parse(readFileSync(join(rootDir, "web", "default-bpe.json"), "utf-8"));
+  const bpeSpec = JSON.parse(readFileSync(join(rootDir, "src", "web", "default-bpe.json"), "utf-8"));
   const tok = new bpeMod.BPETokenizer(bpeSpec);
   assert.equal(tok.vocabSize, 4096);
   const sample = '"Simon says raise your right hand!" said Sam.\n"I raise my right hand!" said Lily.';
@@ -114,14 +114,14 @@ test("Pure-browser Kindera WebGPU runtime: BPE, NPZ streaming, sel2metal WGSL sh
   assert.ok(lastGesture.length > 0 || coord.bodyPostureKey.length > 0);
 
   // 6. Verify static `web/index.html` & `web/weights.html` exist with boot interceptor & Connect-the-Dots tracer
-  assert.ok(existsSync(join(rootDir, "web", "index.html")));
-  assert.ok(existsSync(join(rootDir, "web", "weights.html")));
-  assert.ok(readFileSync(join(rootDir, "web", "index.html"), "utf-8").includes("bootKinderaInBrowser"));
-  assert.ok(readFileSync(join(rootDir, "web", "weights.html"), "utf-8").includes("buildCircuitConstellation"));
+  assert.ok(existsSync(join(rootDir, "files", "web", "index.html")));
+  assert.ok(existsSync(join(rootDir, "files", "web", "weights.html")));
+  assert.ok(readFileSync(join(rootDir, "files", "web", "index.html"), "utf-8").includes("bootKinderaInBrowser"));
+  assert.ok(readFileSync(join(rootDir, "files", "web", "weights.html"), "utf-8").includes("buildCircuitConstellation"));
 });
 
 test("Python arena_daemon.py: Simon Says Body, extra-word trim, and consolation prizes", () => {
-  const daemonPy = join(rootDir, "games", "textarena", "arena_daemon.py");
+  const daemonPy = join(rootDir, "src", "python", "textarena", "arena_daemon.py");
   const pyCheck = `
 import importlib.util, os, tempfile
 os.environ["KINDERA_MUTE"] = "1"

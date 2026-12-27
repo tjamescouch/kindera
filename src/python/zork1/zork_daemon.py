@@ -394,7 +394,7 @@ class HeadlessZorkVM:
 
 
 def main() -> int:
-    story_p = HERE / "zork1.z3"
+    story_p = (HERE.parent.parent.parent / "files" / "zork1" / "zork1.z3") if (HERE.parent.parent.parent / "files" / "zork1" / "zork1.z3").exists() else (HERE / "zork1.z3")
     vm = HeadlessZorkVM(story_p)
     sys.stdout.write(json.dumps(vm.boot()) + "\n")
     sys.stdout.flush()

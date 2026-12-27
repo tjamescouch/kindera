@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 // @ts-expect-error shared pure-JS ES module between Browser & Node
-import { aggregateByzantineRobustDeltas, decodeFloat32Base64, encodeFloat32Base64 } from "../web/diloco-swarm.mjs";
+import { aggregateByzantineRobustDeltas, decodeFloat32Base64, encodeFloat32Base64 } from "./web/diloco-swarm.mjs";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 

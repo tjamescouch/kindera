@@ -13,12 +13,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const root = join(__dirname, "..");
-const avatarDir = join(root, "avatar");
-const webDir = join(root, "web");
+const root = join(__dirname, "..", "..");
+const avatarDir = join(root, "files", "avatar");
+const webSrcDir = join(root, "src", "web");
+const webDir = join(root, "files", "web");
 
 mkdirSync(join(webDir, "models"), { recursive: true });
 mkdirSync(join(webDir, "checkpoints"), { recursive: true });
+if (existsSync(join(webSrcDir, "default-bpe.json"))) copyFileSync(join(webSrcDir, "default-bpe.json"), join(webDir, "default-bpe.json"));
 
 for (const asset of ["favicon.svg", "favicon.ico", "logo.png", "sel_ballistics_webgl.js"]) {
   const src = join(avatarDir, asset);
@@ -45,6 +47,15 @@ if (existsSync(musicSrcDir)) {
       }
     } catch {}
   }
+  const mp3s = readdirSync(musicSrcDir).filter((f) => /^[A-Za-z0-9._-]+\.mp3$/i.test(f)).sort();
+  for (const f of mp3s) {
+    copyFileSync(join(musicSrcDir, f), join(musicDstDir, f));
+    const title = f.replace(/\.mp3$/i, "").replace(/^\d+[_-]+/, "").replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    if (!seen.has(title.toLowerCase())) {
+      seen.add(title.toLowerCase());
+      tracks.push({ url: `./music/${f}`, title });
+    }
+  }
   writeFileSync(join(musicDstDir, "tracks.json"), JSON.stringify({ ok: true, tracks }, null, 2), "utf-8");
 }
 
@@ -56,12 +67,12 @@ if (existsSync(vrmSrc) && !existsSync(vrmDst)) {
 
 // Create a single self-contained inlineable ESM bundle (`web/inbrowser-bundle.mjs`) if `bun` is available,
 // falling back to `./inbrowser-host.mjs` if building in a Node-only environment without `bun`.
-const entryPath = join(webDir, "inbrowser-host.mjs");
+const entryPath = join(webSrcDir, "inbrowser-host.mjs");
 const bundlePath = join(webDir, "inbrowser-bundle.mjs");
 let inlineBundleCode = "";
 try {
   execFileSync("bun", ["build", entryPath, "--outfile", bundlePath, "--format", "esm", "--target", "browser"], {
-    cwd: root,
+    cwd: join(root, "src"),
     stdio: "pipe",
   });
   inlineBundleCode = readFileSync(bundlePath, "utf-8");
@@ -122,4 +133,4 @@ const weightsHtml = readFileSync(join(avatarDir, "weights.html"), "utf-8");
 writeFileSync(join(webDir, "index.html"), transformHtmlForStaticWeb(indexHtml, true), "utf-8");
 writeFileSync(join(webDir, "weights.html"), transformHtmlForStaticWeb(weightsHtml, false), "utf-8");
 
-console.log("[build-web] Built self-contained pure-browser Kindera WebGPU bundle in web/ (index.html, weights.html, importmap-first, file:// & HTTP ready).");
+console.log("[build-web] Built self-contained pure-browser Hair Trigger WebGPU bundle in web/ (index.html, weights.html, importmap-first, file:// & HTTP ready).");
