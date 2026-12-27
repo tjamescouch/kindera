@@ -1808,6 +1808,7 @@ export class KinderaBrowserEngine {
    */
   _formatMessages(messages, contextLimit, reserveNew) {
     const budget = Math.max(32, contextLimit - reserveNew - 4);
+    const userSpeaker = (!this.isBootstrap && Number(this.spec?.L || 0) >= 512) ? "James" : "Sam";
     const turns = [];
     for (const m of messages || []) {
       const role = String(m.role || "");
@@ -1815,13 +1816,13 @@ export class KinderaBrowserEngine {
       if (!content) continue;
       if (role === "system") {
         const cleanSys = content.replace(/"/g, "'").slice(0, 480);
-        turns.push(`"${cleanSys}" said Sam.\n"Okay, I understand." said Lily.`);
+        turns.push(`"${cleanSys}" said ${userSpeaker}.\n"Okay, I understand." said Lily.`);
         continue;
       }
       if (role === "user") {
         const clean = content.replace(/"/g, "'");
         const verb = clean.endsWith("?") ? "asked" : "said";
-        turns.push(`"${clean}" ${verb} Sam.`);
+        turns.push(`"${clean}" ${verb} ${userSpeaker}.`);
       } else if (role === "assistant") {
         const clean = content.replace(/"/g, "'");
         turns.push(`"${clean}" said Lily.`);
@@ -1839,7 +1840,7 @@ export class KinderaBrowserEngine {
         used += tLen;
       }
     }
-    const promptStr = (kept.length ? kept.join("\n") + "\n\"" : '"Hello Lily!" said Sam.\n"');
+    const promptStr = (kept.length ? kept.join("\n") + "\n\"" : `"Hello Lily!" said ${userSpeaker}.\n"`);
     return { promptStr, evictedText: evicted.join("\n") };
   }
 
