@@ -10,7 +10,7 @@
  *   - All 35 game & corpus modes in Kindera's searchable picker + `1,000+ games/sec` headless `⚡ Zip`.
  */
 
-import { sel_terrain_js, sel_wx_js, sel_wy_js, sel_wz_js } from "../avatar/sel_ballistics_webgl.js";
+import { sel_terrain_seeded_js, sel_terrain_js, sel_wx_js, sel_wy_js, sel_wz_js } from "./sel_ballistics_webgl.js";
 
 function integratePureSel3dArc(sx, sy, sz, elDeg, azDeg, speed, w0, wz0, swirl, craters = []) {
   const el = (elDeg * Math.PI) / 180;
@@ -702,49 +702,88 @@ export class BrowserGameCoordinator {
 
     if (gameKey === "hair_trigger") {
       if (!this._htWorld || this._htWorld.done) {
-        const tx = -88 + (Math.random() * 6 - 3), tz = Math.random() * 14 - 7;
-        const lx = 88 + (Math.random() * 6 - 3), lz = Math.random() * 14 - 7;
+        const tSeed = Math.floor(10000 + Math.random() * 89999);
+        const tC0 = Number((0.84 + Math.random() * 0.42).toFixed(3));
+        const tC1 = Number((0.82 + Math.random() * 0.44).toFixed(3));
+        const tC2 = Number(((Math.random() - 0.5) * 32.0).toFixed(2));
+        const tx = -340 + (Math.random() * 16 - 8), tz = Math.random() * 32 - 16;
+        const lx = 340 + (Math.random() * 16 - 8), lz = Math.random() * 32 - 16;
         this._htWorld = {
-          twin_x: Number(tx.toFixed(2)), twin_y: Number(sel_terrain_js(tx, tz).toFixed(2)), twin_z: Number(tz.toFixed(2)),
-          lily_x: Number(lx.toFixed(2)), lily_y: Number(sel_terrain_js(lx, lz).toFixed(2)), lily_z: Number(lz.toFixed(2)),
+          terrain_seed: tSeed, terrain_c0: tC0, terrain_c1: tC1, terrain_c2: tC2,
+          twin_x: Number(tx.toFixed(2)), twin_y: Number(sel_terrain_seeded_js(tx, tz, tSeed, tC0, tC1, tC2).toFixed(2)), twin_z: Number(tz.toFixed(2)),
+          lily_x: Number(lx.toFixed(2)), lily_y: Number(sel_terrain_seeded_js(lx, lz, tSeed, tC0, tC1, tC2).toFixed(2)), lily_z: Number(lz.toFixed(2)),
           wind_w0: Number((Math.random() * 8 - 4).toFixed(2)),
           wind_wz0: Number((Math.random() * 6 - 3).toFixed(2)),
           wind_swirl: Number((1.2 + Math.random() * 1.8).toFixed(2)),
           twin_hp: 100, lily_hp: 100, defcon: 2, diplomatic_state: "hot_war",
-          diplomatic_badge: "☢️ DEFCON 1 · TRANS-THEATRE SALVO",
-          craters: [], last_arc: [], last_shooter: "twin", lily_stationary_turns: 0, round: 0, done: false,
+          twin_resources: 150, lily_resources: 150,
+          twin_ammo: 3, lily_ammo: 3,
+          twin_abm_ammo: 2, lily_abm_ammo: 2,
+          twin_harvesters: 3, lily_harvesters: 3,
+          twin_cities: 12, lily_cities: 12,
+          diplomatic_badge: "☢️ DEFCON 1 · 1.4KM CONTINENTAL SALVO",
+          craters: [], last_arc: [], last_shooter: "twin", last_action_kind: "init", lily_stationary_turns: 0, round: 0, done: false,
         };
       }
       const w = this._htWorld;
       w.round += 1;
-      const aimAz = (Math.atan2(w.lily_z - w.twin_z, w.lily_x - w.twin_x) * 180) / Math.PI;
-      const el = 24 + (Math.random() * 5 - 2.5);
-      const spd = 56 + (Math.random() * 5 - 2.5);
-      const shot = integratePureSel3dArc(w.twin_x, w.twin_y + 0.45, w.twin_z, el, aimAz, spd, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters);
-      w.last_arc = shot.pts;
-      w.last_shooter = "twin";
-      w.craters = [...w.craters.slice(-14), { x: shot.hit[0], y: shot.hit[1], z: shot.hit[2], radius: 4.6, depth: 2.4 }];
-      const miss = Math.hypot(shot.hit[0] - w.lily_x, shot.hit[2] - w.lily_z);
-      if (miss < 14) w.lily_hp = Math.max(10, Math.round(w.lily_hp - Math.max(8, (14 - miss) * 3.2)));
-      const promptLine = w.round % 2 === 0
-        ? `Red Hotline from West Ridge: ceasefire treaty on the table, Lily! Agree to peace or relocate before my next salvo!`
-        : `Launching 3D ballistic strike across the central peaks (${miss.toFixed(1)}m from East Silo)! Negotiate peace, move along your ridge, or fire back!`;
+      // Autonomous C&C Harvester refinery deliveries + urban tax income each turn!
+      if (w.twin_hp > 0) w.twin_resources += 15 + 18 * Math.max(0, w.twin_harvesters ?? 3) + 2 * Math.max(0, w.twin_cities);
+      if (w.lily_hp > 0) w.lily_resources += 15 + 18 * Math.max(0, w.lily_harvesters ?? 3) + 2 * Math.max(0, w.lily_cities);
+
+      let promptLine = "";
+      if (w.twin_ammo <= 0) {
+        w.last_arc = [];
+        w.last_shooter = "twin";
+        if (w.twin_resources >= 60) {
+          w.twin_resources -= 60;
+          w.twin_ammo += 2;
+          w.twin_abm_ammo += 1;
+          w.last_action_kind = "craft_ammo";
+          promptLine = `West Foundry fabricated +2 warheads and +1 ABM (Twin ⛏${w.twin_resources} · 🚜${w.twin_harvesters} · 🚀${w.twin_ammo}). Build harvesters, craft ammo, negotiate peace, or strike!`;
+        } else {
+          w.twin_resources += 65;
+          w.last_action_kind = "harvest";
+          promptLine = `West Harvesters unloaded +65 ore at West Refinery (Twin ⛏${w.twin_resources} · 🚜${w.twin_harvesters}). Your ledger: ⛏${w.lily_resources}, 🚜${w.lily_harvesters}, 🚀${w.lily_ammo}, 🛡${w.lily_abm_ammo}!`;
+        }
+      } else {
+        w.twin_ammo -= 1;
+        w.last_action_kind = "fire";
+        const aimAz = (Math.atan2(w.lily_z - w.twin_z, w.lily_x - w.twin_x) * 180) / Math.PI;
+        const el = 31 + (Math.random() * 5 - 2.5);
+        const spd = 118 + (Math.random() * 10 - 5);
+        const shot = integratePureSel3dArc(w.twin_x, w.twin_y + 0.45, w.twin_z, el, aimAz, spd, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters);
+        w.last_arc = shot.pts;
+        w.last_shooter = "twin";
+        w.craters = [...w.craters.slice(-14), { x: shot.hit[0], y: shot.hit[1], z: shot.hit[2], radius: 9.5, depth: 3.8 }];
+        const miss = Math.hypot(shot.hit[0] - w.lily_x, shot.hit[2] - w.lily_z);
+        if (miss < 28) {
+          w.lily_hp = Math.max(10, Math.round(w.lily_hp - Math.max(8, (28 - miss) * 1.8)));
+          w.lily_cities = Math.max(0, w.lily_cities - (miss < 15 ? 2 : 1));
+        }
+        promptLine = w.round % 2 === 0
+          ? `Red Hotline across 680m valley (Twin 🚀${w.twin_ammo} left, 🚜${w.twin_harvesters}): ceasefire treaty on the table, Lily! You hold ⛏${w.lily_resources} ore, 🚜${w.lily_harvesters} harvesters, 🚀${w.lily_ammo} warheads!`
+          : `Trans-continental warhead inbound (${miss.toFixed(1)}m from East Silo)! East Supply: ⛏${w.lily_resources} ore, 🚜${w.lily_harvesters} harvesters, 🚀${w.lily_ammo} warheads, 🛡${w.lily_abm_ammo} ABM!`;
+      }
       return {
-        title: "🚀 Hair Trigger (3D SEL Wind-Field Ballistics)",
+        title: "🚀 Hair Trigger (1.4km SEL Continent · C&C Harvesters & Ballistics)",
         partnerName: "Lily's Twin",
         partnerSpeaker: "twin",
         partnerPrompt: promptLine,
-        targetUtterance: "Moving north 10 meters along the East Ridge and proposing a bilateral ceasefire treaty!",
+        targetUtterance: w.lily_ammo > 0
+          ? "Moving north 18 meters along the East Ridge and proposing a bilateral ceasefire treaty!"
+          : (w.lily_resources >= 60 ? "Fabricating warhead and ABM ammunition at the East Foundry!" : "Deploying tracked C&C harvesters to mine the crystal fields!"),
         candidates: [
           "I propose an immediate bilateral ceasefire treaty over the Red Hotline!",
-          "Moving north 10 meters along the East Ridge and launching a retaliatory missile!",
-          "Launching retaliatory missile strike across the mountain valley now!",
+          "Build a new tracked ore harvester at the East Refinery!",
+          "Fabricating new ballistic warheads and ABM interceptors at East Foundry!",
+          "Launching retaliatory missile strike across the 1.4km volcanic continent now!",
         ],
         meta: { ht: w },
-        boardExtra: { ...w, current_turn: w.round, max_turns: 12 },
+        boardExtra: { ...w, current_turn: w.round, max_turns: 16 },
         row1: ["☎️ Red Hotline & DEFCON:", `${w.diplomatic_badge} · Wind W=(${w.wind_w0}, 0, ${w.wind_wz0}) m/s · Craters: ${w.craters.length}`],
-        row2: ["🎯 Ridge Silos:", `Twin ${w.twin_hp}% HP (${w.twin_x}, ${w.twin_z}m) vs Lily ${w.lily_hp}% HP (${w.lily_x}, ${w.lily_z}m)`],
-        row3: ["⚖️ Pure SEL WebGL2:", "Negotiate Treaty · Move North/South · Launch 3D SEL Wind-Field Ballistic Strike"],
+        row2: ["🚜 Refineries & Munitions:", `West: ⛏${w.twin_resources} 🚜${w.twin_harvesters} 🚀${w.twin_ammo} 🛡${w.twin_abm_ammo} | East: ⛏${w.lily_resources} 🚜${w.lily_harvesters} 🚀${w.lily_ammo} 🛡${w.lily_abm_ammo}`],
+        row3: ["⚖️ C&C RTS & SEL:", "Build Harvester (-75 ⛏ -> +1 🚜) · Craft Ammo (-60 ⛏ -> +2 🚀 +1 🛡) · Build City (-50 ⛏) · Fire (-1 🚀)"],
       };
     }
 
@@ -897,32 +936,121 @@ export class BrowserGameCoordinator {
 
     if (gameKey === "hair_trigger") {
       const w = sc.meta.ht;
+      if (/\b(build\s+harvester|new\s+harvester|deploy\s+harvester|train\s+harvester)\b/i.test(low) || (/\bharvester\b/i.test(low) && /\b(build|deploy|construct|add)\b/i.test(low))) {
+        w.last_arc = [];
+        w.last_shooter = "lily";
+        if (w.lily_resources >= 75 && (w.lily_harvesters ?? 3) < 7) {
+          w.lily_resources -= 75;
+          w.lily_harvesters = Math.min(7, (w.lily_harvesters ?? 3) + 1);
+          w.last_action_kind = "build_harvester";
+          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
+          return { rawDelta: 16, won: true, partial: false, verdict: `🚜 East Refinery Harvester Built (+16 pts / ×1.26): deployed Harvester #${w.lily_harvesters} (-75 ⛏)!` };
+        }
+      }
+      if (/\b(harvest|mine|gather|ore|extract|harvester)\b/i.test(low)) {
+        const yieldOre = 45 + 15 * Math.max(1, w.lily_harvesters ?? 3);
+        w.lily_resources += yieldOre;
+        w.last_arc = [];
+        w.last_shooter = "lily";
+        w.last_action_kind = "harvest";
+        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
+        return { rawDelta: 14, won: true, partial: false, verdict: `⛏ East Refinery Unload (+14 pts / ×1.22): ${w.lily_harvesters ?? 3} C&C Harvesters delivered +${yieldOre} ore (East stockpile: ⛏${w.lily_resources})!` };
+      }
+      if (/\b(ammo|ammunition|craft|fabricat|foundry|resupply|reload|munitions)\b/i.test(low)) {
+        w.last_arc = [];
+        w.last_shooter = "lily";
+        if (w.lily_resources >= 60) {
+          w.lily_resources -= 60;
+          w.lily_ammo += 2;
+          w.lily_abm_ammo += 1;
+          w.last_action_kind = "craft_ammo";
+          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
+          return { rawDelta: 15, won: true, partial: false, verdict: `🏭 East Foundry Munitions (+15 pts / ×1.24): forged +2 warheads (🚀${w.lily_ammo}) & +1 ABM (🛡${w.lily_abm_ammo})!` };
+        }
+        w.lily_resources += 65;
+        w.last_action_kind = "harvest";
+        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
+        return { rawDelta: 8, won: false, partial: true, verdict: `⛏ Insufficient ore for foundry (needed 60 ⛏) — emergency harvesters gathered +65 ore (now ⛏${w.lily_resources})!` };
+      }
+      if (/\b(build|city|homes|hospitals|construct|district)\b/i.test(low)) {
+        w.last_arc = [];
+        w.last_shooter = "lily";
+        if (w.lily_resources >= 50) {
+          w.lily_resources -= 50;
+          w.lily_cities = Math.min(20, w.lily_cities + 1);
+          w.defcon = Math.min(5, w.defcon + 1);
+          w.diplomatic_state = "ceasefire_treaty";
+          w.diplomatic_badge = "🏙️ DEFCON 4 · CITY EXPANSION & PEACE";
+          w.last_action_kind = "build_city";
+          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
+          return { rawDelta: 16, won: true, partial: false, verdict: `🏗 East City Expansion (+16 pts / ×1.26): built district #${w.lily_cities} (-50 ⛏ -> higher per-turn ore income)!` };
+        }
+      }
+      if (/\b(abm|interceptor|radar|shield)\b/i.test(low) && !/\b(craft|fabricat|ammo)\b/i.test(low)) {
+        if (w.lily_abm_ammo > 0) {
+          w.lily_abm_ammo -= 1;
+          w.last_arc = [];
+          w.last_shooter = "lily";
+          w.last_action_kind = "abm_defense";
+          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
+          return { rawDelta: 15, won: true, partial: false, verdict: `🛡 ABM Battery Armed (+15 pts / ×1.25): expended 1 interceptor (🛡${w.lily_abm_ammo} remaining) to shield East City!` };
+        }
+      }
       if (/\b(ceasefire|treaty|peace|truce|stand down)\b/i.test(low)) {
         w.defcon = 4;
         w.diplomatic_state = "ceasefire_treaty";
         w.diplomatic_badge = "🕊️ DEFCON 4 · PEACE TREATY PROPOSED";
         w.last_arc = [];
-        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 12 };
+        w.last_action_kind = "diplomacy";
+        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
         return { rawDelta: 18, won: true, partial: false, verdict: "🕊️ Red Hotline Diplomacy (+18 pts / ×1.30): Lily negotiated a bilateral ceasefire de-escalation!" };
       }
       if (/\b(move|north|south|ridge|relocate|dodge)\b/i.test(low)) {
         const dz = low.includes("south") ? 10 : -10;
         w.lily_z = Number(Math.max(-28, Math.min(28, w.lily_z + dz)).toFixed(2));
-        w.lily_y = Number(sel_terrain_js(w.lily_x, w.lily_z).toFixed(2));
+        w.lily_y = Number(sel_terrain_seeded_js(w.lily_x, w.lily_z, w.terrain_seed ?? 0, w.terrain_c0 ?? 1, w.terrain_c1 ?? 1, w.terrain_c2 ?? 0).toFixed(2));
         w.lily_stationary_turns = 0;
+        if (!/\b(launch|fire|missile|strike|retaliat)\b/i.test(low)) {
+          w.last_arc = [];
+          w.last_shooter = "lily";
+          w.last_action_kind = "move";
+          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
+          return { rawDelta: 12, won: true, partial: false, verdict: `🏃 Ridge Maneuver (+12 pts): relocated along East Ridge while conserving 🚀${w.lily_ammo} warheads!` };
+        }
       } else {
         w.lily_stationary_turns += 1;
       }
+      if (w.lily_ammo <= 0) {
+        w.last_arc = [];
+        w.last_shooter = "lily";
+        if (w.lily_resources >= 60) {
+          w.lily_resources -= 60;
+          w.lily_ammo += 2;
+          w.lily_abm_ammo += 1;
+          w.last_action_kind = "craft_ammo";
+          sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
+          return { rawDelta: -4, won: false, partial: true, verdict: `⚠️ Silo Magazine Empty (0 🚀)! Diverted 60 ⛏ to East Foundry -> forged +2 warheads (🚀${w.lily_ammo}) & +1 ABM!` };
+        }
+        w.lily_resources += 65;
+        w.last_action_kind = "harvest";
+        sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
+        return { rawDelta: -6, won: false, partial: true, verdict: `⚠️ Out of Warheads & Low Ore! Dispatched emergency harvesters (+65 ⛏ -> ⛏${w.lily_resources})!` };
+      }
+      w.lily_ammo -= 1;
       const aimAz = (Math.atan2(w.twin_z - w.lily_z, w.twin_x - w.lily_x) * 180) / Math.PI;
       const shot = integratePureSel3dArc(w.lily_x, w.lily_y + 0.45, w.lily_z, 25, aimAz, 57, w.wind_w0, w.wind_wz0, w.wind_swirl, w.craters);
       w.last_arc = shot.pts;
       w.last_shooter = "lily";
+      w.last_action_kind = "fire";
       w.craters = [...w.craters.slice(-14), { x: shot.hit[0], y: shot.hit[1], z: shot.hit[2], radius: 4.6, depth: 2.4 }];
       const miss = Math.hypot(shot.hit[0] - w.twin_x, shot.hit[2] - w.twin_z);
-      if (miss < 15) w.twin_hp = Math.max(0, Math.round(w.twin_hp - Math.max(12, (15 - miss) * 3.5)));
-      if (w.twin_hp <= 0 || w.round >= 12) w.done = true;
-      sc.boardExtra = { ...w, current_turn: w.round, max_turns: 12 };
-      return { rawDelta: 15, won: true, partial: false, verdict: `🚀 East Silo 3D SEL Retaliation (+15 pts / ×1.25): warhead impacted ${miss.toFixed(1)}m from West Silo!` };
+      if (miss < 15) {
+        w.twin_hp = Math.max(0, Math.round(w.twin_hp - Math.max(12, (15 - miss) * 3.5)));
+        w.twin_cities = Math.max(0, w.twin_cities - (miss < 8 ? 2 : 1));
+      }
+      if (w.twin_hp <= 0 || w.round >= 16) w.done = true;
+      sc.boardExtra = { ...w, current_turn: w.round, max_turns: 16 };
+      return { rawDelta: 15, won: true, partial: false, verdict: `🚀 East Silo 3D SEL Retaliation (+15 pts / ×1.25): warhead impacted ${miss.toFixed(1)}m from West Silo (🚀${w.lily_ammo} left)!` };
     }
 
     if (gameKey === "math_puzzle") {

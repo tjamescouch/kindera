@@ -328,6 +328,8 @@
     </div>
     <div id="series-tabs">
       <button class="s-tab active" data-grp="all">All</button>
+      <button class="s-tab" data-grp="vision" style="color:#67e8f9;border-color:rgba(34,211,238,.45)" title="Isolate Layer-0 Retinal Vision Center (vision0.Wv, vision0.Wf)">👁 Vision</button>
+      <button class="s-tab" data-grp="body" style="color:#c4b5fd;border-color:rgba(167,139,250,.4)" title="Isolate Layer-0 Proprioception &amp; Premotor Cortex (proprio0.Wp, proprio0.Wf, motor0.Wm)">🦴 Body</button>
       <button class="s-tab" data-grp="W1">FFN W1</button>
       <button class="s-tab" data-grp="W2">FFN W2</button>
       <button class="s-tab" data-grp="Wq">Attn</button>
@@ -422,6 +424,12 @@
 
     <div id="viewport-wrap">
       <canvas id="ct-canvas"></canvas>
+      <div id="ct-native-disabled-banner" style="display:none;position:absolute;inset:0;z-index:12;align-items:center;justify-content:center;padding:28px;background:rgba(5,9,15,0.94);text-align:center">
+        <div style="max-width:480px;padding:18px 22px;border-radius:12px;background:rgba(24,12,14,0.95);border:1px solid rgba(251,191,36,0.55);color:#fef3c7;font:600 12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace">
+          <div style="color:#fbbf24;font-size:13px;font-weight:800;margin-bottom:6px">⛔ Scanner View Disabled (1:1 Native Fidelity Only)</div>
+          <div id="ct-native-disabled-msg">Insufficient device memory to render this tensor at 1:1 native pixel resolution. Subsampling is disabled so every displayed pixel is always a true weight.</div>
+        </div>
+      </div>
 
       <div class="dicom-overlay dicom-tl">
         <div><span class="dicom-hi" id="ov-model">LOADING MODEL…</span></div>
@@ -690,11 +698,26 @@
   let axialColsRef = 7168;
   let wheelScrollsZ = true;
 
-  // Strict fixed-capacity preallocated buffers in Chrome (8.0 MiB primary + 1.0 MiB MPR sub-panes = ZERO heap growth!)
-  const MAX_PRIMARY_VOXELS = 2097152;
-  const MAX_SUB_VOXELS = 262144;
-  const fixedPrimaryF32 = new Float32Array(MAX_PRIMARY_VOXELS);
-  const fixedPrimaryU8 = new Uint8Array(fixedPrimaryF32.buffer);
+  // Strict 1:1 Native Resolution Buffer (NEVER subsamples: dynamically grows up to device 1:1 ceiling or disables view!)
+  const devRamGb = Number(navigator.deviceMemory || 0);
+  const heapLimitBytes = Number((performance && performance.memory && performance.memory.jsHeapSizeLimit) || 0);
+  const isLowRamScannerDevice = (devRamGb > 0 && devRamGb < 8) || (heapLimitBytes > 0 && heapLimitBytes < 1100 * 1024 * 1024);
+  const MAX_NATIVE_1TO1_VOXELS = isLowRamScannerDevice ? 8388608 : 67108864; // 32 MiB (<8GB) vs 256 MiB (>=8GB, covers 1.61B+ 3072x12288 1:1!)
+  const MAX_CANVAS_SIDE_PX = 16384;
+  const MAX_SUB_VOXELS = 524288;
+  let fixedPrimaryF32 = new Float32Array(2097152);
+  let fixedPrimaryU8 = new Uint8Array(fixedPrimaryF32.buffer);
+  function ensureNativePrimaryCapacity(requiredVoxels) {
+    if (requiredVoxels <= fixedPrimaryF32.length) return true;
+    if (requiredVoxels > MAX_NATIVE_1TO1_VOXELS) return false;
+    try {
+      fixedPrimaryF32 = new Float32Array(requiredVoxels);
+      fixedPrimaryU8 = new Uint8Array(fixedPrimaryF32.buffer);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const fixedCorF32 = new Float32Array(MAX_SUB_VOXELS);
   const fixedCorU8 = new Uint8Array(fixedCorF32.buffer);
   const fixedSagF32 = new Float32Array(MAX_SUB_VOXELS);
@@ -1547,8 +1570,15 @@
       // Default to full-resolution 2D weight matrix (`ffn{NL-1}.W2`) rather than tiny 6-row activation strip,
       // and automatically switch & re-fit whenever a new checkpoint (e.g. 1.87M -> 84.29M) is hot-swapped!
       if (!activeName || modelSwapped || !tensors.some((t) => t.name === activeName)) {
-        const preferredW = `ffn${data.layers - 1}.W2`;
-        const found = tensors.find((t) => t.name === preferredW) || tensors.find((t) => !t.is_activation) || tensors[0];
+        const urlFocus = new URLSearchParams(window.location.search).get("focus") || new URLSearchParams(window.location.search).get("tensor") || "";
+        const wantVision = urlFocus.toLowerCase().includes("vision");
+        if (wantVision) {
+          activeGroupFilter = "vision";
+          document.querySelectorAll(".s-tab").forEach((el) => el.classList.toggle("active", el.dataset.grp === "vision"));
+          renderTensorList();
+        }
+        const preferredW = wantVision ? "vision0.Wv" : `ffn${data.layers - 1}.W2`;
+        const found = tensors.find((t) => t.name === preferredW) || (wantVision ? tensors.find((t) => t.name.startsWith("vision")) : null) || tensors.find((t) => !t.is_activation) || tensors[0];
         if (found) await selectTensor(found.name, { resetCamera: true, autoWindow: true });
       }
     } catch {
@@ -1569,6 +1599,12 @@
     if (activeGroupFilter === "io") {
       return t.group === "embed" || t.group === "posenc" || t.group === "out" ||
              t.group === "act_embed" || t.group === "act_logits";
+    }
+    if (activeGroupFilter === "vision") {
+      return t.name.startsWith("vision") || t.group === "vision" || t.name.includes("vision");
+    }
+    if (activeGroupFilter === "body") {
+      return t.name.startsWith("proprio") || t.name.startsWith("motor") || t.group === "proprio" || t.group === "motor";
     }
     if (activeGroupFilter === "dw") return !!t.has_delta;
     return t.group === activeGroupFilter;
@@ -1742,6 +1778,22 @@
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const metaRaw = resp.headers.get("X-Tensor-Meta");
       const meta = metaRaw ? JSON.parse(metaRaw) : null;
+      const disBanner = document.getElementById("ct-native-disabled-banner");
+      const disMsg = document.getElementById("ct-native-disabled-msg");
+      const reqVoxels = meta ? Number(meta.rows || 0) * Number(meta.cols || 0) : 0;
+      const exceedsCanvas = meta && (Number(meta.rows) > MAX_CANVAS_SIDE_PX || Number(meta.cols) > MAX_CANVAS_SIDE_PX);
+      const cannotHold1To1 = !meta || meta.disabled_native_only || Number(meta.stride || 1) > 1 || exceedsCanvas || !ensureNativePrimaryCapacity(reqVoxels);
+      if (cannotHold1To1) {
+        try { await resp.body?.cancel?.(); } catch {}
+        if (disBanner) disBanner.style.display = "flex";
+        if (disMsg && meta) {
+          disMsg.textContent = meta.disabled_reason ||
+            `Tensor ${meta.name} [${meta.rows} × ${meta.cols}] (${reqVoxels.toLocaleString()} weights) exceeds available 1:1 native memory/canvas capacity on this device. Subsampling is disabled so you never inspect altered or downscaled pixels.`;
+        }
+        document.getElementById("ov-res").textContent = "DISABLED (NO SUBSAMPLING)";
+        return;
+      }
+      if (disBanner) disBanner.style.display = "none";
       const viewF32 = await readStreamIntoFixedU8(resp, fixedPrimaryU8, fixedPrimaryF32);
       if (sig.aborted) return;
 
@@ -2852,6 +2904,13 @@
       tab.classList.add("active");
       activeGroupFilter = tab.dataset.grp;
       renderTensorList();
+      if (activeGroupFilter === "vision") {
+        const vt = tensors.find((t) => t.name === "vision0.Wv") || tensors.find((t) => t.name.startsWith("vision"));
+        if (vt) void selectTensor(vt.name, { resetCamera: true, autoWindow: true });
+      } else if (activeGroupFilter === "body") {
+        const bt = tensors.find((t) => t.name === "proprio0.Wp") || tensors.find((t) => t.name.startsWith("proprio") || t.name.startsWith("motor"));
+        if (bt) void selectTensor(bt.name, { resetCamera: true, autoWindow: true });
+      }
     });
   });
   searchBox.addEventListener("input", renderTensorList);

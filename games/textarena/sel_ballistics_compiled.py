@@ -5,20 +5,22 @@ from __future__ import annotations
 import math
 from typing import Callable, List, Tuple
 
-HAIR_TRIGGER_SEL_SOURCE = 'H = 260\ndt = 0.042\ng = 9.81\ndrag = 0.095\nterrain(x, z) = 16.5 * exp(-(((x + 88.0) / 21.0)^2 + ((z + 2.0) / 46.0)^2)) + 16.8 * exp(-(((x - 88.0) / 21.0)^2 + ((z - 2.0) / 46.0)^2)) + 11.5 * exp(-(((x + 14.0) / 24.0)^2 + ((z + 5.0) / 38.0)^2)) + 10.8 * exp(-(((x - 18.0) / 22.0)^2 + ((z - 6.0) / 36.0)^2)) - 2.4 * exp(-(((x + 48.0) / 14.0)^2 + (z / 55.0)^2)) - 2.4 * exp(-(((x - 48.0) / 14.0)^2 + (z / 55.0)^2)) + 68.0 * exp(-(((x + 108.0) / 34.0)^2 + ((z + 96.0) / 30.0)^2)) + 76.0 * exp(-(((x - 6.0) / 40.0)^2 + ((z + 108.0) / 32.0)^2)) + 64.0 * exp(-(((x - 110.0) / 34.0)^2 + ((z + 92.0) / 30.0)^2)) + 54.0 * exp(-(((x + 142.0) / 30.0)^2 + ((z + 18.0) / 40.0)^2)) + 56.0 * exp(-(((x - 144.0) / 30.0)^2 + ((z - 14.0) / 40.0)^2)) + 48.0 * exp(-(((x + 56.0) / 27.0)^2 + ((z + 70.0) / 24.0)^2)) + 50.0 * exp(-(((x - 58.0) / 27.0)^2 + ((z + 68.0) / 24.0)^2)) + 2.4 * sin(0.065 * x + 0.4) * cos(0.065 * z - 0.2) + 1.3 * sin(0.15 * x - 0.12 * z) + 0.6 * cos(0.31 * x + 0.27 * z) + 5.5 - 29.0 * (1.0 - exp(-((x / 198.0)^2 + (z / 176.0)^2)^3))\nwater(x, z, time, w0, wz0) = -6.5 + 0.62 * sin(0.065 * x + 0.026 * z - time * (1.30 + 0.14 * w0)) + 0.44 * cos(0.030 * x - 0.072 * z - time * (1.10 + 0.14 * wz0)) + 0.24 * sin(0.15 * x + 0.13 * z - time * 2.05) + 0.13 * cos(0.27 * x - 0.22 * z + time * 2.65)\nwx(x, y, z, w0, wz0, swirl) = w0 * (0.52 + 0.028 * y) + swirl * sin(0.048 * z + 0.032 * y) * cos(0.036 * x) + 0.45 * swirl * cos(0.022 * z - 0.050 * y)\nwy(x, y, z, w0, wz0, swirl) = 0.36 * swirl * cos(0.055 * x) * sin(0.052 * z) + 0.24 * sin(0.070 * x - 0.040 * z)\nwz(x, y, z, w0, wz0, swirl) = wz0 * (0.58 + 0.026 * y) + swirl * cos(0.044 * x - 0.028 * y) * sin(0.050 * z) - 0.40 * swirl * sin(0.030 * x + 0.042 * y)\naim = @[u: [3]] (px[H] - tx)^2 + (py[H] - ty)^2 + (pz[H] - tz)^2 + 0.0012 * u[2]^2\n    where px[t: 0..H] = px[t - 1] + dt * vx[t - 1]\n          px[0] = x0\n          py[t: 0..H] = py[t - 1] + dt * vy[t - 1]\n          py[0] = y0\n          pz[t: 0..H] = pz[t - 1] + dt * vz[t - 1]\n          pz[0] = z0\n          vx[t: 0..H] = vx[t - 1] + dt * drag * (wx(px[t - 1], py[t - 1], pz[t - 1], w0, wz0, swirl) - vx[t - 1])\n          vx[0] = u[2] * cos(u[0]) * cos(u[1])\n          vy[t: 0..H] = vy[t - 1] + dt * (drag * (wy(px[t - 1], py[t - 1], pz[t - 1], w0, wz0, swirl) - vy[t - 1]) - g)\n          vy[0] = u[2] * sin(u[0])\n          vz[t: 0..H] = vz[t - 1] + dt * drag * (wz(px[t - 1], py[t - 1], pz[t - 1], w0, wz0, swirl) - vz[t - 1])\n          vz[0] = u[2] * cos(u[0]) * sin(u[1])\naim via lbfgs(80)'
-SEL_H = 260
-SEL_DT = 0.042
+HAIR_TRIGGER_SEL_SOURCE = 'H = 340\ndt = 0.056\ng = 9.81\ndrag = 0.042\nterrain_seeded(x, z, seed, c0, c1, c2) = (21.5 + 3.2 * sin(seed * 1.13)) * exp(-(((x + 340.0 + 10.0 * cos(seed * 0.71)) / 68.0)^2 + ((z + 6.0 - 0.45 * c2) / 148.0)^2)) + (22.0 + 3.2 * cos(seed * 1.37)) * exp(-(((x - 340.0 + 10.0 * sin(seed * 0.83)) / 68.0)^2 + ((z - 6.0 + 0.45 * c2) / 148.0)^2)) + c0 * 24.0 * exp(-(((x + 48.0 + 28.0 * sin(seed * 1.73)) / 82.0)^2 + ((z + 14.0 + c2) / 128.0)^2)) + c0 * 22.5 * exp(-(((x - 54.0 + 28.0 * cos(seed * 1.91)) / 78.0)^2 + ((z - 16.0 - c2) / 124.0)^2)) - 5.2 * exp(-(((x + 215.0) / 56.0)^2 + ((z - 0.5 * c2) / 185.0)^2)) - 5.2 * exp(-(((x - 215.0) / 56.0)^2 + ((z + 0.5 * c2) / 185.0)^2)) + c0 * 112.0 * exp(-(((x + 365.0 + 32.0 * sin(seed * 2.23)) / 112.0)^2 + ((z + 310.0 + 24.0 * cos(seed * 1.41)) / 98.0)^2)) + c0 * 128.0 * exp(-(((x - 16.0 + 42.0 * cos(seed * 2.57)) / 132.0)^2 + ((z + 340.0 + 24.0 * sin(seed * 1.67)) / 106.0)^2)) + c0 * 108.0 * exp(-(((x - 370.0 + 32.0 * cos(seed * 2.81)) / 112.0)^2 + ((z + 298.0 + 24.0 * sin(seed * 2.03)) / 98.0)^2)) + c0 * 88.0 * exp(-(((x + 468.0) / 96.0)^2 + ((z + 52.0 + c2) / 134.0)^2)) + c0 * 92.0 * exp(-(((x - 472.0) / 96.0)^2 + ((z - 44.0 - c2) / 134.0)^2)) + c0 * 78.0 * exp(-(((x + 178.0 + 24.0 * sin(seed * 3.11)) / 88.0)^2 + ((z + 225.0) / 80.0)^2)) + c0 * 82.0 * exp(-(((x - 182.0 + 24.0 * cos(seed * 3.37)) / 88.0)^2 + ((z + 218.0) / 80.0)^2)) + c0 * 64.0 * exp(-(((x + 255.0) / 94.0)^2 + ((z - 285.0) / 88.0)^2)) + c0 * 66.0 * exp(-(((x - 260.0) / 94.0)^2 + ((z - 278.0) / 88.0)^2)) + c1 * 3.8 * sin(0.024 * c1 * x + 0.4 + seed * 1.7) * cos(0.024 * c1 * z - 0.2 - seed * 1.3) + c1 * 2.1 * sin(0.062 * c1 * x - 0.052 * c1 * z + seed * 2.3) + 0.95 * cos(0.14 * x + 0.12 * z - seed * 0.9) + 8.5 - 38.0 * (1.0 - exp(-(((x + 26.0 * sin(0.0085 * z + seed)) / 660.0)^2 + ((z + 22.0 * cos(0.0085 * x - seed)) / 560.0)^2)^3))\nterrain(x, z) = terrain_seeded(x, z, 0.0, 1.0, 1.0, 0.0)\nwater(x, z, time, w0, wz0) = -8.5 + 0.78 * sin(0.032 * x + 0.014 * z - time * (1.25 + 0.14 * w0)) + 0.54 * cos(0.016 * x - 0.038 * z - time * (1.08 + 0.14 * wz0)) + 0.28 * sin(0.085 * x + 0.072 * z - time * 1.95) + 0.15 * cos(0.18 * x - 0.15 * z + time * 2.55)\nwx(x, y, z, w0, wz0, swirl) = w0 * (0.52 + 0.018 * y) + swirl * sin(0.016 * z + 0.022 * y) * cos(0.012 * x) + 0.45 * swirl * cos(0.009 * z - 0.034 * y)\nwy(x, y, z, w0, wz0, swirl) = 0.36 * swirl * cos(0.018 * x) * sin(0.017 * z) + 0.24 * sin(0.024 * x - 0.015 * z)\nwz(x, y, z, w0, wz0, swirl) = wz0 * (0.58 + 0.017 * y) + swirl * cos(0.015 * x - 0.019 * y) * sin(0.017 * z) - 0.40 * swirl * sin(0.011 * x + 0.028 * y)\naim = @[u: [3]] (px[H] - tx)^2 + (py[H] - ty)^2 + (pz[H] - tz)^2 + 0.00045 * u[2]^2\n    where px[t: 0..H] = px[t - 1] + dt * vx[t - 1]\n          px[0] = x0\n          py[t: 0..H] = py[t - 1] + dt * vy[t - 1]\n          py[0] = y0\n          pz[t: 0..H] = pz[t - 1] + dt * vz[t - 1]\n          pz[0] = z0\n          vx[t: 0..H] = vx[t - 1] + dt * drag * (wx(px[t - 1], py[t - 1], pz[t - 1], w0, wz0, swirl) - vx[t - 1])\n          vx[0] = u[2] * cos(u[0]) * cos(u[1])\n          vy[t: 0..H] = vy[t - 1] + dt * (drag * (wy(px[t - 1], py[t - 1], pz[t - 1], w0, wz0, swirl) - vy[t - 1]) - g)\n          vy[0] = u[2] * sin(u[0])\n          vz[t: 0..H] = vz[t - 1] + dt * drag * (wz(px[t - 1], py[t - 1], pz[t - 1], w0, wz0, swirl) - vz[t - 1])\n          vz[0] = u[2] * cos(u[0]) * sin(u[1])\naim via lbfgs(80)'
+SEL_H = 340
+SEL_DT = 0.056
 
+def sel_terrain_seeded(x: float, z: float, seed: float, c0: float, c1: float, c2: float) -> float:
+    return (((((((((((((((((((((21.5 + (3.2 * math.sin((seed * 1.13)))) * math.exp((-((((((x + 340.0) + (10.0 * math.cos((seed * 0.71)))) / 68.0)) * ((((x + 340.0) + (10.0 * math.cos((seed * 0.71)))) / 68.0))) + (((((z + 6.0) - (0.45 * c2)) / 148.0)) * ((((z + 6.0) - (0.45 * c2)) / 148.0))))))) + ((22.0 + (3.2 * math.cos((seed * 1.37)))) * math.exp((-((((((x - 340.0) + (10.0 * math.sin((seed * 0.83)))) / 68.0)) * ((((x - 340.0) + (10.0 * math.sin((seed * 0.83)))) / 68.0))) + (((((z - 6.0) + (0.45 * c2)) / 148.0)) * ((((z - 6.0) + (0.45 * c2)) / 148.0)))))))) + ((c0 * 24.0) * math.exp((-((((((x + 48.0) + (28.0 * math.sin((seed * 1.73)))) / 82.0)) * ((((x + 48.0) + (28.0 * math.sin((seed * 1.73)))) / 82.0))) + (((((z + 14.0) + c2) / 128.0)) * ((((z + 14.0) + c2) / 128.0)))))))) + ((c0 * 22.5) * math.exp((-((((((x - 54.0) + (28.0 * math.cos((seed * 1.91)))) / 78.0)) * ((((x - 54.0) + (28.0 * math.cos((seed * 1.91)))) / 78.0))) + (((((z - 16.0) - c2) / 124.0)) * ((((z - 16.0) - c2) / 124.0)))))))) - (5.2 * math.exp((-(((((x + 215.0) / 56.0)) * (((x + 215.0) / 56.0))) + ((((z - (0.5 * c2)) / 185.0)) * (((z - (0.5 * c2)) / 185.0)))))))) - (5.2 * math.exp((-(((((x - 215.0) / 56.0)) * (((x - 215.0) / 56.0))) + ((((z + (0.5 * c2)) / 185.0)) * (((z + (0.5 * c2)) / 185.0)))))))) + ((c0 * 112.0) * math.exp((-((((((x + 365.0) + (32.0 * math.sin((seed * 2.23)))) / 112.0)) * ((((x + 365.0) + (32.0 * math.sin((seed * 2.23)))) / 112.0))) + (((((z + 310.0) + (24.0 * math.cos((seed * 1.41)))) / 98.0)) * ((((z + 310.0) + (24.0 * math.cos((seed * 1.41)))) / 98.0)))))))) + ((c0 * 128.0) * math.exp((-((((((x - 16.0) + (42.0 * math.cos((seed * 2.57)))) / 132.0)) * ((((x - 16.0) + (42.0 * math.cos((seed * 2.57)))) / 132.0))) + (((((z + 340.0) + (24.0 * math.sin((seed * 1.67)))) / 106.0)) * ((((z + 340.0) + (24.0 * math.sin((seed * 1.67)))) / 106.0)))))))) + ((c0 * 108.0) * math.exp((-((((((x - 370.0) + (32.0 * math.cos((seed * 2.81)))) / 112.0)) * ((((x - 370.0) + (32.0 * math.cos((seed * 2.81)))) / 112.0))) + (((((z + 298.0) + (24.0 * math.sin((seed * 2.03)))) / 98.0)) * ((((z + 298.0) + (24.0 * math.sin((seed * 2.03)))) / 98.0)))))))) + ((c0 * 88.0) * math.exp((-(((((x + 468.0) / 96.0)) * (((x + 468.0) / 96.0))) + (((((z + 52.0) + c2) / 134.0)) * ((((z + 52.0) + c2) / 134.0)))))))) + ((c0 * 92.0) * math.exp((-(((((x - 472.0) / 96.0)) * (((x - 472.0) / 96.0))) + (((((z - 44.0) - c2) / 134.0)) * ((((z - 44.0) - c2) / 134.0)))))))) + ((c0 * 78.0) * math.exp((-((((((x + 178.0) + (24.0 * math.sin((seed * 3.11)))) / 88.0)) * ((((x + 178.0) + (24.0 * math.sin((seed * 3.11)))) / 88.0))) + ((((z + 225.0) / 80.0)) * (((z + 225.0) / 80.0)))))))) + ((c0 * 82.0) * math.exp((-((((((x - 182.0) + (24.0 * math.cos((seed * 3.37)))) / 88.0)) * ((((x - 182.0) + (24.0 * math.cos((seed * 3.37)))) / 88.0))) + ((((z + 218.0) / 80.0)) * (((z + 218.0) / 80.0)))))))) + ((c0 * 64.0) * math.exp((-(((((x + 255.0) / 94.0)) * (((x + 255.0) / 94.0))) + ((((z - 285.0) / 88.0)) * (((z - 285.0) / 88.0)))))))) + ((c0 * 66.0) * math.exp((-(((((x - 260.0) / 94.0)) * (((x - 260.0) / 94.0))) + ((((z - 278.0) / 88.0)) * (((z - 278.0) / 88.0)))))))) + (((c1 * 3.8) * math.sin(((((0.024 * c1) * x) + 0.4) + (seed * 1.7)))) * math.cos(((((0.024 * c1) * z) - 0.2) - (seed * 1.3))))) + ((c1 * 2.1) * math.sin(((((0.062 * c1) * x) - ((0.052 * c1) * z)) + (seed * 2.3))))) + (0.95 * math.cos((((0.14 * x) + (0.12 * z)) - (seed * 0.9))))) + 8.5) - (38.0 * (1.0 - math.exp((-(((((((x + (26.0 * math.sin(((0.0085 * z) + seed)))) / 660.0)) * (((x + (26.0 * math.sin(((0.0085 * z) + seed)))) / 660.0))) + ((((z + (22.0 * math.cos(((0.0085 * x) - seed)))) / 560.0)) * (((z + (22.0 * math.cos(((0.0085 * x) - seed)))) / 560.0))))) ** (3.0)))))))
 def sel_terrain(x: float, z: float) -> float:
-    return ((((((((((((((((((16.5 * math.exp((-(((((x + 88.0) / 21.0)) * (((x + 88.0) / 21.0))) + ((((z + 2.0) / 46.0)) * (((z + 2.0) / 46.0))))))) + (16.8 * math.exp((-(((((x - 88.0) / 21.0)) * (((x - 88.0) / 21.0))) + ((((z - 2.0) / 46.0)) * (((z - 2.0) / 46.0)))))))) + (11.5 * math.exp((-(((((x + 14.0) / 24.0)) * (((x + 14.0) / 24.0))) + ((((z + 5.0) / 38.0)) * (((z + 5.0) / 38.0)))))))) + (10.8 * math.exp((-(((((x - 18.0) / 22.0)) * (((x - 18.0) / 22.0))) + ((((z - 6.0) / 36.0)) * (((z - 6.0) / 36.0)))))))) - (2.4 * math.exp((-(((((x + 48.0) / 14.0)) * (((x + 48.0) / 14.0))) + (((z / 55.0)) * ((z / 55.0)))))))) - (2.4 * math.exp((-(((((x - 48.0) / 14.0)) * (((x - 48.0) / 14.0))) + (((z / 55.0)) * ((z / 55.0)))))))) + (68.0 * math.exp((-(((((x + 108.0) / 34.0)) * (((x + 108.0) / 34.0))) + ((((z + 96.0) / 30.0)) * (((z + 96.0) / 30.0)))))))) + (76.0 * math.exp((-(((((x - 6.0) / 40.0)) * (((x - 6.0) / 40.0))) + ((((z + 108.0) / 32.0)) * (((z + 108.0) / 32.0)))))))) + (64.0 * math.exp((-(((((x - 110.0) / 34.0)) * (((x - 110.0) / 34.0))) + ((((z + 92.0) / 30.0)) * (((z + 92.0) / 30.0)))))))) + (54.0 * math.exp((-(((((x + 142.0) / 30.0)) * (((x + 142.0) / 30.0))) + ((((z + 18.0) / 40.0)) * (((z + 18.0) / 40.0)))))))) + (56.0 * math.exp((-(((((x - 144.0) / 30.0)) * (((x - 144.0) / 30.0))) + ((((z - 14.0) / 40.0)) * (((z - 14.0) / 40.0)))))))) + (48.0 * math.exp((-(((((x + 56.0) / 27.0)) * (((x + 56.0) / 27.0))) + ((((z + 70.0) / 24.0)) * (((z + 70.0) / 24.0)))))))) + (50.0 * math.exp((-(((((x - 58.0) / 27.0)) * (((x - 58.0) / 27.0))) + ((((z + 68.0) / 24.0)) * (((z + 68.0) / 24.0)))))))) + ((2.4 * math.sin(((0.065 * x) + 0.4))) * math.cos(((0.065 * z) - 0.2)))) + (1.3 * math.sin(((0.15 * x) - (0.12 * z))))) + (0.6 * math.cos(((0.31 * x) + (0.27 * z))))) + 5.5) - (29.0 * (1.0 - math.exp((-((((((x / 198.0)) * ((x / 198.0))) + (((z / 176.0)) * ((z / 176.0))))) ** (3.0)))))))
+    return sel_terrain_seeded(x, z, 0.0, 1.0, 1.0, 0.0)
 def sel_water(x: float, z: float, time: float, w0: float, wz0: float) -> float:
-    return (((((-6.5) + (0.62 * math.sin((((0.065 * x) + (0.026 * z)) - (time * (1.3 + (0.14 * w0))))))) + (0.44 * math.cos((((0.03 * x) - (0.072 * z)) - (time * (1.1 + (0.14 * wz0))))))) + (0.24 * math.sin((((0.15 * x) + (0.13 * z)) - (time * 2.05))))) + (0.13 * math.cos((((0.27 * x) - (0.22 * z)) + (time * 2.65)))))
+    return (((((-8.5) + (0.78 * math.sin((((0.032 * x) + (0.014 * z)) - (time * (1.25 + (0.14 * w0))))))) + (0.54 * math.cos((((0.016 * x) - (0.038 * z)) - (time * (1.08 + (0.14 * wz0))))))) + (0.28 * math.sin((((0.085 * x) + (0.072 * z)) - (time * 1.95))))) + (0.15 * math.cos((((0.18 * x) - (0.15 * z)) + (time * 2.55)))))
 def sel_wx(x: float, y: float, z: float, w0: float, wz0: float, swirl: float) -> float:
-    return (((w0 * (0.52 + (0.028 * y))) + ((swirl * math.sin(((0.048 * z) + (0.032 * y)))) * math.cos((0.036 * x)))) + ((0.45 * swirl) * math.cos(((0.022 * z) - (0.05 * y)))))
+    return (((w0 * (0.52 + (0.018 * y))) + ((swirl * math.sin(((0.016 * z) + (0.022 * y)))) * math.cos((0.012 * x)))) + ((0.45 * swirl) * math.cos(((0.009 * z) - (0.034 * y)))))
 def sel_wy(x: float, y: float, z: float, w0: float, wz0: float, swirl: float) -> float:
-    return ((((0.36 * swirl) * math.cos((0.055 * x))) * math.sin((0.052 * z))) + (0.24 * math.sin(((0.07 * x) - (0.04 * z)))))
+    return ((((0.36 * swirl) * math.cos((0.018 * x))) * math.sin((0.017 * z))) + (0.24 * math.sin(((0.024 * x) - (0.015 * z)))))
 def sel_wz(x: float, y: float, z: float, w0: float, wz0: float, swirl: float) -> float:
-    return (((wz0 * (0.58 + (0.026 * y))) + ((swirl * math.cos(((0.044 * x) - (0.028 * y)))) * math.sin((0.05 * z)))) - ((0.4 * swirl) * math.sin(((0.03 * x) + (0.042 * y)))))
+    return (((wz0 * (0.58 + (0.017 * y))) + ((swirl * math.cos(((0.015 * x) - (0.019 * y)))) * math.sin((0.017 * z)))) - ((0.4 * swirl) * math.sin(((0.011 * x) + (0.028 * y)))))
 
 
 def sel_wind_vec3(x: float, y: float, z: float, w0: float, wz0: float, swirl: float) -> Tuple[float, float, float]:
@@ -53,12 +55,12 @@ def sel_integrate_3d(
     hit = (px, py, pz)
     for t in range(1, SEL_H + 1):
         prev_x, prev_y, prev_z = px, py, pz
-        nx = (px + (0.042 * vx))
-        ny = (py + (0.042 * vy))
-        nz = (pz + (0.042 * vz))
-        nvx = (vx + ((0.042 * 0.095) * (sel_wx(px, py, pz, w0, wz0, swirl) - vx)))
-        nvy = (vy + (0.042 * ((0.095 * (sel_wy(px, py, pz, w0, wz0, swirl) - vy)) - 9.81)))
-        nvz = (vz + ((0.042 * 0.095) * (sel_wz(px, py, pz, w0, wz0, swirl) - vz)))
+        nx = (px + (0.056 * vx))
+        ny = (py + (0.056 * vy))
+        nz = (pz + (0.056 * vz))
+        nvx = (vx + ((0.056 * 0.042) * (sel_wx(px, py, pz, w0, wz0, swirl) - vx)))
+        nvy = (vy + (0.056 * ((0.042 * (sel_wy(px, py, pz, w0, wz0, swirl) - vy)) - 9.81)))
+        nvz = (vz + ((0.056 * 0.042) * (sel_wz(px, py, pz, w0, wz0, swirl) - vz)))
         px, py, pz, vx, vy, vz = nx, ny, nz, nvx, nvy, nvz
         th = height_fn(px, pz)
         if t > 2 and py <= th:
@@ -74,7 +76,7 @@ def sel_integrate_3d(
         if t % 3 == 0:
             arc.append([round(px, 2), round(py, 2), round(pz, 2)])
         hit = (px, py, pz)
-        if abs(px) > 178.0 or abs(pz) > 178.0:
+        if abs(px) > 860.0 or abs(pz) > 860.0:
             break
     return arc, hit
 
@@ -93,19 +95,34 @@ def sel_solve_argmin_aim(
 ) -> Tuple[int, int, int]:
     base_az_deg = math.degrees(math.atan2(tz - z0, tx - x0))
     best_cost = 1e18
-    best_sol = (30, int(round(base_az_deg)), 52)
-    for elev_deg in range(18, 43, 3):
-        for az_off in (-16, -10, -5, -2, 0, 2, 5, 10, 16):
+    best_sol = (32, int(round(base_az_deg)), 118)
+    for elev_deg in (22, 28, 34, 40, 46):
+        for az_off in (-14, -6, 0, 6, 14):
             azim_deg = base_az_deg + az_off
-            for power in range(36, 74, 3):
+            for power in (82, 98, 114, 130, 146, 162):
                 _, (hit_x, hit_y, hit_z) = sel_integrate_3d(
                     x0, y0, z0, elev_deg, azim_deg, power, w0, wz0, swirl, height_fn
                 )
                 el_rad = math.radians(elev_deg)
                 az_rad = math.radians(azim_deg)
                 d_horiz = math.hypot(hit_x - tx, hit_z - tz)
-                ridge_pen = 45.0 if d_horiz > 4.5 and hit_y > ty + 1.5 else 0.0
-                cost = ((((((hit_x - tx)) * ((hit_x - tx))) + (((hit_y - ty)) * ((hit_y - ty)))) + (((hit_z - tz)) * ((hit_z - tz)))) + (0.0012 * ((power) * (power)))) + ridge_pen
+                ridge_pen = 160.0 if d_horiz > 12.0 and hit_y > ty + 2.5 else 0.0
+                cost = ((((((hit_x - tx)) * ((hit_x - tx))) + (((hit_y - ty)) * ((hit_y - ty)))) + (((hit_z - tz)) * ((hit_z - tz)))) + (0.00045 * ((power) * (power)))) + ridge_pen
+                if cost < best_cost:
+                    best_cost = cost
+                    best_sol = (int(elev_deg), int(round(azim_deg)), int(power))
+    c_el, c_az, c_pw = best_sol
+    for elev_deg in (c_el - 3, c_el, c_el + 3):
+        for azim_deg in (c_az - 2, c_az, c_az + 2):
+            for power in (c_pw - 6, c_pw, c_pw + 6):
+                _, (hit_x, hit_y, hit_z) = sel_integrate_3d(
+                    x0, y0, z0, elev_deg, azim_deg, power, w0, wz0, swirl, height_fn
+                )
+                el_rad = math.radians(elev_deg)
+                az_rad = math.radians(azim_deg)
+                d_horiz = math.hypot(hit_x - tx, hit_z - tz)
+                ridge_pen = 160.0 if d_horiz > 12.0 and hit_y > ty + 2.5 else 0.0
+                cost = ((((((hit_x - tx)) * ((hit_x - tx))) + (((hit_y - ty)) * ((hit_y - ty)))) + (((hit_z - tz)) * ((hit_z - tz)))) + (0.00045 * ((power) * (power)))) + ridge_pen
                 if cost < best_cost:
                     best_cost = cost
                     best_sol = (int(elev_deg), int(round(azim_deg)), int(power))

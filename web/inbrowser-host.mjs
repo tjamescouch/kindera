@@ -366,6 +366,30 @@ async function _bootKinderaInBrowserImpl() {
       return jsonResponse({ ok: true, source: "inbrowser-eye" });
     }
     if (route === "/vision/frame" && method === "POST") {
+      try {
+        const body = await parseBodyJson(init);
+        if (body && typeof body.image === "string" && body.image.startsWith("data:image/") && typeof Image !== "undefined") {
+          await new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+              try {
+                const cv = document.createElement("canvas");
+                cv.width = 96; cv.height = 96;
+                const ctx = cv.getContext("2d");
+                ctx.drawImage(img, 0, 0, 96, 96);
+                const px = ctx.getImageData(0, 0, 96, 96).data;
+                if (typeof engine.ingestRetinalRgba96 === "function") {
+                  engine.ingestRetinalRgba96(px, body.source || "eye_viewfinder");
+                  broadcastSseNamed("mech", engine.getMechInterp());
+                }
+              } catch {}
+              resolve(null);
+            };
+            img.onerror = () => resolve(null);
+            img.src = body.image;
+          });
+        }
+      } catch {}
       return jsonResponse({ ok: true, mode: "inbrowser-retinal-eye" });
     }
 
@@ -1027,6 +1051,11 @@ async function _bootKinderaInBrowserImpl() {
       "color:#dbe4ee", "font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace",
       "text-align:left", "cursor:pointer",
     ].join(";");
+    try {
+      const savedRefMute = window.localStorage?.getItem("kindera_mute_referee");
+      if (savedRefMute !== null) coordinator.refereeMuted = savedRefMute === "1";
+    } catch {}
+    const refMuteLabel = () => (coordinator.refereeMuted ? "🔇 Referee Voice: OFF" : "🔊 Referee Voice: ON");
     bar.innerHTML = `
       <button id="kw-file-trigger" type="button" aria-haspopup="menu" aria-expanded="false" style="display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:rgba(9,15,22,0.88);border:1px solid ${memStatus.lowMemory ? "rgba(217,119,6,0.65)" : "rgba(148,163,184,0.28)"};color:#e2e8f0;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,0.4)">
         <img src="${pillLogoSrc}" width="15" height="15" alt="" style="border-radius:3px;flex-shrink:0" />
@@ -1042,6 +1071,8 @@ async function _bootKinderaInBrowserImpl() {
           <input id="kw-ckpt-input" type="file" accept=".npz" style="display:none" />
         </label>
         <button id="kw-ckpt-export" type="button" role="menuitem" style="${itemCss}" title="Download current weights (including live ΔW &amp; Sleep Consolidations) as a .npz checkpoint">Save Checkpoint (.npz)</button>
+        <div style="height:1px;margin:4px 2px;background:rgba(148,163,184,0.16)"></div>
+        <button id="kw-referee-voice-toggle" type="button" role="menuitem" style="${itemCss}" title="Toggle Referee / Narrator voice announcements while keeping Lily &amp; Twin voices active">${refMuteLabel()}</button>
         <div style="height:1px;margin:4px 2px;background:rgba(148,163,184,0.16)"></div>
         <button id="kw-diloco-swarm" type="button" role="menuitem" style="${itemCss}" title="Connect to a private or known DiLoCo WebSocket hub (no default public address)">Connect DiLoCo Swarm…</button>
       </div>
@@ -1071,6 +1102,18 @@ async function _bootKinderaInBrowserImpl() {
     });
     window.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") closeFileMenu();
+    });
+
+    document.getElementById("kw-referee-voice-toggle")?.addEventListener("click", () => {
+      const nextMuted = !coordinator.refereeMuted;
+      coordinator.refereeMuted = nextMuted;
+      try { window.localStorage?.setItem("kindera_mute_referee", nextMuted ? "1" : "0"); } catch {}
+      if (typeof window.toggleRefereeVoice === "function") {
+        window.toggleRefereeVoice(nextMuted);
+      }
+      const btn = document.getElementById("kw-referee-voice-toggle");
+      if (btn) btn.textContent = refMuteLabel();
+      closeFileMenu();
     });
 
     document.getElementById("kw-diloco-swarm")?.addEventListener("click", () => {

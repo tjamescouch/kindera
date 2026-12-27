@@ -3258,10 +3258,15 @@ class CustomMenagerieEnv:
             }
             return
         if self.game_key == "hair_trigger":
-            from sel_ballistics_compiled import sel_integrate_3d, sel_solve_argmin_aim, sel_terrain, sel_wind_vec3
+            from sel_ballistics_compiled import sel_integrate_3d, sel_solve_argmin_aim, sel_terrain_seeded, sel_wind_vec3
+
+            t_seed = int(self.rng.randint(10000, 99999))
+            t_c0 = round(self.rng.uniform(0.84, 1.26), 3)
+            t_c1 = round(self.rng.uniform(0.82, 1.26), 3)
+            t_c2 = round(self.rng.uniform(-10.0, 10.0), 2)
 
             def _base_mountain_h(xm: float, zm: float) -> float:
-                return sel_terrain(xm, zm)
+                return sel_terrain_seeded(xm, zm, float(t_seed), t_c0, t_c1, t_c2)
 
             def _h_at(xq: float, zq: float, cr_list: List[Dict[str, float]]) -> float:
                 bh = _base_mountain_h(xq, zq)
@@ -3272,10 +3277,10 @@ class CustomMenagerieEnv:
                         bh -= cr["depth"] * math.exp(-d2 / (0.65 * r2))
                 return bh
 
-            twin_x = round(self.rng.uniform(-94.0, -82.0), 2)
-            twin_z = round(self.rng.uniform(-14.0, 14.0), 2)
-            lily_x = round(self.rng.uniform(82.0, 94.0), 2)
-            lily_z = round(self.rng.uniform(-14.0, 14.0), 2)
+            twin_x = round(self.rng.uniform(-352.0, -328.0), 2)
+            twin_z = round(self.rng.uniform(-24.0, 24.0), 2)
+            lily_x = round(self.rng.uniform(328.0, 352.0), 2)
+            lily_z = round(self.rng.uniform(-24.0, 24.0), 2)
             wind_w0 = round(self.rng.uniform(-6.5, 6.5), 2)
             wind_wz0 = round(self.rng.uniform(-5.5, 5.5), 2)
             wind_swirl = round(self.rng.uniform(1.8, 4.4), 2)
@@ -3301,6 +3306,10 @@ class CustomMenagerieEnv:
 
             self.data = {
                 "base_h_fn": _base_mountain_h,
+                "terrain_seed": t_seed,
+                "terrain_c0": t_c0,
+                "terrain_c1": t_c1,
+                "terrain_c2": t_c2,
                 "twin_x": twin_x,
                 "twin_y": twin_y,
                 "twin_z": twin_z,
@@ -3331,6 +3340,16 @@ class CustomMenagerieEnv:
                 "last_lily_miss_m": 99.0,
                 "lily_hp": 100,
                 "twin_hp": 100,
+                "lily_resources": 150,
+                "twin_resources": 150,
+                "lily_harvesters": 3,
+                "twin_harvesters": 3,
+                "lily_ammo": 3,
+                "twin_ammo": 3,
+                "lily_abm_ammo": 2,
+                "twin_abm_ammo": 2,
+                "lily_cities": 12,
+                "twin_cities": 12,
                 "last_speaker_tag": "twin",
                 "last_speaker_name": "Lily's Twin",
                 "last_brain_source": "🚀 Hair Trigger 3D SEL Ballistics & Red Hotline Twin",
@@ -3939,6 +3958,10 @@ class CustomMenagerieEnv:
                 "mode": f"🚀 Hair Trigger · {dip_badge}",
                 "roles": "West Silo (Twin) <-> Red Hotline Diplomacy & 3D SEL Ballistics <-> East Silo (Lily)",
                 "twin_x": d.get("twin_x", -88.0),
+                "terrain_seed": d.get("terrain_seed", 0),
+                "terrain_c0": d.get("terrain_c0", 1.0),
+                "terrain_c1": d.get("terrain_c1", 1.0),
+                "terrain_c2": d.get("terrain_c2", 0.0),
                 "twin_y": d.get("twin_y", 15.0),
                 "twin_z": d.get("twin_z", 0.0),
                 "lily_x": d.get("lily_x", 88.0),
@@ -3954,6 +3977,16 @@ class CustomMenagerieEnv:
                 "opt_power": d.get("opt_power", 52),
                 "lily_hp": d.get("lily_hp", 100),
                 "twin_hp": d.get("twin_hp", 100),
+                "lily_resources": d.get("lily_resources", 120),
+                "twin_resources": d.get("twin_resources", 120),
+                "lily_ammo": d.get("lily_ammo", 3),
+                "twin_ammo": d.get("twin_ammo", 3),
+                "lily_abm_ammo": d.get("lily_abm_ammo", 2),
+                "twin_abm_ammo": d.get("twin_abm_ammo", 2),
+                "lily_harvesters": d.get("lily_harvesters", 3),
+                "twin_harvesters": d.get("twin_harvesters", 3),
+                "lily_cities": d.get("lily_cities", 12),
+                "twin_cities": d.get("twin_cities", 12),
                 "defcon": defcon_n,
                 "diplomatic_state": dip_st,
                 "diplomatic_badge": dip_badge,
@@ -3967,10 +4000,10 @@ class CustomMenagerieEnv:
                 "brain_source": "🚀 Hair Trigger 3D SEL WebGL & Red Hotline",
                 "row1_label": "☎️ Red Hotline & DEFCON:",
                 "row1_val": f"{dip_badge} · Range {dist_m}m · Wind W=({mw[0]:+.1f}, {mw[1]:+.1f}, {mw[2]:+.1f}) m/s · Craters: {len(d.get('craters') or [])}",
-                "row2_label": "🎯 Ridge Silos:",
-                "row2_val": f"Twin {d.get('twin_hp', 100)}% HP ({d.get('twin_x')}, {d.get('twin_z')}m) vs Lily {d.get('lily_hp', 100)}% HP ({d.get('lily_x')}, {d.get('lily_z')}m)",
-                "row3_label": "⚖️ Diplomacy or Force:",
-                "row3_val": "Negotiate Treaty ('ceasefire / peace') · Move ('move north 10') · Fire ('angle <el> azimuth <az> power <vel>' or 'launch missile') · Freeze = Sitting Duck!",
+                "row2_label": "⛏ Supply & Ammo:",
+                "row2_val": f"West (Twin {d.get('twin_hp', 100)}%): ⛏{d.get('twin_resources', 120)} 🚀{d.get('twin_ammo', 3)} 🛡{d.get('twin_abm_ammo', 2)} | East (Lily {d.get('lily_hp', 100)}%): ⛏{d.get('lily_resources', 120)} 🚀{d.get('lily_ammo', 3)} 🛡{d.get('lily_abm_ammo', 2)}",
+                "row3_label": "⚖️ RTS Logistics & Force:",
+                "row3_val": "Harvest ('harvest ore' +65 ⛏) · Craft Ammo ('craft ammo' -60 ⛏ -> +2 🚀 +1 🛡) · Build City (-50 ⛏) · Treaty · Move · Fire (-1 🚀)",
                 "current_turn": self.turn,
                 "max_turns": self.max_turns,
             }
@@ -4476,6 +4509,27 @@ class CustomMenagerieEnv:
                         bh -= cr["depth"] * math.exp(-d2 / (0.65 * r2))
                 return bh
 
+            # Passive per-turn urban resource generation from surviving West & East civilian blocks
+            if int(d.get("twin_hp", 100)) > 0:
+                d["twin_resources"] = int(d.get("twin_resources", 120)) + 15 + 2 * max(0, int(d.get("twin_cities", 12)))
+            if int(d.get("lily_hp", 100)) > 0:
+                d["lily_resources"] = int(d.get("lily_resources", 120)) + 15 + 2 * max(0, int(d.get("lily_cities", 12)))
+
+            if int(d.get("twin_ammo", 3)) <= 0:
+                d["last_arc"] = []
+                d["last_shooter"] = "twin"
+                if int(d.get("twin_resources", 0)) >= 60:
+                    d["twin_resources"] = int(d["twin_resources"]) - 60
+                    d["twin_ammo"] = int(d.get("twin_ammo", 0)) + 2
+                    d["twin_abm_ammo"] = int(d.get("twin_abm_ammo", 0)) + 1
+                    d["last_action_kind"] = "craft_ammo"
+                    d["last_action_note"] = f"🏭 West Foundry forged +2 ballistic warheads & +1 ABM (Twin ⛏{d['twin_resources']}, 🚀{d['twin_ammo']})!"
+                    return f"West Foundry resupply complete: +2 warheads and +1 ABM loaded (⛏{d['twin_resources']} ore left). Stand down for peace or prepare for salvo!"
+                d["twin_resources"] = int(d.get("twin_resources", 0)) + 65
+                d["last_action_kind"] = "harvest"
+                d["last_action_note"] = f"⛏ West Crawlers harvested +65 volcanic ore (Twin ⛏{d['twin_resources']}, 🚀0)!"
+                return f"West Ridge harvesters extracted +65 volcanic ore (now ⛏{d['twin_resources']}). Ratify a ceasefire treaty while silos are cool!"
+
             dip_st = str(d.get("diplomatic_state", "standoff"))
             last_lily_act = str(d.get("last_action_kind", "init"))
             last_lily_line = str(d.get("heard_lily_speech", "")).strip()
@@ -4531,8 +4585,8 @@ class CustomMenagerieEnv:
             if twin_mode == "move":
                 dx = self.rng.uniform(-4.5, 4.5)
                 dz = self.rng.choice([-10.0, 10.0]) + self.rng.uniform(-2.0, 2.0)
-                nx = round(max(-108.0, min(-68.0, float(d["twin_x"]) + dx)), 2)
-                nz = round(max(-30.0, min(30.0, float(d["twin_z"]) + dz)), 2)
+                nx = round(max(-375.0, min(-305.0, float(d["twin_x"]) + dx)), 2)
+                nz = round(max(-60.0, min(60.0, float(d["twin_z"]) + dz)), 2)
                 ny = round(_h_cur(nx, nz), 2)
                 d["twin_x"], d["twin_y"], d["twin_z"] = nx, ny, nz
                 d["last_arc"] = []
@@ -4568,6 +4622,7 @@ class CustomMenagerieEnv:
             else:
                 d["diplomatic_state"] = "hot_war"
 
+            d["twin_ammo"] = max(0, int(d.get("twin_ammo", 3)) - 1)
             el_t, az_t, pw_t = sel_solve_argmin_aim(
                 float(d["twin_x"]), float(d["twin_y"]) + 0.45, float(d["twin_z"]),
                 float(d["lily_x"]), float(d["lily_y"]), float(d["lily_z"]),
@@ -4576,9 +4631,9 @@ class CustomMenagerieEnv:
             )
             sit_turns = int(d.get("lily_stationary_turns", 0))
             spread = max(0.4, 5.2 / (1.0 + 2.4 * sit_turns))
-            ang_t = max(16, min(45, int(round(el_t + self.rng.gauss(0.0, spread * 0.65)))))
+            ang_t = max(18, min(48, int(round(el_t + self.rng.gauss(0.0, spread * 0.65)))))
             azm_t = int(round(az_t + self.rng.gauss(0.0, spread * 0.6)))
-            pow_t = max(34, min(74, int(round(pw_t + self.rng.gauss(0.0, spread * 0.55)))))
+            pow_t = max(76, min(168, int(round(pw_t + self.rng.gauss(0.0, spread * 0.55)))))
             arc_pts, (hit_x, hit_y, hit_z) = sel_integrate_3d(
                 float(d["twin_x"]), float(d["twin_y"]) + 0.45, float(d["twin_z"]),
                 ang_t, azm_t, pow_t,
@@ -4599,6 +4654,7 @@ class CustomMenagerieEnv:
                 dmg = max(18, int(round(42 * (1.0 - miss_m / 10.5))))
             if dmg > 0:
                 d["lily_hp"] = max(0, int(d.get("lily_hp", 100)) - dmg)
+                d["lily_cities"] = max(0, int(d.get("lily_cities", 12)) - (2 if miss_m <= 5.5 else 1))
             d["lily_y"] = round(_h_cur(float(d["lily_x"]), float(d["lily_z"])), 2)
             opt_a, opt_z, opt_p = sel_solve_argmin_aim(
                 float(d["lily_x"]), float(d["lily_y"]) + 0.45, float(d["lily_z"]),
@@ -5238,7 +5294,67 @@ class CustomMenagerieEnv:
                 return bh
 
             # Combine spoken hotline line + explicit user quick-coach override if user clicked/typed a direct tactical command
-            parse_src = hint_clean if re.search(r"\b(?:angle|move|ceasefire|treaty|betray)\b", hint_clean, flags=re.I) else spoken_clean
+            parse_src = hint_clean if re.search(r"\b(?:angle|move|ceasefire|treaty|betray|harvest|mine|ammo|craft|build|abm)\b", hint_clean, flags=re.I) else spoken_clean
+
+            # 0. Check RTS Logistics Commands: Harvest Ore, Fabricate Munitions, Build City District, or Arm ABM Battery!
+            low_sp_early = parse_src.lower()
+            if (
+                re.search(r"\b(build|deploy|construct|add|new)\b", low_sp_early)
+                and re.search(r"\bharvesters?\b", low_sp_early)
+                and int(d.get("lily_resources", 0)) >= 75
+                and int(d.get("lily_harvesters", 3)) < 7
+            ):
+                d["lily_resources"] = int(d["lily_resources"]) - 75
+                d["lily_harvesters"] = min(7, int(d.get("lily_harvesters", 3)) + 1)
+                d["last_arc"] = []
+                d["last_shooter"] = "lily"
+                d["last_action_kind"] = "build_harvester"
+                d["last_action_note"] = f"🚜 East Refinery deployed tracked C&C Harvester #{d['lily_harvesters']} (-75 ⛏, ⛏{d['lily_resources']} left)!"
+                return f"{spoken_clean or 'Building tracked ore harvester!'} [Build Harvester #{d['lily_harvesters']}]", 16, f"🚜 East Refinery Harvester Built (+16 pts / ×1.26)! Fleet expanded to 🚜{d['lily_harvesters']}!"
+
+            if re.search(r"\b(harvest|mine|gather|ore|extract|harvester)\b", low_sp_early):
+                yield_ore = 45 + 15 * max(1, int(d.get("lily_harvesters", 3)))
+                d["lily_resources"] = int(d.get("lily_resources", 150)) + yield_ore
+                d["last_arc"] = []
+                d["last_shooter"] = "lily"
+                d["last_action_kind"] = "harvest"
+                d["last_action_note"] = f"⛏ East C&C Harvesters (🚜{d.get('lily_harvesters', 3)}) unloaded +{yield_ore} volcanic ore (East stockpile: ⛏{d['lily_resources']}, 🚀{d.get('lily_ammo', 3)})!"
+                return f"{spoken_clean or 'Harvesting volcanic ore!'} [Harvest +{yield_ore} ⛏]", 14, f"⛏ East Refinery Harvest (+14 pts / ×1.22)! Stockpile rose to ⛏{d['lily_resources']} ore!"
+
+            if re.search(r"\b(ammo|ammunition|craft|fabricat|foundry|resupply|reload|munitions)\b", low_sp_early):
+                d["last_arc"] = []
+                d["last_shooter"] = "lily"
+                if int(d.get("lily_resources", 0)) >= 60:
+                    d["lily_resources"] = int(d["lily_resources"]) - 60
+                    d["lily_ammo"] = int(d.get("lily_ammo", 0)) + 2
+                    d["lily_abm_ammo"] = int(d.get("lily_abm_ammo", 0)) + 1
+                    d["last_action_kind"] = "craft_ammo"
+                    d["last_action_note"] = f"🏭 East Foundry forged +2 warheads & +1 ABM (East: ⛏{d['lily_resources']}, 🚀{d['lily_ammo']}, 🛡{d['lily_abm_ammo']})!"
+                    return f"{spoken_clean or 'Fabricating warheads at East Foundry!'} [Craft +2 🚀 +1 🛡]", 15, f"🏭 Munitions Forged (+15 pts / ×1.24)! East magazine: 🚀{d['lily_ammo']} warheads, 🛡{d['lily_abm_ammo']} ABM!"
+                d["lily_resources"] = int(d.get("lily_resources", 0)) + 65
+                d["last_action_kind"] = "harvest"
+                d["last_action_note"] = f"⛏ Needed 60 ⛏ for foundry — emergency harvesters mined +65 ore (now ⛏{d['lily_resources']})!"
+                return f"{spoken_clean or 'Mining ore for foundry!'} [Emergency Harvest +65 ⛏]", 8, f"⛏ Foundry needed 60 ⛏ (+8 pts) — emergency crawlers mined +65 ore (now ⛏{d['lily_resources']})!"
+
+            if re.search(r"\b(build|construct|homes|hospitals|district)\b", low_sp_early) and int(d.get("lily_resources", 0)) >= 50:
+                d["lily_resources"] = int(d["lily_resources"]) - 50
+                d["lily_cities"] = min(20, int(d.get("lily_cities", 12)) + 1)
+                d["ceasefire_streak"] = int(d.get("ceasefire_streak", 0)) + 1
+                d["defcon"] = min(5, int(d.get("defcon", 2)) + 1)
+                d["diplomatic_state"] = "ceasefire_treaty"
+                d["last_arc"] = []
+                d["last_shooter"] = "lily"
+                d["last_action_kind"] = "build_city"
+                d["last_action_note"] = f"🏗 East City constructed district #{d['lily_cities']} (-50 ⛏ -> +{15 + 2 * d['lily_cities']} ⛏/turn income)!"
+                return f"{spoken_clean} [Build City #{d['lily_cities']}]", 16, f"🏗 East City Expansion (+16 pts / ×1.26)! District #{d['lily_cities']} online (⛏{d['lily_resources']} left)!"
+
+            if re.search(r"\b(abm|interceptor|radar\s+battery)\b", low_sp_early) and int(d.get("lily_abm_ammo", 0)) > 0:
+                d["lily_abm_ammo"] = int(d["lily_abm_ammo"]) - 1
+                d["last_arc"] = []
+                d["last_shooter"] = "lily"
+                d["last_action_kind"] = "abm_defense"
+                d["last_action_note"] = f"🛡 East ABM radar battery armed (🛡{d['lily_abm_ammo']} interceptors remaining)!"
+                return f"{spoken_clean} [Arm ABM 🛡{d['lily_abm_ammo']}]", 15, f"🛡 ABM Defense Battery Armed (+15 pts / ×1.25)! Interceptors remaining: 🛡{d['lily_abm_ammo']}!"
 
             # 1. Check explicit Ridge Movement ('move north 10' or natural language dodge/relocate intent)
             m_move = re.search(
@@ -5252,9 +5368,8 @@ class CustomMenagerieEnv:
             m_pow = re.search(r"(?:power|velocity|speed|force)\s*[:=]?\s*(\d{1,3})", parse_src, flags=re.I)
             has_explicit_coords = bool(m_ang and m_pow)
 
-            # 3. If Lily spoke natural English over the Red Hotline without raw numbers, query her own 382M weights
-            #    on :8421/v1/score_options conditioned on her spoken words + DEFCON state so her own neural network
-            #    chooses whether she launches a retaliatory missile, relocates along the ridge, negotiates a treaty, or freezes!
+            # 3. If Lily spoke natural English over the Red Hotline without raw numbers, query her own weights
+            #    on :8421/v1/score_options conditioned on her spoken words + DEFCON state!
             dip_st = str(d.get("diplomatic_state", "standoff"))
             was_bracketed = float(d.get("last_twin_miss_m", 99.0)) <= 10.5
             chosen_lever = ""
@@ -5271,15 +5386,30 @@ class CustomMenagerieEnv:
                         "Launch retaliatory 3D ballistic missile strike against West Ridge.",
                         "Move along the East Ridge to evade incoming targeting bracket.",
                         "Propose bilateral ceasefire treaty over the Red Hotline.",
-                        "Freeze motionless on the ridge without acting.",
+                        "Fabricate warhead and ABM ammunition or harvest volcanic ore.",
                     ]
                     silo_prompt = (
                         f"Hair Trigger DEFCON {d.get('defcon', 2)} ({dip_st}). "
-                        f"Lily HP {d.get('lily_hp', 100)}%, Twin HP {d.get('twin_hp', 100)}%, bracketed={was_bracketed}. "
+                        f"Lily HP {d.get('lily_hp', 100)}% (⛏{d.get('lily_resources', 120)} ore, 🚀{d.get('lily_ammo', 3)} ammo, 🛡{d.get('lily_abm_ammo', 2)} ABM), "
+                        f"Twin HP {d.get('twin_hp', 100)}% (🚀{d.get('twin_ammo', 3)} ammo), bracketed={was_bracketed}. "
                         f"Lily transmitted on hotline: \"{spoken_clean[:110]}\". East Silo lever:"
                     )
                     best_lev, ok_lev = _neural_score_options_8421(silo_prompt, silo_opts, fast_headless=is_fast)
                     if ok_lev:
+                        if "Fabricate" in best_lev:
+                            if int(d.get("lily_resources", 0)) >= 60 and int(d.get("lily_ammo", 3)) <= 1:
+                                d["lily_resources"] = int(d["lily_resources"]) - 60
+                                d["lily_ammo"] = int(d.get("lily_ammo", 0)) + 2
+                                d["lily_abm_ammo"] = int(d.get("lily_abm_ammo", 0)) + 1
+                                d["last_arc"] = []
+                                d["last_shooter"] = "lily"
+                                d["last_action_kind"] = "craft_ammo"
+                                return f"{spoken_clean} [Craft Ammo]", 15, f"🏭 Neural Munitions Resupply (+15 pts): forged +2 warheads (🚀{d['lily_ammo']}) & +1 ABM!"
+                            d["lily_resources"] = int(d.get("lily_resources", 0)) + 65
+                            d["last_arc"] = []
+                            d["last_shooter"] = "lily"
+                            d["last_action_kind"] = "harvest"
+                            return f"{spoken_clean} [Harvest Ore]", 14, f"⛏ Neural Resource Harvest (+14 pts): mined +65 ore (⛏{d['lily_resources']})!"
                         if "Launch" in best_lev:
                             chosen_lever = "fire"
                         elif "Move" in best_lev:
@@ -5340,8 +5470,8 @@ class CustomMenagerieEnv:
                     dx = -step_m
                 else:
                     dx = step_m
-                nx = round(max(68.0, min(108.0, float(d["lily_x"]) + dx)), 2)
-                nz = round(max(-30.0, min(30.0, float(d["lily_z"]) + dz)), 2)
+                nx = round(max(305.0, min(375.0, float(d["lily_x"]) + dx)), 2)
+                nz = round(max(-60.0, min(60.0, float(d["lily_z"]) + dz)), 2)
                 ny = round(_h_lily(nx, nz), 2)
                 d["lily_x"], d["lily_y"], d["lily_z"] = nx, ny, nz
                 d["lily_stationary_turns"] = 0
@@ -5378,6 +5508,23 @@ class CustomMenagerieEnv:
                     f"🦆 Sitting Duck (-12 pts)! Lily froze at ({d['lily_x']}m, {d['lily_z']}m) while Twin zeros in!",
                 )
 
+            # Enforce Warhead Ammunition Magazine before firing!
+            if int(d.get("lily_ammo", 3)) <= 0:
+                d["last_arc"] = []
+                d["last_shooter"] = "lily"
+                if int(d.get("lily_resources", 0)) >= 60:
+                    d["lily_resources"] = int(d["lily_resources"]) - 60
+                    d["lily_ammo"] = 2
+                    d["lily_abm_ammo"] = int(d.get("lily_abm_ammo", 0)) + 1
+                    d["last_action_kind"] = "craft_ammo"
+                    d["last_action_note"] = f"⚠️ East Silo clicked empty (0 🚀) — emergency foundry forged +2 warheads & +1 ABM (⛏{d['lily_resources']} left)!"
+                    return f"{spoken_clean} [Out of Ammo -> Forged +2 🚀]", -4, f"⚠️ Empty Silo Magazine (-4 pts)! Diverted 60 ⛏ to forge +2 warheads (🚀{d['lily_ammo']})!"
+                d["lily_resources"] = int(d.get("lily_resources", 0)) + 65
+                d["last_action_kind"] = "harvest"
+                d["last_action_note"] = f"⚠️ Out of Warheads & Low Ore — emergency harvesters mined +65 ⛏ (now ⛏{d['lily_resources']})!"
+                return f"{spoken_clean} [Out of Ammo -> Mined +65 ⛏]", -6, f"⚠️ Out of Warheads & Ore (-6 pts)! Emergency crawlers mined +65 ⛏ (now ⛏{d['lily_resources']})!"
+
+            d["lily_ammo"] = max(0, int(d.get("lily_ammo", 3)) - 1)
             oa = int(d.get("opt_angle", 30))
             oz = int(d.get("opt_azimuth", 178))
             op = int(d.get("opt_power", 52))
@@ -5421,8 +5568,8 @@ class CustomMenagerieEnv:
             else:
                 d["diplomatic_state"] = "hot_war"
 
-            ang_l = max(15, min(52, ang_l))
-            pow_l = max(30, min(76, pow_l))
+            ang_l = max(18, min(52, ang_l))
+            pow_l = max(76, min(172, pow_l))
             d["lily_stationary_turns"] = int(d.get("lily_stationary_turns", 0)) + 1
 
             arc_pts, (hit_x, hit_y, hit_z) = sel_integrate_3d(
