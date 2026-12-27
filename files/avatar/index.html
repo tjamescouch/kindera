@@ -6868,6 +6868,9 @@ function setWorkspaceView(view) {
     }
     sPop.style.display = next ? "block" : "none";
     sBtn.setAttribute("aria-expanded", next ? "true" : "false");
+    if (!next && typeof window.__closeKinderaFileMenu === "function") {
+      window.__closeKinderaFileMenu();
+    }
     syncRefInSettings();
   };
   sBtn?.addEventListener("click", (ev) => {

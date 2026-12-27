@@ -65,21 +65,32 @@ if (existsSync(vrmSrc) && !existsSync(vrmDst)) {
   copyFileSync(vrmSrc, vrmDst);
 }
 
-// Create a single self-contained inlineable ESM bundle (`web/inbrowser-bundle.mjs`) if `bun` is available,
-// falling back to `./inbrowser-host.mjs` if building in a Node-only environment without `bun`.
+// Create a single self-contained inlineable ESM bundle (`web/inbrowser-bundle.mjs`) via local `esbuild` (with `bun` fallback),
+// marking `node:zlib` external for browser builds!
 const entryPath = join(webSrcDir, "inbrowser-host.mjs");
 const bundlePath = join(webDir, "inbrowser-bundle.mjs");
 let inlineBundleCode = "";
 try {
-  execFileSync("bun", ["build", entryPath, "--outfile", bundlePath, "--format", "esm", "--target", "browser"], {
-    cwd: join(root, "src"),
-    stdio: "pipe",
-  });
+  const esbuildBin = join(root, "src", "node_modules", ".bin", "esbuild");
+  execFileSync(
+    esbuildBin,
+    [entryPath, "--bundle", `--outfile=${bundlePath}`, "--format=esm", "--platform=browser", "--target=es2022", "--external:node:zlib"],
+    { cwd: join(root, "src"), stdio: "pipe" },
+  );
   inlineBundleCode = readFileSync(bundlePath, "utf-8");
   unlinkSync(bundlePath);
 } catch {
-  if (existsSync(bundlePath)) {
+  try {
+    execFileSync("bun", ["build", entryPath, "--outfile", bundlePath, "--format", "esm", "--target", "browser", "--external", "node:zlib"], {
+      cwd: join(root, "src"),
+      stdio: "pipe",
+    });
     inlineBundleCode = readFileSync(bundlePath, "utf-8");
+    unlinkSync(bundlePath);
+  } catch {
+    if (existsSync(bundlePath)) {
+      inlineBundleCode = readFileSync(bundlePath, "utf-8");
+    }
   }
 }
 
