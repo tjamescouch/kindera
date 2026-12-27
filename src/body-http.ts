@@ -78,7 +78,7 @@ const VALID_ARENA_MODES = new Set<ArenaGameKey>([
   ...BASE_ARENA_MODE_LIST,
   ...BASE_ARENA_MODE_LIST.map((g) => `coop_${g}` as ArenaGameKey),
 ]);
-let activeGameMode: "chat" | "zork" | ArenaGameKey | CorpusModeKey = "hair_trigger";
+let activeGameMode: "chat" | "zork" | ArenaGameKey | CorpusModeKey = "chat";
 bodyStream.setActiveModeFilter(activeGameMode);
 let forcedSleepActive = false;
 let forcedSleepWakeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1154,6 +1154,91 @@ export function startBodyServer(port: number): void {
         } catch (e: unknown) {
           res.writeHead(400, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+        }
+      });
+      return;
+    }
+
+    if ((url === "/checkpoint/list" || url === "/checkpoint/swap") && (req.method === "GET" || req.method === "POST")) {
+      const ckptDir = [
+        process.env.KINDERA_CHECKPOINT_DIR || "",
+        join(__dirname_resolved, "..", "..", "..", "overnight_lily_checkpoints"),
+        join(__dirname_resolved, "..", "..", "overnight_lily_checkpoints"),
+      ].find((d) => d && existsSync(d)) || join(__dirname_resolved, "..", "..", "..", "overnight_lily_checkpoints");
+      const base = (process.env.KINDERA_BIGBABYTALK_URL || "http://127.0.0.1:8421/v1").replace(/\/+$/, "");
+      const resolveLocalTiers = () => {
+        const out: Array<{ key: string; label: string; path: string }> = [];
+        const addIfExists = (key: string, label: string, relFile: string) => {
+          const full = join(ckptDir, relFile);
+          if (existsSync(full)) out.push({ key, label, path: full });
+        };
+        addIfExists("1.6b", "👑 Biggest-Lily 1.61B (Top-of-the-Line GRPO)", "rung2_1630m_biggest_lily_phase2_gt_grpo_step800_lily_phase2_gt_grpo_1630m_bf16.npz");
+        if (existsSync(ckptDir)) {
+          const gen2Big = readdirSync(ckptDir)
+            .filter((f) => /^gen2_rung2_1630m_biggest_lily_.*\.npz$/.test(f))
+            .sort((a, b) => {
+              const sa = Number((/step(\d+)/.exec(a) || [])[1] || 0);
+              const sb = Number((/step(\d+)/.exec(b) || [])[1] || 0);
+              return sb - sa;
+            });
+          if (gen2Big[0]) {
+            const stNum = (/step(\d+)/.exec(gen2Big[0]) || [])[1] || "latest";
+            addIfExists("1.6b_gen2", `👑 Biggest-Lily 1.61B (Gen-2 Step ${stNum})`, gen2Big[0]);
+          }
+        }
+        addIfExists("382m", "🧠 Hyper-Lily 382M (Fluent English)", "stage1b_382m_deep_english_step1200_lily_stage1_best_382m_f32.npz");
+        addIfExists("warm85m", "✨ Clean Polished 85M (Scrubbed + Grounded)", "warm_clean_85m_f32.npz");
+        addIfExists("gen1", "🕰️ Gen-1 Baseline 84.3M (Fluent)", "stage1a_85m_joint_step800_lily_stage1_85m_f32.npz");
+        addIfExists("84m", "🤗 Gen-2 Sawtooth 85.2M", "gen2_85m_little_lily_phase2_gt_grpo_step400_lily_gen2_little_85m_f32.npz");
+        return out;
+      };
+
+      if (url === "/checkpoint/list" || req.method === "GET") {
+        (async () => {
+          const tiers = resolveLocalTiers();
+          let activePath = "";
+          let activeParams = 0;
+          try {
+            const hr = await fetch(`${base.replace(/\/v1$/, "")}/health`, { signal: AbortSignal.timeout(1500) });
+            if (hr.ok) {
+              const hj = (await hr.json()) as { checkpoint_path?: string; parameters?: number };
+              activePath = String(hj.checkpoint_path || "");
+              activeParams = Number(hj.parameters || 0);
+            }
+          } catch { /* ignore */ }
+          const matched = tiers.find((t) => activePath && activePath.endsWith(t.path.split("/").pop() || "__none__"));
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: true, tiers, activeKey: matched?.key || "", activePath, activeParams }));
+        })();
+        return;
+      }
+
+      let body = "";
+      req.on("data", (c: Buffer) => { body += c; if (body.length > 4096) req.destroy(); });
+      req.on("end", async () => {
+        try {
+          const parsed = body.trim() ? JSON.parse(body) : {};
+          const tiers = resolveLocalTiers();
+          const chosen = tiers.find((t) => t.key === parsed.tier);
+          const npzPath = String(parsed.npz_path || chosen?.path || "").trim();
+          if (!npzPath) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: false, error: "Unknown checkpoint tier or missing npz_path" }));
+            return;
+          }
+          const r = await fetch(`${base}/checkpoint/swap`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ npz_path: npzPath }),
+          });
+          const data = (await r.json()) as Record<string, unknown>;
+          void fetchAndBroadcastMechInterp();
+          bodyStream.publishGame(currentGameState());
+          res.writeHead(r.ok ? 200 : 400, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({ ok: r.ok, tier: chosen?.key || "custom", label: chosen?.label || npzPath, ...data }));
+        } catch (err: unknown) {
+          res.writeHead(500, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
         }
       });
       return;
