@@ -1451,6 +1451,7 @@ async function _bootKinderaInBrowserImpl() {
           <option value="tiny" ${activeHfTierKey === "tiny" ? "selected" : ""}>🪶 Scratch 1.87M</option>
           <option value="custom">🔗 Custom HF Repo…</option>
         </select>
+        <button id="kw-voice-mute-pill" type="button" title="One-click Mute / Unmute Lily &amp; AI Voice" style="padding:4px 8px;border-radius:7px;background:rgba(9,15,22,0.88);border:1px solid ${(window.__HT_EFFECTIVE_VOICE_VOLUME__ ?? 0.45) <= 0.03 ? "rgba(248,113,113,0.45)" : "rgba(110,231,183,0.35)"};color:${(window.__HT_EFFECTIVE_VOICE_VOLUME__ ?? 0.45) <= 0.03 ? "#fca5a5" : "#6ee7b7"};font:700 10.5px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,0.4)">${(window.__HT_EFFECTIVE_VOICE_VOLUME__ ?? 0.45) <= 0.03 ? "🔇 Voice OFF" : "🔊 Voice ON"}</button>
       </div>
       <div id="kw-file-menu" role="menu" style="display:none;position:absolute;top:calc(100% + 5px);left:0;width:282px;padding:6px;border-radius:9px;background:rgba(9,15,22,0.97);border:1px solid rgba(148,163,184,0.28);box-shadow:0 14px 34px rgba(0,0,0,0.72);backdrop-filter:blur(12px)">
         <div id="kw-ckpt-label" style="padding:5px 8px 7px;margin-bottom:4px;border-bottom:1px solid rgba(148,163,184,0.16);font-size:10.5px;line-height:1.38;color:#94a3b8;word-break:break-word">Initializing…</div>
@@ -1557,6 +1558,23 @@ async function _bootKinderaInBrowserImpl() {
     document.getElementById("kw-load-hf-custom")?.addEventListener("click", () => {
       closeFileMenu();
       void promptAndStreamCustomHf();
+    });
+
+    const voiceMutePill = document.getElementById("kw-voice-mute-pill");
+    voiceMutePill?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (typeof window.toggleLilyVoiceMute === "function") {
+        window.toggleLilyVoiceMute();
+      } else {
+        const cur = window.__HT_EFFECTIVE_VOICE_VOLUME__ ?? 0.45;
+        const nextMuted = cur > 0.03;
+        window.__HT_EFFECTIVE_VOICE_VOLUME__ = nextMuted ? 0 : 0.45;
+        if (nextMuted && window.speechSynthesis) {
+          try { window.speechSynthesis.cancel(); } catch {}
+        }
+        voiceMutePill.textContent = nextMuted ? "🔇 Voice OFF" : "🔊 Voice ON";
+        voiceMutePill.style.color = nextMuted ? "#fca5a5" : "#6ee7b7";
+      }
     });
 
     const liveHfSel = document.getElementById("kw-live-hf-select");

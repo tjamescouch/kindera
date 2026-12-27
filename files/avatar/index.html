@@ -4641,8 +4641,11 @@ function pickVoice() {
   const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
   if (!vs.length) return null;
   const en = vs.filter(v => /^en/i.test(v.lang));
-  return en.find(v => /premium|enhanced/i.test(v.name))
-      || en.find(v => /samantha|ava|zoe|allison|serena|karen|moira/i.test(v.name))
+  // Prefer Chromium renderer-routed voices (`Google US English`) first because macOS `speechsynthesisd`
+  // `Premium` / `Enhanced` voices bypass browser tab audio and ignore `SpeechSynthesisUtterance.volume`!
+  return en.find(v => /google us english|google uk english female/i.test(v.name))
+      || en.find(v => !/premium|enhanced/i.test(v.name) && /samantha|victoria|karen|moira|tessa|allison|ava|zoe/i.test(v.name))
+      || en.find(v => !/premium|enhanced/i.test(v.name))
       || en[0] || vs[0];
 }
 voice = pickVoice();
@@ -4772,31 +4775,55 @@ function getLilyAnalyser(ctx) {
   return sharedLilyAnalyser;
 }
 
+let prevEffectiveVoiceVol = masterAudioVolume * lilyVoiceVolume;
 function syncVoiceVolumeEverywhere(persist = true) {
   const effVoice = getEffectiveVoiceVolume();
-  const voiceGain = getPerceptualVoiceGain();
+  const voiceGain = effVoice <= 0.03 ? 0 : (effVoice * effVoice);
+  const dropped = effVoice < prevEffectiveVoiceVol - 0.015;
+  prevEffectiveVoiceVol = effVoice;
   window.__HT_VOICE_VOLUME__ = lilyVoiceVolume;
-  window.__HT_EFFECTIVE_VOICE_VOLUME__ = effVoice;
+  window.__HT_EFFECTIVE_VOICE_VOLUME__ = effVoice <= 0.03 ? 0 : effVoice;
   if (persist) {
     try { localStorage.setItem("hair_trigger_voice_volume", String(lilyVoiceVolume)); } catch {}
   }
   if (sharedVoiceMasterGain) sharedVoiceMasterGain.gain.value = voiceGain;
-  if (effVoice <= 0.005) {
+  if (effVoice <= 0.03) {
     clearSpeechQueue();
+  } else if (dropped && window.speechSynthesis && window.speechSynthesis.speaking) {
+    // Web Speech API cannot attenuate an already-speaking utterance in flight — cancel immediately so it stops blasting!
+    try { window.speechSynthesis.cancel(); } catch {}
   }
+  const isMuted = effVoice <= 0.03;
   const vPct = Math.round(lilyVoiceVolume * 100);
   const vSl = document.getElementById("ht-voice-vol-slider");
   const vVl = document.getElementById("ht-voice-vol-val");
   const vIc = document.getElementById("ht-voice-mute-btn");
+  const topPill = document.getElementById("kw-voice-mute-pill");
   if (vSl && Number(vSl.value) !== vPct) vSl.value = String(vPct);
-  if (vVl) vVl.textContent = effVoice <= 0.005 ? "MUTED" : `${vPct}%`;
-  if (vIc) vIc.textContent = effVoice <= 0.005 ? "🔇" : "🗣️";
+  if (vVl) vVl.textContent = isMuted ? "MUTED" : `${vPct}%`;
+  if (vIc) vIc.textContent = isMuted ? "🔇" : "🗣️";
+  if (topPill) {
+    topPill.textContent = isMuted ? "🔇 Voice OFF" : "🔊 Voice ON";
+    topPill.style.color = isMuted ? "#fca5a5" : "#6ee7b7";
+    topPill.style.borderColor = isMuted ? "rgba(248,113,113,0.45)" : "rgba(110,231,183,0.35)";
+  }
   fetch("/voice/volume", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ volume: voiceGain }),
   }).catch(() => {});
 }
+
+window.toggleLilyVoiceMute = () => {
+  unlockVoice();
+  if (getEffectiveVoiceVolume() > 0.03) {
+    applyVoiceVolumeOnly(0, true);
+    return true;
+  }
+  if (masterAudioVolume <= 0.03) applyMasterVolumeEverywhere(0.45, true);
+  applyVoiceVolumeOnly(lastNonZeroVoiceVolume > 0.05 ? lastNonZeroVoiceVolume : 0.8, true);
+  return false;
+};
 
 function applyVoiceVolumeOnly(vol, persist = true) {
   lilyVoiceVolume = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 1.0));
@@ -4909,7 +4936,7 @@ async function speakLocalWav(clean, marks, speaker = "lily") {
 }
 
 function speakNarratorWebSpeech(clean, driveTwin = false) {
-  if (!window.speechSynthesis || !voiceUnlocked || getEffectiveVoiceVolume() <= 0.005) {
+  if (!window.speechSynthesis || !voiceUnlocked || getEffectiveVoiceVolume() <= 0.03) {
     if (driveTwin) return visualLipSyncFallback(clean, [], true);
     return Promise.resolve();
   }
@@ -4949,7 +4976,7 @@ async function speakOne(text, speaker = "lily") {
   if (!speaking) mouthDrive = 0;
   if (!twinSpeaking) twinMouthDrive = 0;
   try {
-    if (getEffectiveVoiceVolume() <= 0.005) {
+    if (getEffectiveVoiceVolume() <= 0.03) {
       if (isThoughtSoliloquy) return;
       if (effSpeaker === "lily" || isTwinVoice) return await visualLipSyncFallback(clean, marks, isTwinVoice);
       return;
@@ -5000,10 +5027,11 @@ async function initKokoro() {
   setVoiceChip("◌ loading her voice…");
   try {
     const { KokoroTTS } = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1/+esm");
-    const device = navigator.gpu ? "webgpu" : "wasm";
+    // Use compact 86 MB `q8` on `wasm` so Kokoro never collides with 85M..1.61B WebGPU transformer buffers
+    // and routes 100% of Lily's voice through WebAudio `sharedVoiceMasterGain` for real-time slider volume!
     kokoro = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
-      dtype: device === "webgpu" ? "fp32" : "q8",
-      device,
+      dtype: "q8",
+      device: "wasm",
     });
     kokoroState = "ready";
   } catch (e) {
@@ -5017,7 +5045,7 @@ function setVoiceChip(_text) {
 }
 
 async function speakKokoro(clean, marks, muteMouth = false) {
-  if (getEffectiveVoiceVolume() <= 0.005) {
+  if (getEffectiveVoiceVolume() <= 0.03) {
     if (!muteMouth) await visualLipSyncFallback(clean, marks);
     return;
   }
@@ -5089,7 +5117,7 @@ function visualLipSyncFallback(clean, marks, isTwin = false) {
 }
 
 function speakWebSpeech(clean, marks, muteMouth = false) {
-  if (!window.speechSynthesis || !voiceUnlocked || getEffectiveVoiceVolume() <= 0.005) {
+  if (!window.speechSynthesis || !voiceUnlocked || getEffectiveVoiceVolume() <= 0.03) {
     if (muteMouth) return new Promise((r) => setTimeout(r, Math.min(4200, Math.max(1100, clean.length * 52))));
     return visualLipSyncFallback(clean, marks);
   }
